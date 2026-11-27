@@ -16,6 +16,7 @@
   <img alt="Go" src="https://img.shields.io/badge/Go-1.22%2B-4EA8FF">
   <img alt="platforms" src="https://img.shields.io/badge/platform-macOS%20%7C%20Linux-3DDC97">
   <img alt="agent" src="https://img.shields.io/badge/agent-Claude%20Code-FFB547">
+  <img alt="code hosts" src="https://img.shields.io/badge/code%20host-GitHub%20%7C%20GitLab-8A93A6">
   <img alt="status" src="https://img.shields.io/badge/status-Phase%201%20of%205-C9A2FF">
 </p>
 
@@ -38,10 +39,11 @@
 tests it, Lens reviews it. The board says "In Sentry's hands", not "worker 3". Rename any of them.
 
 **Jira in, pull request out.** Label a ticket, and ORBYTE builds the agent's task from its summary and
-description, then moves the ticket as work progresses. *(Intake works today; PR creation is next.)*
+description, opens the PR or MR on GitHub or GitLab (self-hosted too), and links it on the ticket.
 
-**Failures go back to whoever wrote the code.** A failing test from QA, a red CI run or a review
-comment goes to the same agent, with the log attached, without you copying anything. *(Phase 1–2.)*
+**Failures go back to whoever wrote the code.** A red CI run goes to the same agent with the failing
+job's log attached, without you copying anything. *(CI works today; QA findings and review comments
+follow in Phase 2.)*
 
 **Your code stays safe.** Every agent works in its own git worktree and branch. ORBYTE never deletes a
 worktree with uncommitted changes and never types into an agent that is waiting for you.
@@ -68,6 +70,8 @@ worktree with uncommitted changes and never types into an agent that is waiting 
 | Runtime | Claude Code in its own tmux session, started with a role prompt (QA tests and reports, Dev implements) |
 | Live status | Claude Code hooks report `working`, `needs_input`, `idle`; a reaper watches for exited agents |
 | Jira | List tickets by JQL, start an agent from a ticket, optionally move the ticket and comment |
+| PRs and MRs | GitHub and GitLab (gitlab.com or self-hosted): the agent runs `orbyte pr open`, ORBYTE pushes and opens it, links it on the Jira ticket |
+| CI feedback | Every 30 s ORBYTE checks CI; a failure goes to the agent that wrote the code, with the job's log tail, once per failure |
 | Control | `send` a message, `attach` to watch or take over, `kill` to stop |
 
 ## Quick start
@@ -134,12 +138,51 @@ The agent's task is built from the ticket's summary, link and description, plus 
 Set `ORBYTE_JIRA_START_STATUS="In Progress"` to have ORBYTE move the ticket and add a comment when a
 Dev agent starts. It is off by default.
 
+## Pull requests, merge requests and CI
+
+Give ORBYTE a token for your code host (add these to `~/.zshrc` on macOS, `~/.bashrc` on Linux):
+
+```sh
+# GitLab, self-hosted or gitlab.com (token scope: api)
+export ORBYTE_GITLAB_URL=https://gitlab.your-company.com
+export ORBYTE_GITLAB_TOKEN=glpat-...
+
+# GitHub (fine-grained token: Contents, Pull requests: read/write; Checks, Actions: read)
+export ORBYTE_GITHUB_TOKEN=github_pat_...
+```
+
+The repo's `origin` remote decides which one is used. Dev agents are told to run `orbyte pr open`
+when their tests pass; you can also run it yourself:
+
+```sh
+orbyte pr open Forge            # push orbyte/<id> and open a PR or MR, titled "PAY-142: <first commit>"
+orbyte pr open Forge --draft --base develop
+orbyte ls                       # STATUS shows ci_pending, ci_failed, pr_ready or merged; PR shows #482 or !7
+```
+
+When CI fails, the agent that owns the branch receives a message like this, once per failing commit:
+
+```
+CI is failing on your MR #7 (https://gitlab.your-company.com/pay/api/-/merge_requests/7).
+
+Failed: test:unit
+Log tail:
+--- FAIL: TestRefund (0.00s)
+    refund_test.go:42: got 33.33 want 33.34
+
+Find the cause from the log above, fix it, run the tests locally, then commit and push.
+```
+
+It is never sent to an agent that is waiting on you (a permission prompt, a question), and jobs
+marked `allow_failure` or cancelled checks do not count as failures.
+
 ## How it works
 
 ```
  CLI / desktop / phone ──HTTP──▶  daemon (127.0.0.1:7733)
                                     ├─ session manager ─▶ git worktree + tmux + claude
                                     ├─ lifecycle  ◀── Claude Code hooks, reaper probes
+                                    ├─ observer (30 s) ──▶ GitHub / GitLab: PRs, CI, job logs
                                     ├─ Jira adapter
                                     └─ store (~/.orbyte)
 ```
@@ -166,13 +209,18 @@ Dev agent starts. It is off by default.
 | `ORBYTE_JIRA_TOKEN` | | Atlassian API token |
 | `ORBYTE_JIRA_JQL` | `labels = orbyte AND statusCategory != Done ...` | which tickets `jira ls` shows |
 | `ORBYTE_JIRA_START_STATUS` | off | e.g. `In Progress`: move the ticket and comment when a Dev agent starts |
+| `ORBYTE_GITLAB_URL` | `https://gitlab.com` | your GitLab instance (self-hosted supported) |
+| `ORBYTE_GITLAB_TOKEN` | `GITLAB_TOKEN` | GitLab personal or project access token, scope `api` |
+| `ORBYTE_GITHUB_TOKEN` | `GH_TOKEN`, `GITHUB_TOKEN` | GitHub token |
+| `ORBYTE_GITHUB_API_URL` | `https://api.github.com` | GitHub Enterprise: `https://ghe.example.com/api/v3` |
+| `ORBYTE_MAX_AGENTS` | `6` | how many agents may run at once (`0` = no limit) |
 
 ## Roadmap
 
 | Phase | Goal | Status |
 | --- | --- | --- |
 | 0 · Foundations | Daemon, CLI, worktree per agent, Claude Code in tmux, hooks | Done |
-| 1 · Jira to PR | Jira intake, Core planner you approve, PR via `gh`, CI failures routed back to the agent, SQLite | In progress (Jira intake done) |
+| 1 · Jira to PR | Jira intake, PRs/MRs on GitHub and GitLab, CI failures routed back to the agent, Core planner you approve, SQLite | In progress (Jira, PRs/MRs and CI loop done) |
 | 2 · Crew + review | Parallel missions, Review agent, PR comments routed back, desktop app | Planned |
 | 3 · Phone | Approve plans and merges from your phone, push notifications | Planned |
 | 4 · QA hands | Preview environment per mission, QA agent writes and runs e2e tests, multi-repo missions | Planned |

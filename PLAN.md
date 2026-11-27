@@ -14,7 +14,8 @@ scratch; it borrows the architecture, not the code.
 | --- | --- |
 | Platforms | macOS + Linux, one static Go binary |
 | Agent | Claude Code only (adapter interface kept so more can come later) |
-| Intake | Jira (JQL + label); GitHub for code, PRs and CI |
+| Intake | Jira (JQL + label) |
+| Code hosts | GitHub and GitLab (gitlab.com or self-hosted) for PRs/MRs and CI |
 | Runtime | tmux session per agent (detached PTY host later) |
 | Storage | Phase 0: JSON file behind `store.Store`. Phase 1: SQLite (WAL) + `change_log` triggers |
 | API | Loopback HTTP on `127.0.0.1:7733`; CLI is a thin client |
@@ -74,8 +75,10 @@ scratch; it borrows the architecture, not the code.
 - [x] Opt-in: move ticket + comment when a Dev agent starts (`ORBYTE_JIRA_START_STATUS`)
 - [ ] SQLite store + change_log triggers (needs `go get modernc.org/sqlite`)
 - [ ] Core planner: ticket → task list you approve before workers start
-- [ ] PR via `gh pr create`, PR link commented back to Jira
-- [ ] SCM observer: poll PR checks every 30 s, CI failure log tail → same session, deduplicated
+- [x] SCM port with GitHub and GitLab adapters (GitLab self-hosted via `ORBYTE_GITLAB_URL`)
+- [x] `orbyte pr open` (agent or user): push branch, open PR/MR, comment the link on Jira
+- [x] Observer: poll PR/MR + CI every 30 s, CI failure log tail → same agent, once per failing commit
+- [x] `ORBYTE_MAX_AGENTS` cap (default 6)
 
 ## Repo layout
 

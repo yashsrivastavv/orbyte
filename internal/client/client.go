@@ -145,6 +145,13 @@ func (c Client) Kill(ctx context.Context, ref string, removeWorktree bool) (Kill
 	return out, c.do(ctx, "POST", "/api/v1/sessions/"+esc(ref)+"/kill", map[string]bool{"removeWorktree": removeWorktree}, &out)
 }
 
+// OpenPR pushes the session's branch and opens a PR/MR.
+func (c Client) OpenPR(ctx context.Context, ref, base, title string, draft bool) (daemon.SessionDTO, error) {
+	var out daemon.SessionDTO
+	body := map[string]any{"base": base, "title": title, "draft": draft}
+	return out, c.do(ctx, "POST", "/api/v1/sessions/"+esc(ref)+"/pr", body, &out)
+}
+
 // Hook reports an agent hook event.
 func (c Client) Hook(ctx context.Context, sessionID, agent, event string) error {
 	return c.do(ctx, "POST", "/api/v1/hooks", map[string]string{"sessionId": sessionID, "agent": agent, "event": event}, nil)

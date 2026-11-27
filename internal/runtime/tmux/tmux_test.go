@@ -59,3 +59,30 @@ func TestLifecycle(t *testing.T) {
 		t.Fatalf("second kill should be a no-op: %v", err)
 	}
 }
+
+func TestSendMultiline(t *testing.T) {
+	if _, err := exec.LookPath("tmux"); err != nil {
+		t.Skip("tmux not installed")
+	}
+	ctx := context.Background()
+	r := Runtime{Socket: fmt.Sprintf("orbyte-ml-%d", time.Now().UnixNano())}
+	t.Cleanup(func() { exec.Command("tmux", "-L", r.Socket, "kill-server").Run() })
+	name := SessionName("m-ml")
+	if err := r.Create(ctx, name, t.TempDir(), nil, []string{"sh", "-c", "cat"}); err != nil {
+		t.Fatal(err)
+	}
+	if err := r.Send(ctx, name, "CI is failing on your MR #7.\n```\n--- FAIL: TestRefund\n```"); err != nil {
+		t.Fatal(err)
+	}
+	var screen string
+	for i := 0; i < 40; i++ {
+		screen, _ = r.Capture(ctx, name)
+		if strings.Contains(screen, "--- FAIL: TestRefund") {
+			break
+		}
+		time.Sleep(50 * time.Millisecond)
+	}
+	if !strings.Contains(screen, "CI is failing on your MR #7.") || !strings.Contains(screen, "--- FAIL: TestRefund") {
+		t.Fatalf("multi-line paste missing:\n%s", screen)
+	}
+}

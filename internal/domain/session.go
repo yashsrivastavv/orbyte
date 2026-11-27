@@ -93,10 +93,16 @@ type Session struct {
 	ActivityAt time.Time `json:"activityAt"`
 	// ProbeFailures counts consecutive failed liveness probes. A failure is a
 	// fact, never proof of death; only a confirmed-dead probe ends a session.
-	ProbeFailures int       `json:"probeFailures"`
-	Terminated    bool      `json:"terminated"`
-	CreatedAt     time.Time `json:"createdAt"`
-	UpdatedAt     time.Time `json:"updatedAt"`
+	ProbeFailures int  `json:"probeFailures"`
+	Terminated    bool `json:"terminated"`
+	// RemoteURL is the repo's origin remote, captured at spawn.
+	RemoteURL string `json:"remoteUrl,omitempty"`
+	// PR is the pull/merge request opened from this session's branch.
+	PR *PullRequest `json:"pr,omitempty"`
+	// LastNudge is the signature of the last CI failure sent to the agent.
+	LastNudge string    `json:"lastNudge,omitempty"`
+	CreatedAt time.Time `json:"createdAt"`
+	UpdatedAt time.Time `json:"updatedAt"`
 }
 
 // Status is the display status. It is computed on read and never stored.
@@ -109,17 +115,36 @@ const (
 	StatusIdle       Status = "idle"
 	StatusExited     Status = "exited"
 	StatusDone       Status = "done"
+	StatusPROpen     Status = "pr_open"
+	StatusCIPending  Status = "ci_pending"
+	StatusCIFailed   Status = "ci_failed"
+	StatusPRReady    Status = "pr_ready" // CI passing, waiting for review/merge
+	StatusMerged     Status = "merged"
 )
 
 // Status derives the display status from durable facts.
-// Precedence follows the reference design: terminated, then needs-input,
-// then (later) PR pipeline facts, then activity.
+// Precedence follows the reference design: terminated (or merged), then
+// needs-input, then working, then PR pipeline facts, then activity.
 func (s Session) Status() Status {
 	switch {
+	case s.PR != nil && s.PR.State == PRMerged:
+		return StatusMerged
 	case s.Terminated:
 		return StatusDone
 	case s.Activity.NeedsInput():
 		return StatusNeedsInput
+	case s.Activity == ActivityActive:
+		return StatusWorking
+	case s.PR != nil && s.PR.State == PROpen:
+		switch s.PR.CI {
+		case CIFailing:
+			return StatusCIFailed
+		case CIPending:
+			return StatusCIPending
+		case CIPassing:
+			return StatusPRReady
+		}
+		return StatusPROpen
 	case s.Activity == ActivityExited:
 		return StatusExited
 	case s.Activity == ActivityActive:

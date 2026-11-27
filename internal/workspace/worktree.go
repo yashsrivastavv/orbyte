@@ -138,3 +138,47 @@ func (m Manager) Remove(ctx context.Context, wt Worktree) error {
 	_, err = git(ctx, wt.RepoTop, "worktree", "remove", wt.Path)
 	return err
 }
+
+// RemoteURL returns the origin remote URL, or "" if there is none.
+func RemoteURL(ctx context.Context, dir string) string {
+	out, err := git(ctx, dir, "remote", "get-url", "origin")
+	if err != nil {
+		return ""
+	}
+	return out
+}
+
+// DefaultBranch returns origin's default branch name, falling back to main.
+func DefaultBranch(ctx context.Context, dir string) string {
+	if out, err := git(ctx, dir, "symbolic-ref", "--short", "refs/remotes/origin/HEAD"); err == nil {
+		return strings.TrimPrefix(out, "origin/")
+	}
+	for _, b := range []string{"main", "master"} {
+		if _, err := git(ctx, dir, "rev-parse", "--verify", "--quiet", "refs/remotes/origin/"+b); err == nil {
+			return b
+		}
+	}
+	return "main"
+}
+
+// FirstCommitSubject returns the subject of the first commit on HEAD that is
+// not on origin/base, or "" when the branch has no new commits.
+func FirstCommitSubject(ctx context.Context, dir, base string) (string, error) {
+	out, err := git(ctx, dir, "log", "--reverse", "--format=%s", "origin/"+base+"..HEAD")
+	if err != nil {
+		out, err = git(ctx, dir, "log", "--reverse", "--format=%s", base+"..HEAD")
+		if err != nil {
+			return "", err
+		}
+	}
+	if out == "" {
+		return "", nil
+	}
+	return strings.SplitN(out, "\n", 2)[0], nil
+}
+
+// Push publishes HEAD to origin as branch and sets upstream.
+func Push(ctx context.Context, dir, branch string) error {
+	_, err := git(ctx, dir, "push", "-u", "origin", "HEAD:refs/heads/"+branch)
+	return err
+}

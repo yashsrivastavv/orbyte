@@ -1,0 +1,168 @@
+// Package gitlab is ORBYTE's GitLab adapter for gitlab.com and self-hosted
+// instances (REST API v4, personal or project access token).
+package gitlab
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"net/http"
+	"net/url"
+	"strings"
+	"time"
+
+	"github.com/yashsrivastavv/orbyte/internal/domain"
+	"github.com/yashsrivastavv/orbyte/internal/scm"
+)
+
+// Config for GitLab. BaseURL defaults to https://gitlab.com; set it to your
+// instance, e.g. https://gitlab.company.com.
+type Config struct {
+	BaseURL string
+	Token   string
+}
+
+// Provider implements scm.Provider for GitLab merge requests and pipelines.
+type Provider struct {
+	api  string
+	host string
+	c    scm.Client
+}
+
+// New returns a GitLab provider, or an error if no token is set.
+func New(cfg Config, hc *http.Client) (*Provider, error) {
+	if cfg.Token == "" {
+		return nil, errors.New("gitlab: no token (set ORBYTE_GITLAB_TOKEN)")
+	}
+	base := strings.TrimRight(cfg.BaseURL, "/")
+	if base == "" {
+		base = "https://gitlab.com"
+	}
+	u, err := url.Parse(base)
+	if err != nil || u.Host == "" {
+		return nil, fmt.Errorf("gitlab: invalid URL %q", cfg.BaseURL)
+	}
+	if hc == nil {
+		hc = &http.Client{Timeout: 30 * time.Second}
+	}
+	return &Provider{api: base + "/api/v4", host: strings.ToLower(u.Hostname()),
+		c: scm.Client{HTTP: hc, Host: "gitlab (" + u.Host + ")", Headers: map[string]string{"PRIVATE-TOKEN": cfg.Token}}}, nil
+}
+
+func (p *Provider) Name() string             { return "gitlab" }
+func (p *Provider) Handles(host string) bool { return strings.EqualFold(host, p.host) }
+
+// project URL-encodes "group/sub/repo" as GitLab's project id.
+func (p *Provider) project(r scm.Repo, rest string) string {
+	return p.api + "/projects/" + strings.ReplaceAll(url.PathEscape(r.Path), "/", "%2F") + rest
+}
+
+type glMR struct {
+	IID          int    `json:"iid"`
+	WebURL       string `json:"web_url"`
+	Title        string `json:"title"`
+	State        string `json:"state"`
+	Draft        bool   `json:"draft"`
+	WIP          bool   `json:"work_in_progress"`
+	SHA          string `json:"sha"`
+	HeadPipeline *struct {
+		ID     int64  `json:"id"`
+		Status string `json:"status"`
+	} `json:"head_pipeline"`
+}
+
+// FindPR looks up the newest MR whose source branch is branch.
+func (p *Provider) FindPR(ctx context.Context, r scm.Repo, branch string) (domain.PullRequest, error) {
+	q := url.Values{"source_branch": {branch}, "state": {"all"}, "order_by": {"created_at"}, "sort": {"desc"}, "per_page": {"1"}}
+	var mrs []glMR
+	if err := p.c.JSON(ctx, "GET", p.project(r, "/merge_requests?"+q.Encode()), nil, &mrs); err != nil {
+		return domain.PullRequest{}, err
+	}
+	if len(mrs) == 0 {
+		return domain.PullRequest{}, scm.ErrNoPR
+	}
+	return p.Observe(ctx, r, mrs[0].IID)
+}
+
+// OpenPR creates an MR, or returns the open one for the same branch.
+func (p *Provider) OpenPR(ctx context.Context, r scm.Repo, req scm.OpenRequest) (domain.PullRequest, error) {
+	if existing, err := p.FindPR(ctx, r, req.Head); err == nil && existing.State == domain.PROpen {
+		return existing, nil
+	} else if err != nil && !errors.Is(err, scm.ErrNoPR) {
+		return domain.PullRequest{}, err
+	}
+	title := req.Title
+	if req.Draft && !strings.HasPrefix(strings.ToLower(title), "draft:") {
+		title = "Draft: " + title
+	}
+	var created glMR
+	body := map[string]any{"source_branch": req.Head, "target_branch": req.Base, "title": title, "description": req.Body}
+	if err := p.c.JSON(ctx, "POST", p.project(r, "/merge_requests"), body, &created); err != nil {
+		return domain.PullRequest{}, err
+	}
+	return p.Observe(ctx, r, created.IID)
+}
+
+// Observe refreshes the MR and the jobs of its head pipeline.
+func (p *Provider) Observe(ctx context.Context, r scm.Repo, iid int) (domain.PullRequest, error) {
+	var mr glMR
+	if err := p.c.JSON(ctx, "GET", p.project(r, fmt.Sprintf("/merge_requests/%d", iid)), nil, &mr); err != nil {
+		return domain.PullRequest{}, err
+	}
+	pr := domain.PullRequest{Provider: "gitlab", Number: mr.IID, URL: mr.WebURL, Title: mr.Title,
+		Draft: mr.Draft || mr.WIP, HeadSHA: mr.SHA, State: domain.PROpen, CI: domain.CINone, ObservedAt: time.Now()}
+	switch mr.State {
+	case "merged":
+		pr.State = domain.PRMerged
+	case "closed", "locked":
+		pr.State = domain.PRClosed
+	}
+	if mr.HeadPipeline == nil {
+		return pr, nil
+	}
+	var jobs []struct {
+		ID           int64  `json:"id"`
+		Name         string `json:"name"`
+		Stage        string `json:"stage"`
+		Status       string `json:"status"`
+		WebURL       string `json:"web_url"`
+		AllowFailure bool   `json:"allow_failure"`
+	}
+	path := fmt.Sprintf("/pipelines/%d/jobs?per_page=100", mr.HeadPipeline.ID)
+	if err := p.c.JSON(ctx, "GET", p.project(r, path), nil, &jobs); err != nil {
+		return domain.PullRequest{}, err
+	}
+	for _, j := range jobs {
+		pr.Checks = append(pr.Checks, domain.Check{
+			ID: fmt.Sprint(j.ID), Name: j.Stage + ":" + j.Name, Status: j.Status, URL: j.WebURL,
+			Failed: j.Status == "failed" && !j.AllowFailure,
+		})
+	}
+	pr.CI = scm.Summarize(pr.Checks, func(c domain.Check) bool {
+		switch c.Status {
+		case "created", "pending", "running", "preparing", "waiting_for_resource", "scheduled":
+			return true
+		}
+		return false
+	})
+	if len(pr.Checks) == 0 {
+		switch mr.HeadPipeline.Status {
+		case "failed":
+			pr.CI = domain.CIFailing
+		case "success":
+			pr.CI = domain.CIPassing
+		case "running", "pending", "created":
+			pr.CI = domain.CIPending
+		}
+	}
+	return pr, nil
+}
+
+// LogTail returns the end of a job's trace with colour codes removed.
+func (p *Provider) LogTail(ctx context.Context, r scm.Repo, c domain.Check, lines int) string {
+	text, err := p.c.Text(ctx, p.project(r, "/jobs/"+c.ID+"/trace"), 64<<10)
+	if err != nil {
+		return ""
+	}
+	return scm.Tail(scm.CleanLog(text), lines)
+}

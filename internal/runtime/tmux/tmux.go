@@ -11,6 +11,7 @@ import (
 	"os/exec"
 	"sort"
 	"strings"
+	"time"
 )
 
 // Runtime talks to one tmux server socket.
@@ -87,11 +88,30 @@ func (r Runtime) Alive(ctx context.Context, name string) (bool, error) {
 	return false, err
 }
 
-// Send types text into the session's active pane and presses Enter.
+// Send puts text into the session's active pane and presses Enter.
+// Multi-line text is pasted through a tmux buffer with bracketed paste, so an
+// agent like Claude Code receives it as one message instead of one per line.
 func (r Runtime) Send(ctx context.Context, name, text string) error {
 	target := "=" + name + ":"
-	if _, err := r.run(ctx, "send-keys", "-t", target, "-l", "--", text); err != nil {
-		return err
+	if !strings.Contains(text, "\n") {
+		if _, err := r.run(ctx, "send-keys", "-t", target, "-l", "--", text); err != nil {
+			return err
+		}
+	} else {
+		buf := "orbyte-" + strings.TrimPrefix(name, "orbyte-")
+		cmd := exec.CommandContext(ctx, "tmux", "-L", r.Socket, "load-buffer", "-b", buf, "-")
+		cmd.Stdin = strings.NewReader(text)
+		if out, err := cmd.CombinedOutput(); err != nil {
+			return fmt.Errorf("tmux load-buffer: %w: %s", err, strings.TrimSpace(string(out)))
+		}
+		if _, err := r.run(ctx, "paste-buffer", "-p", "-d", "-b", buf, "-t", target); err != nil {
+			return err
+		}
+		select {
+		case <-ctx.Done():
+			return ctx.Err()
+		case <-time.After(200 * time.Millisecond): // let the app finish reading the paste
+		}
 	}
 	_, err := r.run(ctx, "send-keys", "-t", target, "Enter")
 	return err

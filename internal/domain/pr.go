@@ -1,0 +1,75 @@
+package domain
+
+import (
+	"sort"
+	"strings"
+	"time"
+)
+
+// PRState is the pull/merge request lifecycle state.
+type PRState string
+
+const (
+	PROpen   PRState = "open"
+	PRMerged PRState = "merged"
+	PRClosed PRState = "closed"
+)
+
+// CIState summarizes all checks on the PR's head commit.
+type CIState string
+
+const (
+	CINone    CIState = "none"
+	CIPending CIState = "pending"
+	CIPassing CIState = "passing"
+	CIFailing CIState = "failing"
+)
+
+// Check is one CI job or check run.
+type Check struct {
+	ID      string `json:"id"`
+	Name    string `json:"name"`
+	Status  string `json:"status"` // provider status, e.g. failed, success, running
+	Failed  bool   `json:"failed"`
+	URL     string `json:"url,omitempty"`
+	LogTail string `json:"logTail,omitempty"` // filled only when a nudge is prepared
+}
+
+// PullRequest is the durable PR/MR fact a session owns. "PR" covers GitLab MRs too.
+type PullRequest struct {
+	Provider   string    `json:"provider"` // github | gitlab
+	Number     int       `json:"number"`   // PR number or MR iid
+	URL        string    `json:"url"`
+	Title      string    `json:"title"`
+	State      PRState   `json:"state"`
+	Draft      bool      `json:"draft"`
+	HeadSHA    string    `json:"headSha"`
+	CI         CIState   `json:"ci"`
+	Checks     []Check   `json:"checks,omitempty"`
+	ObservedAt time.Time `json:"observedAt"`
+}
+
+// FailedChecks returns the checks that failed, sorted by name.
+func (p PullRequest) FailedChecks() []Check {
+	var out []Check
+	for _, c := range p.Checks {
+		if c.Failed {
+			out = append(out, c)
+		}
+	}
+	sort.Slice(out, func(i, j int) bool { return out[i].Name < out[j].Name })
+	return out
+}
+
+// CIFailureSignature identifies one failing state: the same failures on the
+// same commit produce the same signature, so the agent is nudged once.
+func (p PullRequest) CIFailureSignature() string {
+	if p.CI != CIFailing {
+		return ""
+	}
+	parts := []string{p.HeadSHA}
+	for _, c := range p.FailedChecks() {
+		parts = append(parts, c.ID+":"+c.Name)
+	}
+	return strings.Join(parts, "|")
+}

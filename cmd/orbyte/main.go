@@ -25,7 +25,11 @@ import (
 	"github.com/yashsrivastavv/orbyte/internal/daemon"
 	"github.com/yashsrivastavv/orbyte/internal/domain"
 	"github.com/yashsrivastavv/orbyte/internal/lifecycle"
+	"github.com/yashsrivastavv/orbyte/internal/observe"
 	"github.com/yashsrivastavv/orbyte/internal/runtime/tmux"
+	"github.com/yashsrivastavv/orbyte/internal/scm"
+	"github.com/yashsrivastavv/orbyte/internal/scm/github"
+	"github.com/yashsrivastavv/orbyte/internal/scm/gitlab"
 	"github.com/yashsrivastavv/orbyte/internal/session"
 	"github.com/yashsrivastavv/orbyte/internal/store"
 	"github.com/yashsrivastavv/orbyte/internal/tracker/jira"
@@ -44,6 +48,9 @@ Usage:
       --issue <key>   start from a Jira ticket (task text becomes extra instructions)
       --mission <key> label the session with a ticket key without fetching it
   orbyte jira ls [--jql "<query>"]     list Jira tickets ready for the crew
+  orbyte pr open [name|id] [--draft] [--base B] [--title T]
+                                       push the branch and open a PR (GitHub) or MR (GitLab);
+                                       agents run it themselves with no name
   orbyte ls [--all] [--json]           list the crew (live members by default)
   orbyte rename <name|id> <new-name>   rename a crew member
   orbyte send <name|id> <message...>   type a message into their terminal
@@ -102,6 +109,8 @@ func run(args []string) error {
 		return runList(ctx, c, rest)
 	case "jira":
 		return runJira(ctx, c, rest)
+	case "pr":
+		return runPR(ctx, c, rest)
 	case "rename":
 		if len(rest) != 2 {
 			return usageError{"usage: orbyte rename <name|id> <new-name>"}
@@ -237,15 +246,53 @@ func runList(ctx context.Context, c client.Client, args []string) error {
 		return nil
 	}
 	tw := tabwriter.NewWriter(os.Stdout, 0, 4, 2, ' ', 0)
-	fmt.Fprintln(tw, "NAME\tROLE\tSTATUS\tMISSION\tBRANCH\tSINCE\tID")
+	fmt.Fprintln(tw, "NAME\tROLE\tSTATUS\tMISSION\tPR\tBRANCH\tSINCE\tID")
 	for _, s := range shown {
 		mission := s.Mission
 		if mission == "" {
 			mission = "-"
 		}
-		fmt.Fprintf(tw, "%s\t%s\t%s\t%s\t%s\t%s\t%s\n", s.Name, s.RoleLabel, s.Status, mission, s.Branch, ago(s.ActivityAt), s.ID)
+		pr := "-"
+		if s.PR != nil {
+			mark := "#"
+			if s.PR.Provider == "gitlab" {
+				mark = "!"
+			}
+			pr = fmt.Sprintf("%s%d", mark, s.PR.Number)
+		}
+		fmt.Fprintf(tw, "%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\n", s.Name, s.RoleLabel, s.Status, mission, pr, s.Branch, ago(s.ActivityAt), s.ID)
 	}
 	return tw.Flush()
+}
+
+func runPR(ctx context.Context, c client.Client, args []string) error {
+	if len(args) == 0 || args[0] != "open" {
+		return usageError{"usage: orbyte pr open [name|id] [--draft] [--base B] [--title T]"}
+	}
+	fs := flag.NewFlagSet("pr open", flag.ContinueOnError)
+	draft := fs.Bool("draft", false, "open as draft")
+	base := fs.String("base", "", "target branch (default: the repo's default branch)")
+	title := fs.String("title", "", "title (default: first commit subject, prefixed with the ticket)")
+	pos, err := parseInterspersed(fs, args[1:])
+	if err != nil {
+		return err
+	}
+	ref := os.Getenv("ORBYTE_SESSION_ID") // set inside every agent's terminal
+	if len(pos) == 1 {
+		ref = pos[0]
+	} else if len(pos) > 1 || ref == "" {
+		return usageError{"usage: orbyte pr open [name|id] [--draft] [--base B] [--title T]"}
+	}
+	s, err := c.OpenPR(ctx, ref, *base, *title, *draft)
+	if err != nil {
+		return err
+	}
+	kind := "PR"
+	if s.PR.Provider == "gitlab" {
+		kind = "MR"
+	}
+	fmt.Printf("%s %s #%d: %s\n%s\nORBYTE will watch CI and send failures back to %s.\n", s.Name, kind, s.PR.Number, s.PR.Title, s.PR.URL, s.Name)
+	return nil
 }
 
 func runJira(ctx context.Context, c client.Client, args []string) error {
@@ -346,13 +393,28 @@ func runStart(cfg config.Config) error {
 		bin = resolved
 	}
 	lc := lifecycle.Manager{Store: st}
+	router := scm.Router{}
+	if gh, err := github.New(github.Config{APIURL: cfg.SCM.GitHubAPIURL, Token: cfg.SCM.GitHubToken}, nil); err == nil {
+		router.Providers = append(router.Providers, gh)
+		log.Info("github enabled", "api", firstNonEmpty(cfg.SCM.GitHubAPIURL, "https://api.github.com"))
+	} else {
+		log.Info("github disabled", "reason", err.Error())
+	}
+	if gl, err := gitlab.New(gitlab.Config{BaseURL: cfg.SCM.GitLabURL, Token: cfg.SCM.GitLabToken}, nil); err == nil {
+		router.Providers = append(router.Providers, gl)
+		log.Info("gitlab enabled", "url", firstNonEmpty(cfg.SCM.GitLabURL, "https://gitlab.com"))
+	} else {
+		log.Info("gitlab disabled", "reason", err.Error())
+	}
+	rt := tmux.New()
 	srv := &daemon.Server{
 		Log: log,
 		Sessions: session.Manager{
 			Store: st, Lifecycle: lc, Worktrees: workspace.Manager{Root: cfg.WorktreeRoot()},
-			Runtime: tmux.New(), Agent: agent, OrbyteBin: bin, Addr: cfg.Addr,
+			Runtime: rt, Agent: agent, OrbyteBin: bin, Addr: cfg.Addr, MaxLive: cfg.MaxAgents, SCM: router,
 		},
 	}
+	srv.Observer = &observe.Observer{Store: st, Lifecycle: lc, Router: router, Sender: rt, Log: log, OnNewPR: srv.AnnouncePR}
 	srv.DefaultJQL, srv.StartStatus = cfg.Jira.JQL, cfg.Jira.StartStatus
 	if jc, err := jira.New(jira.Config{BaseURL: cfg.Jira.URL, Email: cfg.Jira.Email, Token: cfg.Jira.Token}, nil); err != nil {
 		srv.TrackerErr = err
@@ -365,6 +427,13 @@ func runStart(cfg config.Config) error {
 	defer stop()
 	log.Info("state", "dir", cfg.DataDir, "crew", crewSummary(ctx, st))
 	return srv.Run(ctx, cfg.Addr)
+}
+
+func firstNonEmpty(a, b string) string {
+	if a != "" {
+		return a
+	}
+	return b
 }
 
 func crewSummary(ctx context.Context, st store.Store) string {

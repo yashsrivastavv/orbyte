@@ -12,6 +12,7 @@ import (
 	"github.com/yashsrivastavv/orbyte/internal/domain"
 	"github.com/yashsrivastavv/orbyte/internal/lifecycle"
 	"github.com/yashsrivastavv/orbyte/internal/runtime/tmux"
+	"github.com/yashsrivastavv/orbyte/internal/scm"
 	"github.com/yashsrivastavv/orbyte/internal/store"
 	"github.com/yashsrivastavv/orbyte/internal/workspace"
 )
@@ -34,6 +35,10 @@ type Manager struct {
 	Agent     claudecode.Adapter
 	OrbyteBin string // absolute path the agent hooks call
 	Addr      string // daemon address passed to hooks
+	// MaxLive caps how many agents run at once (0 = no cap).
+	MaxLive int
+	// SCM opens PRs/MRs on the repo's code host.
+	SCM scm.Router
 }
 
 // ErrAmbiguous means a name matched more than one live session.
@@ -88,6 +93,17 @@ func (m Manager) Spawn(ctx context.Context, req SpawnRequest) (domain.Session, e
 	if err != nil {
 		return domain.Session{}, err
 	}
+	if m.MaxLive > 0 {
+		live := 0
+		for _, s := range all {
+			if !s.Terminated && s.Activity != domain.ActivityExited {
+				live++
+			}
+		}
+		if live >= m.MaxLive {
+			return domain.Session{}, fmt.Errorf("%d agents are already running (ORBYTE_MAX_AGENTS=%d); stop one with `orbyte kill` first", live, m.MaxLive)
+		}
+	}
 	name := domain.NextName(role, all)
 	if strings.TrimSpace(req.Name) != "" {
 		if name, err = domain.ValidateName(req.Name); err != nil {
@@ -104,7 +120,7 @@ func (m Manager) Spawn(ctx context.Context, req SpawnRequest) (domain.Session, e
 	id := domain.NewSessionID()
 	rec := domain.Session{
 		ID: id, Name: name, Role: role, Mission: strings.TrimSpace(req.Mission), Prompt: req.Prompt,
-		RepoPath: top, Runtime: tmux.SessionName(string(id)),
+		RepoPath: top, Runtime: tmux.SessionName(string(id)), RemoteURL: workspace.RemoteURL(ctx, top),
 		Activity: domain.ActivityStarting, ActivityAt: now, CreatedAt: now, UpdatedAt: now,
 	}
 	if err := m.Store.Create(ctx, rec); err != nil {
@@ -235,4 +251,64 @@ func (m Manager) Probe(ctx context.Context, s domain.Session) {
 		result = lifecycle.ProbeDead
 	}
 	_, _ = m.Lifecycle.ApplyProbe(ctx, s.ID, result)
+}
+
+// PROptions controls how a PR/MR is opened.
+type PROptions struct {
+	Base, Title string
+	Draft       bool
+}
+
+// OpenPR pushes the session's branch and opens a PR (GitHub) or MR (GitLab).
+// If one is already open for the branch, it is returned instead.
+func (m Manager) OpenPR(ctx context.Context, ref string, opt PROptions) (domain.Session, error) {
+	s, err := m.Resolve(ctx, ref)
+	if err != nil {
+		return domain.Session{}, err
+	}
+	if s.Worktree == "" || s.Branch == "" {
+		return s, fmt.Errorf("%s has no branch", s.Name)
+	}
+	repo, err := scm.ParseRemote(s.RemoteURL)
+	if err != nil {
+		return s, fmt.Errorf("%s: %w", s.Name, err)
+	}
+	prov, err := m.SCM.For(repo)
+	if err != nil {
+		return s, err
+	}
+	if dirty, err := workspace.Dirty(ctx, s.Worktree); err == nil && dirty {
+		return s, fmt.Errorf("%s has uncommitted changes in %s; commit them first", s.Name, s.Worktree)
+	}
+	base := strings.TrimSpace(opt.Base)
+	if base == "" {
+		base = workspace.DefaultBranch(ctx, s.Worktree)
+	}
+	title := strings.TrimSpace(opt.Title)
+	if title == "" {
+		subject, err := workspace.FirstCommitSubject(ctx, s.Worktree, base)
+		if err != nil {
+			return s, err
+		}
+		if subject == "" {
+			return s, fmt.Errorf("%s has no commits on %s yet; commit the work first", s.Name, s.Branch)
+		}
+		title = subject
+	}
+	if s.Mission != "" && !strings.Contains(title, s.Mission) {
+		title = s.Mission + ": " + title
+	}
+	if err := workspace.Push(ctx, s.Worktree, s.Branch); err != nil {
+		return s, err
+	}
+	task := s.Prompt
+	if len(task) > 1500 {
+		task = task[:1500] + "..."
+	}
+	body := fmt.Sprintf("Opened by ORBYTE · %s (%s agent)\n\n**Task**\n\n%s\n", s.Name, s.Role.Label(), task)
+	pr, err := prov.OpenPR(ctx, repo, scm.OpenRequest{Head: s.Branch, Base: base, Title: title, Body: body, Draft: opt.Draft})
+	if err != nil {
+		return s, err
+	}
+	return m.Lifecycle.ApplyPR(ctx, s.ID, pr)
 }

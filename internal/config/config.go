@@ -2,8 +2,10 @@
 package config
 
 import (
+	"fmt"
 	"os"
 	"path/filepath"
+	"strconv"
 )
 
 // DefaultAddr is the loopback address the daemon listens on.
@@ -17,6 +19,24 @@ type Config struct {
 	DataDir string // ~/.orbyte unless ORBYTE_DATA_DIR is set
 	Addr    string // ORBYTE_ADDR or DefaultAddr
 	Jira    Jira
+	SCM     SCM
+	// MaxAgents caps concurrently running agents (ORBYTE_MAX_AGENTS, default 6, 0 = no cap).
+	MaxAgents int
+}
+
+// SCM holds code-host settings. GitLab can be self-hosted via GitLabURL.
+type SCM struct {
+	GitHubToken, GitHubAPIURL string
+	GitLabURL, GitLabToken    string
+}
+
+func firstEnv(keys ...string) string {
+	for _, k := range keys {
+		if v := os.Getenv(k); v != "" {
+			return v
+		}
+	}
+	return ""
 }
 
 // Jira settings. The token stays in the daemon and is never logged.
@@ -46,7 +66,21 @@ func Load() (Config, error) {
 	if jql == "" {
 		jql = DefaultJQL
 	}
-	return Config{DataDir: dir, Addr: addr, Jira: Jira{
+	maxAgents := 6
+	if v := os.Getenv("ORBYTE_MAX_AGENTS"); v != "" {
+		n, err := strconv.Atoi(v)
+		if err != nil || n < 0 {
+			return Config{}, fmt.Errorf("ORBYTE_MAX_AGENTS must be a number >= 0, got %q", v)
+		}
+		maxAgents = n
+	}
+	scm := SCM{
+		GitHubToken:  firstEnv("ORBYTE_GITHUB_TOKEN", "GH_TOKEN", "GITHUB_TOKEN"),
+		GitHubAPIURL: os.Getenv("ORBYTE_GITHUB_API_URL"),
+		GitLabURL:    os.Getenv("ORBYTE_GITLAB_URL"),
+		GitLabToken:  firstEnv("ORBYTE_GITLAB_TOKEN", "GITLAB_TOKEN"),
+	}
+	return Config{DataDir: dir, Addr: addr, SCM: scm, MaxAgents: maxAgents, Jira: Jira{
 		URL: os.Getenv("ORBYTE_JIRA_URL"), Email: os.Getenv("ORBYTE_JIRA_EMAIL"), Token: os.Getenv("ORBYTE_JIRA_TOKEN"),
 		JQL: jql, StartStatus: os.Getenv("ORBYTE_JIRA_START_STATUS"),
 	}}, nil

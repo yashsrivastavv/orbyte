@@ -1,0 +1,75 @@
+package github
+
+import (
+	"context"
+	"io"
+	"net/http"
+	"net/http/httptest"
+	"strings"
+	"testing"
+
+	"github.com/yashsrivastavv/orbyte/internal/domain"
+	"github.com/yashsrivastavv/orbyte/internal/scm"
+)
+
+func TestPullRequestFlow(t *testing.T) {
+	ts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Header.Get("Authorization") != "Bearer ghp_x" {
+			w.WriteHeader(401)
+			return
+		}
+		switch {
+		case r.URL.Path == "/repos/acme/api/pulls" && r.Method == "GET":
+			if r.URL.Query().Get("head") != "acme:orbyte/m-1" {
+				t.Errorf("head %q", r.URL.Query().Get("head"))
+			}
+			io.WriteString(w, `[{"number":482}]`)
+		case r.URL.Path == "/repos/acme/api/pulls/482":
+			io.WriteString(w, `{"number":482,"html_url":"https://github.com/acme/api/pull/482","title":"PAY-139","state":"open","head":{"sha":"def"}}`)
+		case r.URL.Path == "/repos/acme/api/commits/def/check-runs":
+			io.WriteString(w, `{"check_runs":[
+			 {"id":11,"name":"test","status":"completed","conclusion":"failure","html_url":"https://x/11"},
+			 {"id":12,"name":"deploy-preview","status":"completed","conclusion":"cancelled"},
+			 {"id":13,"name":"lint","status":"in_progress"}]}`)
+		case r.URL.Path == "/repos/acme/api/actions/jobs/11/logs":
+			io.WriteString(w, "2026-11-28T00:00:00Z ##[group]Run go test\nok pkg/a\n--- FAIL: TestLedger\nexit status 1\n")
+		default:
+			t.Errorf("unexpected %s %s", r.Method, r.URL)
+			w.WriteHeader(404)
+		}
+	}))
+	defer ts.Close()
+	p, err := New(Config{APIURL: ts.URL, Token: "ghp_x"}, ts.Client())
+	if err != nil {
+		t.Fatal(err)
+	}
+	repo := scm.Repo{Host: "127.0.0.1", Path: "acme/api"}
+	pr, err := p.FindPR(context.Background(), repo, "orbyte/m-1")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if pr.Number != 482 || pr.State != domain.PROpen || pr.CI != domain.CIFailing {
+		t.Fatalf("pr %+v", pr)
+	}
+	failed := pr.FailedChecks()
+	if len(failed) != 1 || failed[0].Name != "test" {
+		t.Fatalf("cancelled checks must not count as failures: %+v", failed)
+	}
+	if tail := p.LogTail(context.Background(), repo, failed[0], 2); tail != "--- FAIL: TestLedger\nexit status 1" {
+		t.Fatalf("tail %q", tail)
+	}
+}
+
+func TestHostMapping(t *testing.T) {
+	p, _ := New(Config{Token: "x"}, nil)
+	if !p.Handles("github.com") || p.Handles("gitlab.com") {
+		t.Fatal("public GitHub should handle github.com only")
+	}
+	ghe, _ := New(Config{APIURL: "https://ghe.acme.io/api/v3", Token: "x"}, nil)
+	if !ghe.Handles("ghe.acme.io") {
+		t.Fatal("GitHub Enterprise host")
+	}
+	if _, err := New(Config{}, nil); err == nil || !strings.Contains(err.Error(), "token") {
+		t.Fatal("token required")
+	}
+}

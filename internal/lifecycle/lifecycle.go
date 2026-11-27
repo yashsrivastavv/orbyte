@@ -79,3 +79,22 @@ func (m Manager) MarkTerminated(ctx context.Context, id domain.SessionID) (domai
 		return nil
 	})
 }
+
+// ApplyPR records the latest observation of the session's PR. PR facts are
+// kept for terminated sessions too, so a merged PR still shows as merged.
+func (m Manager) ApplyPR(ctx context.Context, id domain.SessionID, pr domain.PullRequest) (domain.Session, error) {
+	return m.Store.Update(ctx, id, func(s *domain.Session) error {
+		p := pr
+		s.PR, s.UpdatedAt = &p, m.now()
+		return nil
+	})
+}
+
+// RecordNudge remembers the signature of a CI failure already sent to the agent.
+func (m Manager) RecordNudge(ctx context.Context, id domain.SessionID, sig string) error {
+	_, err := m.Store.Update(ctx, id, func(s *domain.Session) error {
+		s.LastNudge = sig
+		return nil
+	})
+	return err
+}

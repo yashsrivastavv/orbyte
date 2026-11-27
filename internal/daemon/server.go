@@ -14,6 +14,7 @@ import (
 
 	"github.com/yashsrivastavv/orbyte/internal/agent/claudecode"
 	"github.com/yashsrivastavv/orbyte/internal/domain"
+	"github.com/yashsrivastavv/orbyte/internal/observe"
 	"github.com/yashsrivastavv/orbyte/internal/session"
 	"github.com/yashsrivastavv/orbyte/internal/store"
 )
@@ -45,6 +46,10 @@ type Server struct {
 	// ReapEvery is how often runtimes are probed (default 5s).
 	ReapEvery time.Duration
 
+	// Observer polls PRs/MRs and CI; nil disables it. ObserveEvery defaults to 30s.
+	Observer     *observe.Observer
+	ObserveEvery time.Duration
+
 	Tracker     Tracker // nil when Jira is not configured
 	TrackerErr  error   // why Tracker is nil
 	DefaultJQL  string
@@ -59,6 +64,21 @@ func (s *Server) tracker() (Tracker, error) {
 		return nil, errors.New("jira is not configured")
 	}
 	return s.Tracker, nil
+}
+
+// AnnouncePR comments the PR/MR link on the session's Jira ticket.
+func (s *Server) AnnouncePR(ctx context.Context, x domain.Session, pr domain.PullRequest) {
+	if s.Tracker == nil || x.Mission == "" {
+		return
+	}
+	kind := "Pull request"
+	if pr.Provider == "gitlab" {
+		kind = "Merge request"
+	}
+	msg := fmt.Sprintf("ORBYTE: %s opened by %s (%s agent): %s", kind, x.Name, x.Role.Label(), pr.URL)
+	if err := s.Tracker.Comment(ctx, x.Mission, msg); err != nil {
+		s.Log.Warn("jira comment", "issue", x.Mission, "err", err)
+	}
 }
 
 // announceStart moves the ticket and leaves a comment, if the user opted in.
@@ -212,6 +232,33 @@ func (s *Server) Handler() http.Handler {
 		}
 		writeJSON(w, 200, map[string]any{"session": s.dto(res.Session), "worktreeRemoved": res.WorktreeRemoved, "note": res.WorktreeNote})
 	})
+	mux.HandleFunc("POST /api/v1/sessions/{ref}/pr", func(w http.ResponseWriter, r *http.Request) {
+		var req struct {
+			Base, Title string
+			Draft       bool
+		}
+		if r.ContentLength != 0 {
+			if err := decode(r, &req); err != nil {
+				writeErr(w, err)
+				return
+			}
+		}
+		before, err := s.Sessions.Resolve(r.Context(), r.PathValue("ref"))
+		if err != nil {
+			writeErr(w, err)
+			return
+		}
+		x, err := s.Sessions.OpenPR(r.Context(), string(before.ID), session.PROptions{Base: req.Base, Title: req.Title, Draft: req.Draft})
+		if err != nil {
+			writeErr(w, err)
+			return
+		}
+		if before.PR == nil && x.PR != nil {
+			s.AnnouncePR(r.Context(), x, *x.PR)
+		}
+		s.Log.Info("pr opened", "session", x.ID, "name", x.Name, "url", x.PR.URL)
+		writeJSON(w, 200, s.dto(x))
+	})
 	mux.HandleFunc("GET /api/v1/jira/issues", func(w http.ResponseWriter, r *http.Request) {
 		t, err := s.tracker()
 		if err != nil {
@@ -292,6 +339,24 @@ func (s *Server) Run(ctx context.Context, addr string) error {
 			}
 		}
 	}()
+	if s.Observer != nil {
+		obsEvery := s.ObserveEvery
+		if obsEvery <= 0 {
+			obsEvery = 30 * time.Second
+		}
+		go func() {
+			t := time.NewTicker(obsEvery)
+			defer t.Stop()
+			for {
+				select {
+				case <-ctx.Done():
+					return
+				case <-t.C:
+					s.Observer.Tick(ctx)
+				}
+			}
+		}()
+	}
 	go func() {
 		<-ctx.Done()
 		shut, cancel := context.WithTimeout(context.Background(), 3*time.Second)
