@@ -5,9 +5,11 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"log/slog"
 	"net"
 	"net/http"
+	"strings"
 	"time"
 
 	"github.com/yashsrivastavv/orbyte/internal/agent/claudecode"
@@ -28,12 +30,50 @@ type SessionDTO struct {
 	Attach    []string      `json:"attach,omitempty"`
 }
 
+// Tracker is the issue-tracker port (Jira today).
+type Tracker interface {
+	Search(ctx context.Context, jql string, max int) ([]domain.Issue, error)
+	Get(ctx context.Context, key string) (domain.Issue, error)
+	Comment(ctx context.Context, key, text string) error
+	Transition(ctx context.Context, key, to string) error
+}
+
 // Server wires the session manager to HTTP.
 type Server struct {
 	Sessions session.Manager
 	Log      *slog.Logger
 	// ReapEvery is how often runtimes are probed (default 5s).
 	ReapEvery time.Duration
+
+	Tracker     Tracker // nil when Jira is not configured
+	TrackerErr  error   // why Tracker is nil
+	DefaultJQL  string
+	StartStatus string // optional Jira status to move a ticket to when Dev starts
+}
+
+func (s *Server) tracker() (Tracker, error) {
+	if s.Tracker == nil {
+		if s.TrackerErr != nil {
+			return nil, s.TrackerErr
+		}
+		return nil, errors.New("jira is not configured")
+	}
+	return s.Tracker, nil
+}
+
+// announceStart moves the ticket and leaves a comment, if the user opted in.
+// Failures are logged, never fatal: the agent is already working.
+func (s *Server) announceStart(ctx context.Context, x domain.Session) {
+	if s.Tracker == nil || s.StartStatus == "" || x.Mission == "" || x.Role != domain.RoleDev {
+		return
+	}
+	if err := s.Tracker.Transition(ctx, x.Mission, s.StartStatus); err != nil {
+		s.Log.Warn("jira transition", "issue", x.Mission, "err", err)
+	}
+	msg := fmt.Sprintf("ORBYTE: %s (%s agent) started on branch %s.", x.Name, x.Role.Label(), x.Branch)
+	if err := s.Tracker.Comment(ctx, x.Mission, msg); err != nil {
+		s.Log.Warn("jira comment", "issue", x.Mission, "err", err)
+	}
 }
 
 func (s *Server) dto(x domain.Session) SessionDTO {
@@ -99,10 +139,27 @@ func (s *Server) Handler() http.Handler {
 	})
 	mux.HandleFunc("POST /api/v1/sessions", func(w http.ResponseWriter, r *http.Request) {
 		var req struct {
-			Repo, Prompt, Role, Name, Mission string
+			Repo, Prompt, Role, Name, Mission, Issue string
 		}
 		if err := decode(r, &req); err != nil {
 			writeErr(w, err)
+			return
+		}
+		if key := strings.TrimSpace(req.Issue); key != "" {
+			t, err := s.tracker()
+			if err != nil {
+				writeErr(w, err)
+				return
+			}
+			issue, err := t.Get(r.Context(), key)
+			if err != nil {
+				writeErr(w, err)
+				return
+			}
+			req.Prompt, req.Mission = issue.TaskPrompt(req.Prompt), issue.Key
+		}
+		if strings.TrimSpace(req.Prompt) == "" {
+			writeErr(w, errors.New("a task or a Jira issue is required"))
 			return
 		}
 		x, err := s.Sessions.Spawn(r.Context(), session.SpawnRequest{RepoPath: req.Repo, Prompt: req.Prompt, Role: req.Role, Name: req.Name, Mission: req.Mission})
@@ -110,7 +167,8 @@ func (s *Server) Handler() http.Handler {
 			writeErr(w, err)
 			return
 		}
-		s.Log.Info("spawned", "id", x.ID, "name", x.Name, "role", x.Role, "worktree", x.Worktree)
+		s.Log.Info("spawned", "id", x.ID, "name", x.Name, "role", x.Role, "mission", x.Mission, "worktree", x.Worktree)
+		s.announceStart(r.Context(), x)
 		writeJSON(w, 201, s.dto(x))
 	})
 	mux.HandleFunc("PATCH /api/v1/sessions/{ref}", func(w http.ResponseWriter, r *http.Request) {
@@ -153,6 +211,23 @@ func (s *Server) Handler() http.Handler {
 			return
 		}
 		writeJSON(w, 200, map[string]any{"session": s.dto(res.Session), "worktreeRemoved": res.WorktreeRemoved, "note": res.WorktreeNote})
+	})
+	mux.HandleFunc("GET /api/v1/jira/issues", func(w http.ResponseWriter, r *http.Request) {
+		t, err := s.tracker()
+		if err != nil {
+			writeErr(w, err)
+			return
+		}
+		jql := r.URL.Query().Get("jql")
+		if jql == "" {
+			jql = s.DefaultJQL
+		}
+		issues, err := t.Search(r.Context(), jql, 50)
+		if err != nil {
+			writeJSON(w, http.StatusBadGateway, errorBody{Error: err.Error()})
+			return
+		}
+		writeJSON(w, 200, map[string]any{"jql": jql, "issues": issues})
 	})
 	mux.HandleFunc("POST /api/v1/hooks", func(w http.ResponseWriter, r *http.Request) {
 		var req struct{ SessionID, Agent, Event string }

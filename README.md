@@ -9,7 +9,8 @@ See [PLAN.md](PLAN.md) for the roadmap.
 ## Status: Phase 0
 
 Works today: a local daemon, a crew of named agents, a worktree and branch per agent, live status
-from Claude Code hooks, rename, message, attach, stop. Not yet: Jira, PRs, CI feedback, UI (Phase 1+).
+from Claude Code hooks, rename, message, attach, stop, and Jira intake (list tickets, start an agent
+from a ticket, optionally move the ticket and comment). Not yet: PRs, CI feedback, UI.
 
 ## Requirements
 
@@ -33,6 +34,11 @@ orbyte attach Sentry    # watch or take over; detach with Ctrl-b d
 orbyte send Forge "also handle the 5-leg case"
 orbyte rename Sentry Hawk
 orbyte kill Forge --rm-worktree   # keeps the worktree if it has uncommitted changes
+
+# Jira
+orbyte jira ls                    # tickets labelled "orbyte" that are not done
+orbyte spawn --issue PAY-142 "keep the public API unchanged"
+orbyte spawn --issue PAY-142 --role qa
 ```
 
 ```
@@ -60,6 +66,11 @@ Sentry  QA    needs_input  -        orbyte/m-67ede5  3s     m-67ede5
 | `ORBYTE_CLAUDE_ARGS` | | extra Claude flags, e.g. `--permission-mode acceptEdits` |
 | `ORBYTE_AGENT_CMD` | `claude` | replace the agent command (testing) |
 | `ORBYTE_TMUX_SOCKET` | `orbyte` | tmux socket name |
+| `ORBYTE_JIRA_URL` | | `https://your-site.atlassian.net` |
+| `ORBYTE_JIRA_EMAIL` | | your Atlassian account email |
+| `ORBYTE_JIRA_TOKEN` | | Atlassian API token (stays in the daemon, never logged) |
+| `ORBYTE_JIRA_JQL` | `labels = orbyte AND statusCategory != Done ...` | which tickets `jira ls` shows |
+| `ORBYTE_JIRA_START_STATUS` | off | e.g. `In Progress`: move the ticket and comment when a Dev agent starts |
 
 ## Develop
 

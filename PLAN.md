@@ -67,6 +67,16 @@ scratch; it borrows the architecture, not the code.
 - [ ] Swap JSON store for SQLite (`modernc.org/sqlite`) on a machine with module access
 - [ ] Try it daily on a real repo for a week; log what breaks
 
+## Phase 1 checklist
+
+- [x] Jira Cloud adapter: JQL search (guarded pagination), get, ADF to text, transition, comment
+- [x] `orbyte jira ls`, `orbyte spawn --issue KEY` builds the prompt from the ticket
+- [x] Opt-in: move ticket + comment when a Dev agent starts (`ORBYTE_JIRA_START_STATUS`)
+- [ ] SQLite store + change_log triggers (needs `go get modernc.org/sqlite`)
+- [ ] Core planner: ticket → task list you approve before workers start
+- [ ] PR via `gh pr create`, PR link commented back to Jira
+- [ ] SCM observer: poll PR checks every 30 s, CI failure log tail → same session, deduplicated
+
 ## Repo layout
 
 ```

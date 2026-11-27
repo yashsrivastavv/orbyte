@@ -28,6 +28,7 @@ import (
 	"github.com/yashsrivastavv/orbyte/internal/runtime/tmux"
 	"github.com/yashsrivastavv/orbyte/internal/session"
 	"github.com/yashsrivastavv/orbyte/internal/store"
+	"github.com/yashsrivastavv/orbyte/internal/tracker/jira"
 	"github.com/yashsrivastavv/orbyte/internal/workspace"
 )
 
@@ -39,7 +40,9 @@ Usage:
       --repo <path>   repository (default: current directory)
       --role <role>   dev | qa | review | core (default: dev)
       --name <name>   crew name (default: next free name for the role)
-      --mission <key> Jira key or label, e.g. PAY-142
+      --issue <key>   start from a Jira ticket (task text becomes extra instructions)
+      --mission <key> label the session with a ticket key without fetching it
+  orbyte jira ls [--jql "<query>"]     list Jira tickets ready for the crew
   orbyte ls [--all] [--json]           list the crew (live members by default)
   orbyte rename <name|id> <new-name>   rename a crew member
   orbyte send <name|id> <message...>   type a message into their terminal
@@ -93,6 +96,8 @@ func run(args []string) error {
 		return runSpawn(ctx, c, rest)
 	case "ls", "list":
 		return runList(ctx, c, rest)
+	case "jira":
+		return runJira(ctx, c, rest)
 	case "rename":
 		if len(rest) != 2 {
 			return usageError{"usage: orbyte rename <name|id> <new-name>"}
@@ -174,24 +179,29 @@ func runSpawn(ctx context.Context, c client.Client, args []string) error {
 	repo := fs.String("repo", ".", "repository path")
 	role := fs.String("role", "dev", "dev | qa | review | core")
 	name := fs.String("name", "", "crew name")
-	mission := fs.String("mission", "", "Jira key or label")
+	mission := fs.String("mission", "", "ticket key label")
+	issue := fs.String("issue", "", "Jira issue key")
 	pos, err := parseInterspersed(fs, args)
 	if err != nil {
 		return err
 	}
 	prompt := strings.TrimSpace(strings.Join(pos, " "))
-	if prompt == "" {
-		return usageError{`usage: orbyte spawn [--repo path] [--role dev|qa|review] [--name N] [--mission KEY] "<task>"`}
+	if prompt == "" && *issue == "" {
+		return usageError{`usage: orbyte spawn [--repo path] [--role dev|qa|review] [--name N] [--issue KEY] "<task>"`}
 	}
 	abs, err := filepath.Abs(*repo)
 	if err != nil {
 		return err
 	}
-	s, err := c.Spawn(ctx, client.SpawnRequest{Repo: abs, Prompt: prompt, Role: *role, Name: *name, Mission: *mission})
+	s, err := c.Spawn(ctx, client.SpawnRequest{Repo: abs, Prompt: prompt, Role: *role, Name: *name, Mission: *mission, Issue: *issue})
 	if err != nil {
 		return err
 	}
-	fmt.Printf("%s joined the crew as %s on %s\n", s.Name, s.RoleLabel, s.Branch)
+	if s.Mission != "" {
+		fmt.Printf("%s joined the crew as %s on %s (%s)\n", s.Name, s.RoleLabel, s.Mission, s.Branch)
+	} else {
+		fmt.Printf("%s joined the crew as %s on %s\n", s.Name, s.RoleLabel, s.Branch)
+	}
 	fmt.Printf("  worktree: %s\n  watch:    orbyte attach %s\n", s.Worktree, s.Name)
 	return nil
 }
@@ -232,6 +242,39 @@ func runList(ctx context.Context, c client.Client, args []string) error {
 		fmt.Fprintf(tw, "%s\t%s\t%s\t%s\t%s\t%s\t%s\n", s.Name, s.RoleLabel, s.Status, mission, s.Branch, ago(s.ActivityAt), s.ID)
 	}
 	return tw.Flush()
+}
+
+func runJira(ctx context.Context, c client.Client, args []string) error {
+	if len(args) == 0 || args[0] != "ls" {
+		return usageError{`usage: orbyte jira ls [--jql "<query>"]`}
+	}
+	fs := flag.NewFlagSet("jira ls", flag.ContinueOnError)
+	jql := fs.String("jql", "", "JQL query (default: ORBYTE_JIRA_JQL)")
+	if _, err := parseInterspersed(fs, args[1:]); err != nil {
+		return err
+	}
+	used, issues, err := c.JiraIssues(ctx, *jql)
+	if err != nil {
+		return err
+	}
+	if len(issues) == 0 {
+		fmt.Printf("No tickets match: %s\n", used)
+		return nil
+	}
+	tw := tabwriter.NewWriter(os.Stdout, 0, 4, 2, ' ', 0)
+	fmt.Fprintln(tw, "KEY\tTYPE\tPRIORITY\tSTATUS\tSUMMARY")
+	for _, i := range issues {
+		sum := i.Summary
+		if len(sum) > 70 {
+			sum = sum[:67] + "..."
+		}
+		fmt.Fprintf(tw, "%s\t%s\t%s\t%s\t%s\n", i.Key, i.Type, i.Priority, i.Status, sum)
+	}
+	if err := tw.Flush(); err != nil {
+		return err
+	}
+	fmt.Printf("\nStart one with: orbyte spawn --issue %s\n", issues[0].Key)
+	return nil
 }
 
 func ago(t time.Time) string {
@@ -302,6 +345,14 @@ func runStart(cfg config.Config) error {
 			Store: st, Lifecycle: lc, Worktrees: workspace.Manager{Root: cfg.WorktreeRoot()},
 			Runtime: tmux.New(), Agent: agent, OrbyteBin: bin, Addr: cfg.Addr,
 		},
+	}
+	srv.DefaultJQL, srv.StartStatus = cfg.Jira.JQL, cfg.Jira.StartStatus
+	if jc, err := jira.New(jira.Config{BaseURL: cfg.Jira.URL, Email: cfg.Jira.Email, Token: cfg.Jira.Token}, nil); err != nil {
+		srv.TrackerErr = err
+		log.Info("jira disabled", "reason", err.Error())
+	} else {
+		srv.Tracker = jc
+		log.Info("jira enabled", "site", cfg.Jira.URL, "jql", cfg.Jira.JQL, "startStatus", cfg.Jira.StartStatus)
 	}
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()

@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/yashsrivastavv/orbyte/internal/daemon"
+	"github.com/yashsrivastavv/orbyte/internal/domain"
 )
 
 // Client talks to a running ORBYTE daemon.
@@ -96,6 +97,21 @@ type SpawnRequest struct {
 	Role    string `json:"role,omitempty"`
 	Name    string `json:"name,omitempty"`
 	Mission string `json:"mission,omitempty"`
+	Issue   string `json:"issue,omitempty"` // Jira key; the daemon builds the prompt
+}
+
+// JiraIssues lists tickets for jql (empty: the daemon's default JQL).
+func (c Client) JiraIssues(ctx context.Context, jql string) (string, []domain.Issue, error) {
+	var out struct {
+		JQL    string         `json:"jql"`
+		Issues []domain.Issue `json:"issues"`
+	}
+	path := "/api/v1/jira/issues"
+	if jql != "" {
+		path += "?jql=" + url.QueryEscape(jql)
+	}
+	err := c.do(ctx, "GET", path, nil, &out)
+	return out.JQL, out.Issues, err
 }
 
 // Spawn starts a crew member.
