@@ -1,0 +1,13 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="512" height="512" viewBox="0 0 512 512" role="img" aria-label="ORBYTE logo">
+  <rect width="512" height="512" rx="112" fill="#0B0E14"/>
+  <rect x="1.5" y="1.5" width="509" height="509" rx="110.5" fill="none" stroke="#2A2F4A" stroke-width="3"/>
+  <g transform="rotate(-25 256 256)">
+    <ellipse cx="256" cy="256" rx="190" ry="84" fill="none" stroke="#8B7CFF" stroke-width="14" opacity="0.35"/>
+    <ellipse cx="256" cy="256" rx="190" ry="84" fill="none" stroke="#8B7CFF" stroke-width="14" stroke-dasharray="420 800" stroke-linecap="round"/>
+  </g>
+  <circle cx="256" cy="256" r="72" fill="#8B7CFF"/>
+  <circle cx="256" cy="256" r="72" fill="none" stroke="#C8C0FF" stroke-width="6" opacity="0.5"/>
+  <circle cx="420" cy="178" r="26" fill="#4EA8FF"/>
+  <circle cx="104" cy="346" r="22" fill="#FFB547"/>
+  <circle cx="230" cy="355" r="17" fill="#C9A2FF"/>
+</svg>

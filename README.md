@@ -1,13 +1,63 @@
-# ORBYTE
+<p align="center">
+  <img src="assets/logo.svg" alt="ORBYTE logo" width="128" height="128">
+</p>
 
-**Orbit + byte.** A central intelligence coordinating a crew of autonomous coding agents around a
-common objective.
+<h1 align="center">ORBYTE</h1>
 
-ORBYTE takes a Jira ticket and hands it to a crew of Claude Code agents, each working in its own git
-worktree with a named role: Dev, QA or Review. You always know whose hands a task is in, and the
-work moves from Dev to QA to a pull request while you approve from your laptop or phone.
+<p align="center"><b>Hand off the ticket. Merge the tested PR.</b></p>
 
-> Status: early development (Phase 1 of 5). Runs locally on macOS and Linux.
+<p align="center">
+  A crew of named Claude Code agents (Dev, QA, Review) that takes a Jira ticket to a tested pull request,<br>
+  each in its own worktree, while you approve from your laptop or phone.
+</p>
+
+<p align="center">
+  <a href="LICENSE"><img alt="license" src="https://img.shields.io/badge/license-Apache--2.0-8B7CFF"></a>
+  <img alt="Go" src="https://img.shields.io/badge/Go-1.22%2B-4EA8FF">
+  <img alt="platforms" src="https://img.shields.io/badge/platform-macOS%20%7C%20Linux-3DDC97">
+  <img alt="agent" src="https://img.shields.io/badge/agent-Claude%20Code-FFB547">
+  <img alt="status" src="https://img.shields.io/badge/status-Phase%201%20of%205-C9A2FF">
+</p>
+
+<p align="center">
+  <a href="#quick-start"><b>Quick start</b></a> ·
+  <a href="#jira">Jira setup</a> ·
+  <a href="#how-it-works">How it works</a> ·
+  <a href="#roadmap">Roadmap</a> ·
+  <a href="PLAN.md">Plan</a>
+</p>
+
+<p align="center">
+  <img src="assets/hero.png" alt="ORBYTE mission board: Jira tickets moving through Planning, Dev, QA, Review and Ready to merge, each in a named agent's hands" width="100%">
+</p>
+<p align="center"><sub>Design preview of the desktop app (planned for Phase 2). Today ORBYTE runs from the CLI.</sub></p>
+
+## Why ORBYTE
+
+**Every task is in someone's hands.** Agents have names and roles: Forge and Anvil write code, Sentry
+tests it, Lens reviews it. The board says "In Sentry's hands", not "worker 3". Rename any of them.
+
+**Jira in, pull request out.** Label a ticket, and ORBYTE builds the agent's task from its summary and
+description, then moves the ticket as work progresses. *(Intake works today; PR creation is next.)*
+
+**Failures go back to whoever wrote the code.** A failing test from QA, a red CI run or a review
+comment goes to the same agent, with the log attached, without you copying anything. *(Phase 1–2.)*
+
+**Your code stays safe.** Every agent works in its own git worktree and branch. ORBYTE never deletes a
+worktree with uncommitted changes and never types into an agent that is waiting for you.
+
+**Approve from your phone.** Plans, permission requests and merges land in one "Needs you" list.
+*(Phase 3.)*
+
+<p align="center">
+  <img src="assets/mobile.png" alt="ORBYTE mobile: a Needs you list with approve plan, allow and merge actions, and a mission in QA hands" width="80%">
+</p>
+<p align="center"><sub>Design preview of the phone app: everything waiting on you, and who holds each mission.</sub></p>
+
+<p align="center">
+  <img src="assets/mission.png" alt="ORBYTE mission detail: pipeline from Plan to Merge, hand-offs between agents, and the QA agent's live terminal" width="100%">
+</p>
+<p align="center"><sub>Design preview of a mission: the pipeline, every hand-off between agents, and the live terminal of whoever holds it.</sub></p>
 
 ## What works today
 
