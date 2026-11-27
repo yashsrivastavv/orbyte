@@ -35,6 +35,7 @@ import (
 const usage = `ORBYTE: a crew of Claude Code agents, each in its own worktree.
 
 Usage:
+  orbyte setup [--force]               one-time: check tools, trust the worktree folder in Claude
   orbyte start                         run the daemon (foreground)
   orbyte spawn [flags] "<task>"        start a crew member on a task
       --repo <path>   repository (default: current directory)
@@ -82,6 +83,9 @@ func run(args []string) error {
 	}
 	if cmd == "start" {
 		return runStart(cfg)
+	}
+	if cmd == "setup" {
+		return runSetup(cfg, rest)
 	}
 	c := client.New(cfg.Addr, 30*time.Second)
 	ctx := context.Background()
@@ -323,6 +327,9 @@ func runStart(cfg config.Config) error {
 	if _, err := exec.LookPath("tmux"); err != nil {
 		return errors.New("tmux is not installed (macOS: brew install tmux; Linux: apt install tmux)")
 	}
+	if _, err := os.Stat(cfg.SetupMarkerPath()); err != nil {
+		log.Warn("run `orbyte setup` once, or every agent will stop at Claude's folder-trust prompt")
+	}
 	agent := claudecode.New()
 	if _, err := exec.LookPath(agent.Command[0]); err != nil {
 		log.Warn("agent command not found on PATH; spawns will fail until it is installed", "command", agent.Command[0])
@@ -372,4 +379,57 @@ func crewSummary(ctx context.Context, st store.Store) string {
 		}
 	}
 	return fmt.Sprintf("%d live, %d total", live, len(all))
+}
+
+// runSetup checks the tools ORBYTE needs and has the user trust the worktree
+// root in Claude Code once. Claude remembers trust for a folder and everything
+// under it, so agents in new worktrees no longer stop at the trust prompt.
+func runSetup(cfg config.Config, args []string) error {
+	fs := flag.NewFlagSet("setup", flag.ContinueOnError)
+	force := fs.Bool("force", false, "run the trust step again")
+	if _, err := parseInterspersed(fs, args); err != nil {
+		return err
+	}
+	fmt.Println("ORBYTE setup")
+	ok := true
+	for _, t := range []struct{ bin, hint string }{
+		{"git", "install Xcode command line tools: xcode-select --install"},
+		{"tmux", "brew install tmux"},
+		{"claude", "install Claude Code: https://docs.claude.com/en/docs/claude-code"},
+	} {
+		if p, err := exec.LookPath(t.bin); err == nil {
+			fmt.Printf("  ok      %-7s %s\n", t.bin, p)
+		} else {
+			fmt.Printf("  missing %-7s %s\n", t.bin, t.hint)
+			ok = false
+		}
+	}
+	if !ok {
+		return errors.New("install the missing tools, then run `orbyte setup` again")
+	}
+	root := cfg.WorktreeRoot()
+	if err := os.MkdirAll(root, 0o700); err != nil {
+		return err
+	}
+	if _, err := os.Stat(cfg.SetupMarkerPath()); err == nil && !*force {
+		fmt.Printf("  ok      trust   %s (already done; --force to redo)\n", root)
+		return nil
+	}
+	fmt.Printf("\nClaude Code will now open in %s.\n", root)
+	fmt.Println("When it asks whether you trust this folder, choose Yes, then type /exit.")
+	fmt.Println("Every agent ORBYTE starts lives under this folder, so you only do this once.")
+	fmt.Print("\nPress Enter to continue...")
+	_, _ = fmt.Scanln()
+	c := exec.Command("claude")
+	c.Dir = root
+	c.Stdin, c.Stdout, c.Stderr = os.Stdin, os.Stdout, os.Stderr
+	if err := c.Run(); err != nil {
+		return fmt.Errorf("claude exited with an error (%v); run `orbyte setup` again", err)
+	}
+	marker := fmt.Sprintf("{\"trustedRoot\": %q, \"at\": %q}\n", root, time.Now().Format(time.RFC3339))
+	if err := os.WriteFile(cfg.SetupMarkerPath(), []byte(marker), 0o600); err != nil {
+		return err
+	}
+	fmt.Println("\nSetup done. Start the daemon with: orbyte start")
+	return nil
 }

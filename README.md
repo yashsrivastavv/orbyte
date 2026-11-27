@@ -81,8 +81,13 @@ cd orbyte
 go build -o bin/orbyte ./cmd/orbyte
 sudo ln -sf "$PWD/bin/orbyte" /usr/local/bin/orbyte   # or add bin/ to your PATH
 
+orbyte setup                      # once: checks tools, trusts ORBYTE's worktree folder in Claude
 orbyte start                      # terminal 1: the daemon (foreground)
 ```
+
+`orbyte setup` opens Claude Code once in `~/.orbyte/worktrees`; accept the trust prompt and type
+`/exit`. Claude remembers trust for that folder and everything under it, so agents never stop at
+the prompt.
 
 In a second terminal, inside any git repository:
 

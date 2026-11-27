@@ -58,5 +58,8 @@ func (c Config) StatePath() string { return filepath.Join(c.DataDir, "state.json
 // WorktreeRoot is where mission worktrees are created.
 func (c Config) WorktreeRoot() string { return filepath.Join(c.DataDir, "worktrees") }
 
+// SetupMarkerPath records that `orbyte setup` completed the trust step.
+func (c Config) SetupMarkerPath() string { return filepath.Join(c.DataDir, "setup.json") }
+
 // LogPath is the daemon log file.
 func (c Config) LogPath() string { return filepath.Join(c.DataDir, "daemon.log") }
