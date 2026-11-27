@@ -1,0 +1,231 @@
+// Package daemon serves ORBYTE's loopback HTTP API and runs the reaper loop.
+package daemon
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"log/slog"
+	"net"
+	"net/http"
+	"time"
+
+	"github.com/yashsrivastavv/orbyte/internal/agent/claudecode"
+	"github.com/yashsrivastavv/orbyte/internal/domain"
+	"github.com/yashsrivastavv/orbyte/internal/session"
+	"github.com/yashsrivastavv/orbyte/internal/store"
+)
+
+// Version is set at build time with -ldflags "-X .../daemon.Version=...".
+var Version = "0.0.1-dev"
+
+// SessionDTO is a session as the API returns it: facts plus derived fields.
+type SessionDTO struct {
+	domain.Session
+	Status    domain.Status `json:"status"`
+	RoleLabel string        `json:"roleLabel"`
+	Hands     string        `json:"hands"`
+	Attach    []string      `json:"attach,omitempty"`
+}
+
+// Server wires the session manager to HTTP.
+type Server struct {
+	Sessions session.Manager
+	Log      *slog.Logger
+	// ReapEvery is how often runtimes are probed (default 5s).
+	ReapEvery time.Duration
+}
+
+func (s *Server) dto(x domain.Session) SessionDTO {
+	d := SessionDTO{Session: x, Status: x.Status(), RoleLabel: x.Role.Label(), Hands: x.Hands()}
+	if !x.Terminated && x.Runtime != "" {
+		d.Attach = s.Sessions.Runtime.AttachArgv(x.Runtime)
+	}
+	return d
+}
+
+type errorBody struct {
+	Error string `json:"error"`
+}
+
+func writeJSON(w http.ResponseWriter, code int, v any) {
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(code)
+	_ = json.NewEncoder(w).Encode(v)
+}
+
+func writeErr(w http.ResponseWriter, err error) {
+	code := http.StatusBadRequest
+	switch {
+	case errors.Is(err, store.ErrNotFound):
+		code = http.StatusNotFound
+	case errors.Is(err, session.ErrAmbiguous):
+		code = http.StatusConflict
+	}
+	writeJSON(w, code, errorBody{Error: err.Error()})
+}
+
+func decode(r *http.Request, v any) error {
+	dec := json.NewDecoder(http.MaxBytesReader(nil, r.Body, 1<<20))
+	dec.DisallowUnknownFields()
+	return dec.Decode(v)
+}
+
+// Handler returns the API routes.
+func (s *Server) Handler() http.Handler {
+	mux := http.NewServeMux()
+	mux.HandleFunc("GET /api/v1/health", func(w http.ResponseWriter, r *http.Request) {
+		writeJSON(w, 200, map[string]string{"status": "ok", "version": Version})
+	})
+	mux.HandleFunc("GET /api/v1/sessions", func(w http.ResponseWriter, r *http.Request) {
+		all, err := s.Sessions.Store.List(r.Context())
+		if err != nil {
+			writeErr(w, err)
+			return
+		}
+		out := make([]SessionDTO, 0, len(all))
+		for _, x := range all {
+			out = append(out, s.dto(x))
+		}
+		writeJSON(w, 200, out)
+	})
+	mux.HandleFunc("GET /api/v1/sessions/{ref}", func(w http.ResponseWriter, r *http.Request) {
+		x, err := s.Sessions.Resolve(r.Context(), r.PathValue("ref"))
+		if err != nil {
+			writeErr(w, err)
+			return
+		}
+		writeJSON(w, 200, s.dto(x))
+	})
+	mux.HandleFunc("POST /api/v1/sessions", func(w http.ResponseWriter, r *http.Request) {
+		var req struct {
+			Repo, Prompt, Role, Name, Mission string
+		}
+		if err := decode(r, &req); err != nil {
+			writeErr(w, err)
+			return
+		}
+		x, err := s.Sessions.Spawn(r.Context(), session.SpawnRequest{RepoPath: req.Repo, Prompt: req.Prompt, Role: req.Role, Name: req.Name, Mission: req.Mission})
+		if err != nil {
+			writeErr(w, err)
+			return
+		}
+		s.Log.Info("spawned", "id", x.ID, "name", x.Name, "role", x.Role, "worktree", x.Worktree)
+		writeJSON(w, 201, s.dto(x))
+	})
+	mux.HandleFunc("PATCH /api/v1/sessions/{ref}", func(w http.ResponseWriter, r *http.Request) {
+		var req struct{ Name string }
+		if err := decode(r, &req); err != nil {
+			writeErr(w, err)
+			return
+		}
+		x, err := s.Sessions.Rename(r.Context(), r.PathValue("ref"), req.Name)
+		if err != nil {
+			writeErr(w, err)
+			return
+		}
+		writeJSON(w, 200, s.dto(x))
+	})
+	mux.HandleFunc("POST /api/v1/sessions/{ref}/send", func(w http.ResponseWriter, r *http.Request) {
+		var req struct{ Message string }
+		if err := decode(r, &req); err != nil {
+			writeErr(w, err)
+			return
+		}
+		x, err := s.Sessions.Send(r.Context(), r.PathValue("ref"), req.Message)
+		if err != nil {
+			writeErr(w, err)
+			return
+		}
+		writeJSON(w, 200, s.dto(x))
+	})
+	mux.HandleFunc("POST /api/v1/sessions/{ref}/kill", func(w http.ResponseWriter, r *http.Request) {
+		var req struct{ RemoveWorktree bool }
+		if r.ContentLength != 0 {
+			if err := decode(r, &req); err != nil {
+				writeErr(w, err)
+				return
+			}
+		}
+		res, err := s.Sessions.Kill(r.Context(), r.PathValue("ref"), req.RemoveWorktree)
+		if err != nil {
+			writeErr(w, err)
+			return
+		}
+		writeJSON(w, 200, map[string]any{"session": s.dto(res.Session), "worktreeRemoved": res.WorktreeRemoved, "note": res.WorktreeNote})
+	})
+	mux.HandleFunc("POST /api/v1/hooks", func(w http.ResponseWriter, r *http.Request) {
+		var req struct{ SessionID, Agent, Event string }
+		if err := decode(r, &req); err != nil {
+			writeErr(w, err)
+			return
+		}
+		a, ok := claudecode.ActivityForEvent(req.Event)
+		if !ok {
+			w.WriteHeader(http.StatusNoContent)
+			return
+		}
+		if _, err := s.Sessions.Lifecycle.ApplyActivity(r.Context(), domain.SessionID(req.SessionID), a); err != nil {
+			writeErr(w, err)
+			return
+		}
+		w.WriteHeader(http.StatusNoContent)
+	})
+	return mux
+}
+
+// Reap probes every live runtime once.
+func (s *Server) Reap(ctx context.Context) {
+	all, err := s.Sessions.Store.List(ctx)
+	if err != nil {
+		s.Log.Warn("reaper: list", "err", err)
+		return
+	}
+	for _, x := range all {
+		s.Sessions.Probe(ctx, x)
+	}
+}
+
+// Run listens on addr (loopback only) until ctx is cancelled.
+func (s *Server) Run(ctx context.Context, addr string) error {
+	host, _, err := net.SplitHostPort(addr)
+	if err != nil {
+		return err
+	}
+	if ip := net.ParseIP(host); host != "localhost" && (ip == nil || !ip.IsLoopback()) {
+		return errors.New("the daemon only listens on a loopback address")
+	}
+	ln, err := net.Listen("tcp", addr)
+	if err != nil {
+		return err
+	}
+	srv := &http.Server{Handler: s.Handler(), ReadHeaderTimeout: 5 * time.Second}
+	every := s.ReapEvery
+	if every <= 0 {
+		every = 5 * time.Second
+	}
+	go func() {
+		t := time.NewTicker(every)
+		defer t.Stop()
+		s.Reap(ctx)
+		for {
+			select {
+			case <-ctx.Done():
+				return
+			case <-t.C:
+				s.Reap(ctx)
+			}
+		}
+	}()
+	go func() {
+		<-ctx.Done()
+		shut, cancel := context.WithTimeout(context.Background(), 3*time.Second)
+		defer cancel()
+		_ = srv.Shutdown(shut)
+	}()
+	s.Log.Info("ORBYTE daemon listening", "addr", addr, "version", Version)
+	if err := srv.Serve(ln); !errors.Is(err, http.ErrServerClosed) {
+		return err
+	}
+	return nil
+}

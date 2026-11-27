@@ -1,0 +1,174 @@
+// Package claudecode is ORBYTE's adapter for Claude Code: how to launch it,
+// what role prompt to give it, and which hooks report its activity.
+package claudecode
+
+import (
+	"encoding/json"
+	"errors"
+	"fmt"
+	"os"
+	"path/filepath"
+	"strings"
+
+	"github.com/yashsrivastavv/orbyte/internal/domain"
+)
+
+// SettingsFile is written inside each worktree and excluded from git.
+const SettingsFile = ".claude/settings.local.json"
+
+// LaunchConfig is what the adapter needs to build a launch command.
+type LaunchConfig struct {
+	Name   string
+	Role   domain.Role
+	Prompt string
+}
+
+// Adapter builds commands for Claude Code. Command defaults to "claude";
+// tests and power users can override it with ORBYTE_AGENT_CMD.
+type Adapter struct {
+	Command   []string
+	ExtraArgs []string
+	// RolePrompt adds --append-system-prompt; only valid for the real CLI.
+	RolePrompt bool
+}
+
+// New reads ORBYTE_AGENT_CMD and ORBYTE_CLAUDE_ARGS (both space separated).
+func New() Adapter {
+	a := Adapter{Command: []string{"claude"}, RolePrompt: true}
+	if c := strings.Fields(os.Getenv("ORBYTE_AGENT_CMD")); len(c) > 0 {
+		a.Command, a.RolePrompt = c, false
+	}
+	a.ExtraArgs = strings.Fields(os.Getenv("ORBYTE_CLAUDE_ARGS"))
+	return a
+}
+
+// LaunchCommand returns the argv run inside the session's tmux pane.
+func (a Adapter) LaunchCommand(cfg LaunchConfig) []string {
+	argv := append([]string{}, a.Command...)
+	argv = append(argv, a.ExtraArgs...)
+	if a.RolePrompt {
+		argv = append(argv, "--append-system-prompt", RolePrompt(cfg.Name, cfg.Role))
+	}
+	if strings.TrimSpace(cfg.Prompt) != "" {
+		argv = append(argv, cfg.Prompt)
+	}
+	return argv
+}
+
+// RolePrompt tells the agent who it is on the crew and what its job covers.
+func RolePrompt(name string, role domain.Role) string {
+	base := fmt.Sprintf("You are %s, the %s agent on an ORBYTE crew. You work in your own git worktree on your own branch. ", name, role.Label())
+	switch role {
+	case domain.RoleQA:
+		return base + "Your job is quality: write and run tests that prove the change works, including edge cases. Do not rewrite product code yourself; when something fails, report the failing test, the command and the output clearly so the Dev agent can fix it."
+	case domain.RoleReview:
+		return base + "Your job is code review: read the diff, look for bugs, missing tests and risky changes, and write specific, actionable comments. Do not push code changes."
+	case domain.RoleCore:
+		return base + "You coordinate the crew. Do not write code yourself; break work into tasks and hand them to Dev, QA and Review agents."
+	default:
+		return base + "Your job is implementation: make the change, add or update tests, run them, and commit with clear messages. Do not open a pull request unless asked."
+	}
+}
+
+// hookEvents maps Claude Code hook events to the event names ORBYTE receives.
+var hookEvents = []struct {
+	Event, Name string
+	Matcher     bool
+}{
+	{"SessionStart", "session-start", false},
+	{"UserPromptSubmit", "user-prompt-submit", false},
+	{"PreToolUse", "pre-tool-use", true},
+	{"PostToolUse", "post-tool-use", true},
+	{"PermissionRequest", "permission-request", true},
+	{"Notification", "notification", false},
+	{"Stop", "stop", false},
+	{"SessionEnd", "session-end", false},
+}
+
+// HookCommandMarker identifies hook entries ORBYTE owns, so reinstalling
+// replaces them and leaves the user's own hooks untouched.
+const HookCommandMarker = " hooks claude-code "
+
+type hookCmd struct {
+	Type    string `json:"type"`
+	Command string `json:"command"`
+}
+
+// InstallHooks merges ORBYTE's hooks into <worktree>/.claude/settings.local.json.
+// orbyteBin is the absolute path of the orbyte binary the hooks call.
+func InstallHooks(worktree, orbyteBin string) error {
+	path := filepath.Join(worktree, SettingsFile)
+	settings := map[string]any{}
+	raw, err := os.ReadFile(path)
+	switch {
+	case errors.Is(err, os.ErrNotExist):
+	case err != nil:
+		return err
+	default:
+		if err := json.Unmarshal(raw, &settings); err != nil {
+			return fmt.Errorf("claudecode: %s is not valid JSON: %w", path, err)
+		}
+	}
+	hooks, _ := settings["hooks"].(map[string]any)
+	if hooks == nil {
+		hooks = map[string]any{}
+	}
+	quotedBin := "'" + strings.ReplaceAll(orbyteBin, "'", `'"'"'`) + "'"
+	for _, h := range hookEvents {
+		var kept []any
+		if list, ok := hooks[h.Event].([]any); ok {
+			for _, entry := range list {
+				if !ownsEntry(entry) {
+					kept = append(kept, entry)
+				}
+			}
+		}
+		entry := map[string]any{"hooks": []hookCmd{{Type: "command", Command: quotedBin + HookCommandMarker + h.Name}}}
+		if h.Matcher {
+			entry["matcher"] = "*"
+		}
+		hooks[h.Event] = append(kept, entry)
+	}
+	settings["hooks"] = hooks
+	out, err := json.MarshalIndent(settings, "", "  ")
+	if err != nil {
+		return err
+	}
+	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+		return err
+	}
+	return os.WriteFile(path, append(out, '\n'), 0o644)
+}
+
+func ownsEntry(entry any) bool {
+	m, ok := entry.(map[string]any)
+	if !ok {
+		return false
+	}
+	list, _ := m["hooks"].([]any)
+	for _, h := range list {
+		if hm, ok := h.(map[string]any); ok {
+			if c, _ := hm["command"].(string); strings.Contains(c, HookCommandMarker) {
+				return true
+			}
+		}
+	}
+	return false
+}
+
+// ActivityForEvent maps a hook event name to the activity fact it reports.
+func ActivityForEvent(event string) (domain.Activity, bool) {
+	switch event {
+	case "session-start", "stop":
+		return domain.ActivityIdle, true
+	case "user-prompt-submit", "pre-tool-use", "post-tool-use":
+		return domain.ActivityActive, true
+	case "permission-request":
+		return domain.ActivityBlocked, true
+	case "notification":
+		return domain.ActivityWaiting, true
+	case "session-end":
+		return domain.ActivityExited, true
+	}
+	return "", false
+}

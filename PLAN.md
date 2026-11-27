@@ -1,0 +1,84 @@
+# ORBYTE — project plan
+
+ORBYTE is a local daemon that takes a Jira ticket, lets **Core** (the orchestrator agent)
+plan it, and hands the work around a named crew of Claude Code agents (Dev, QA, Review),
+each in its own git worktree, until a tested PR is ready for your approval. Failures from CI,
+QA and review are routed back to the agent that wrote the code.
+
+Reference design: the open-source agent-orchestrator (Apache-2.0). ORBYTE is written from
+scratch; it borrows the architecture, not the code.
+
+## Decisions
+
+| Area | Decision |
+| --- | --- |
+| Platforms | macOS + Linux, one static Go binary |
+| Agent | Claude Code only (adapter interface kept so more can come later) |
+| Intake | Jira (JQL + label); GitHub for code, PRs and CI |
+| Runtime | tmux session per agent (detached PTY host later) |
+| Storage | Phase 0: JSON file behind `store.Store`. Phase 1: SQLite (WAL) + `change_log` triggers |
+| API | Loopback HTTP on `127.0.0.1:7733`; CLI is a thin client |
+| State dir | `~/.orbyte` only (override with `ORBYTE_DATA_DIR`) |
+| UI | Desktop + mobile per the ORBYTE design canvas: Mission board, Mission detail, Needs you |
+
+## Vocabulary
+
+- **Workspace**: a Jira board plus the repos it touches (replaces AO's "project").
+- **Mission**: one Jira ticket moving through Plan → Dev → QA → PR → CI + review → Merge.
+- **Crew member**: a named agent with a role. Default names: Dev = Forge, Anvil, Atlas;
+  QA = Sentry, Probe; Review = Lens, Prism; Core is the orchestrator. Every name can be renamed.
+- **In X's hands**: the crew member currently holding a mission.
+
+## Rules borrowed from agent-orchestrator (load-bearing)
+
+1. Never store display status; derive it from durable facts at read time.
+2. A failed liveness probe is a fact, never proof that an agent died.
+3. Never force-delete a worktree with uncommitted changes.
+4. All state lives under `~/.orbyte`.
+5. The daemon binds loopback only; mobile gets a separate authenticated listener.
+6. The CLI is a thin HTTP client; all logic lives in the daemon.
+7. Adapters depend only on `domain` and interfaces, never on core packages.
+8. Files ORBYTE writes into a worktree are excluded from git (`.git/info/exclude`).
+9. Nudges are deduplicated by signature and never typed into a session waiting on you.
+
+## Phases
+
+| Phase | Weeks | Goal | Done when |
+| --- | --- | --- | --- |
+| 0 · Foundations | 1–2 | Daemon, CLI, worktree per mission, Claude Code in tmux, hooks report activity | `orbyte spawn --repo . "fix X"` runs Claude in its own worktree and `orbyte ls` shows live status |
+| 1 · MVP: Jira → PR | 3–5 | SQLite + CDC, Jira poller, Core plans tasks you approve, PR via `gh`, CI failures routed back | A labelled ticket becomes a green PR with no terminal work |
+| 2 · Crew + review | 6–8 | Parallel missions, Review agent, PR comments routed back, conflict rebase nudge, cost per mission, desktop UI | 3 tickets run in parallel; review fixes land unaided |
+| 3 · Phone | 9–10 | Authenticated mobile listener, ntfy push, approve plan/merge from phone | Ship a ticket without opening the laptop |
+| 4 · QA hands | 11–14 | Preview env per mission (docker compose), QA agent writes + runs e2e, multi-repo missions | A cross-repo feature merges with tests QA wrote |
+| 5 · Launch | 15–16 | Installer, docs, demo video, metrics | A stranger installs it and ships a PR in 15 minutes |
+
+## Phase 0 checklist
+
+- [x] Go module, stdlib only
+- [x] `domain`: Session, Role, Activity, derived status
+- [x] `store`: interface + JSON file store with atomic writes
+- [x] `workspace`: git worktree create, refuse to remove when dirty
+- [x] `runtime/tmux`: create, probe, send text, kill
+- [x] `agent/claudecode`: launch command + hook install
+- [x] `lifecycle`: hook events and probes → activity facts
+- [x] `session`: spawn, rename, send, kill, crew name allocation
+- [x] `daemon`: HTTP API + 5 s reaper loop
+- [x] CLI: `start`, `spawn`, `ls`, `rename`, `send`, `attach`, `kill`, `hooks`
+- [ ] Swap JSON store for SQLite (`modernc.org/sqlite`) on a machine with module access
+- [ ] Try it daily on a real repo for a week; log what breaks
+
+## Repo layout
+
+```
+cmd/orbyte/            CLI entry (thin client + `start` runs the daemon)
+internal/domain/       vocabulary, durable facts, status derivation
+internal/store/        Store interface + JSON file store
+internal/workspace/    git worktrees
+internal/runtime/tmux/ tmux runtime
+internal/agent/claudecode/ launch + hooks
+internal/lifecycle/    the only writer of activity facts
+internal/session/      spawn / rename / send / kill
+internal/daemon/       HTTP API + reaper
+internal/client/       HTTP client used by the CLI
+internal/config/       data dir, address
+```

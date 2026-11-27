@@ -1,0 +1,140 @@
+// Package workspace creates and removes one git worktree per session.
+package workspace
+
+import (
+	"bytes"
+	"context"
+	"errors"
+	"fmt"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"strings"
+)
+
+// ErrDirty means a worktree has uncommitted changes and was left in place.
+var ErrDirty = errors.New("worktree has uncommitted changes; left in place")
+
+// Worktree describes a created worktree.
+type Worktree struct {
+	RepoTop string // main checkout the worktree belongs to
+	Path    string
+	Branch  string
+}
+
+// Manager creates worktrees under Root/<repo-name>/<session-id>.
+type Manager struct {
+	Root string
+}
+
+func git(ctx context.Context, dir string, args ...string) (string, error) {
+	cmd := exec.CommandContext(ctx, "git", append([]string{"-C", dir}, args...)...)
+	var out, errb bytes.Buffer
+	cmd.Stdout, cmd.Stderr = &out, &errb
+	if err := cmd.Run(); err != nil {
+		return "", fmt.Errorf("git %s: %v: %s", strings.Join(args, " "), err, strings.TrimSpace(errb.String()))
+	}
+	return strings.TrimSpace(out.String()), nil
+}
+
+// RepoTop resolves the top-level directory of the repo containing path.
+func RepoTop(ctx context.Context, path string) (string, error) {
+	abs, err := filepath.Abs(path)
+	if err != nil {
+		return "", err
+	}
+	top, err := git(ctx, abs, "rev-parse", "--show-toplevel")
+	if err != nil {
+		return "", fmt.Errorf("%s is not inside a git repository", abs)
+	}
+	return top, nil
+}
+
+// Create adds a worktree for id on a new branch orbyte/<id>, based on HEAD.
+func (m Manager) Create(ctx context.Context, repoPath, id string) (Worktree, error) {
+	top, err := RepoTop(ctx, repoPath)
+	if err != nil {
+		return Worktree{}, err
+	}
+	if _, err := git(ctx, top, "rev-parse", "--verify", "HEAD"); err != nil {
+		return Worktree{}, fmt.Errorf("repository %s has no commits yet", top)
+	}
+	path := filepath.Join(m.Root, filepath.Base(top), id)
+	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
+		return Worktree{}, err
+	}
+	branch := "orbyte/" + id
+	if _, err := git(ctx, top, "worktree", "add", "-b", branch, path, "HEAD"); err != nil {
+		return Worktree{}, err
+	}
+	return Worktree{RepoTop: top, Path: path, Branch: branch}, nil
+}
+
+// Exclude adds patterns to the repo's shared info/exclude so files ORBYTE
+// writes into worktrees never show up in git status or commits.
+func Exclude(ctx context.Context, worktree string, patterns ...string) error {
+	common, err := git(ctx, worktree, "rev-parse", "--git-common-dir")
+	if err != nil {
+		return err
+	}
+	if !filepath.IsAbs(common) {
+		common = filepath.Join(worktree, common)
+	}
+	path := filepath.Join(common, "info", "exclude")
+	existing, err := os.ReadFile(path)
+	if err != nil && !errors.Is(err, os.ErrNotExist) {
+		return err
+	}
+	have := map[string]bool{}
+	for _, l := range strings.Split(string(existing), "\n") {
+		have[strings.TrimSpace(l)] = true
+	}
+	var add []string
+	for _, p := range patterns {
+		if !have[p] {
+			add = append(add, p)
+		}
+	}
+	if len(add) == 0 {
+		return nil
+	}
+	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+		return err
+	}
+	f, err := os.OpenFile(path, os.O_APPEND|os.O_CREATE|os.O_WRONLY, 0o644)
+	if err != nil {
+		return err
+	}
+	defer f.Close()
+	prefix := ""
+	if len(existing) > 0 && !bytes.HasSuffix(existing, []byte("\n")) {
+		prefix = "\n"
+	}
+	_, err = f.WriteString(prefix + "# added by ORBYTE\n" + strings.Join(add, "\n") + "\n")
+	return err
+}
+
+// Dirty reports whether the worktree has uncommitted or untracked changes.
+func Dirty(ctx context.Context, path string) (bool, error) {
+	out, err := git(ctx, path, "status", "--porcelain")
+	if err != nil {
+		return false, err
+	}
+	return out != "", nil
+}
+
+// Remove deletes a clean worktree. A dirty one is never force-deleted.
+func (m Manager) Remove(ctx context.Context, wt Worktree) error {
+	if _, err := os.Stat(wt.Path); errors.Is(err, os.ErrNotExist) {
+		return nil
+	}
+	dirty, err := Dirty(ctx, wt.Path)
+	if err != nil {
+		return err
+	}
+	if dirty {
+		return ErrDirty
+	}
+	_, err = git(ctx, wt.RepoTop, "worktree", "remove", wt.Path)
+	return err
+}

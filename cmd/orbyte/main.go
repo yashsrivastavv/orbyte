@@ -1,0 +1,324 @@
+// Command orbyte is ORBYTE's CLI. `orbyte start` runs the daemon; every other
+// command is a thin client of the daemon's loopback HTTP API.
+package main
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"flag"
+	"fmt"
+	"io"
+	"log/slog"
+	"os"
+	"os/exec"
+	"os/signal"
+	"path/filepath"
+	"strings"
+	"syscall"
+	"text/tabwriter"
+	"time"
+
+	"github.com/yashsrivastavv/orbyte/internal/agent/claudecode"
+	"github.com/yashsrivastavv/orbyte/internal/client"
+	"github.com/yashsrivastavv/orbyte/internal/config"
+	"github.com/yashsrivastavv/orbyte/internal/daemon"
+	"github.com/yashsrivastavv/orbyte/internal/domain"
+	"github.com/yashsrivastavv/orbyte/internal/lifecycle"
+	"github.com/yashsrivastavv/orbyte/internal/runtime/tmux"
+	"github.com/yashsrivastavv/orbyte/internal/session"
+	"github.com/yashsrivastavv/orbyte/internal/store"
+	"github.com/yashsrivastavv/orbyte/internal/workspace"
+)
+
+const usage = `ORBYTE: a crew of Claude Code agents, each in its own worktree.
+
+Usage:
+  orbyte start                         run the daemon (foreground)
+  orbyte spawn [flags] "<task>"        start a crew member on a task
+      --repo <path>   repository (default: current directory)
+      --role <role>   dev | qa | review | core (default: dev)
+      --name <name>   crew name (default: next free name for the role)
+      --mission <key> Jira key or label, e.g. PAY-142
+  orbyte ls [--all] [--json]           list the crew (live members by default)
+  orbyte rename <name|id> <new-name>   rename a crew member
+  orbyte send <name|id> <message...>   type a message into their terminal
+  orbyte attach <name|id>              open their terminal (detach: Ctrl-b d)
+  orbyte kill <name|id> [--rm-worktree]
+  orbyte version
+`
+
+// exit codes: 2 = usage error, 1 = runtime/daemon error.
+type usageError struct{ msg string }
+
+func (e usageError) Error() string { return e.msg }
+
+func main() {
+	if err := run(os.Args[1:]); err != nil {
+		fmt.Fprintln(os.Stderr, "orbyte:", err)
+		var ue usageError
+		if errors.As(err, &ue) {
+			os.Exit(2)
+		}
+		os.Exit(1)
+	}
+}
+
+func run(args []string) error {
+	if len(args) == 0 || args[0] == "-h" || args[0] == "--help" || args[0] == "help" {
+		fmt.Print(usage)
+		return nil
+	}
+	cfg, err := config.Load()
+	if err != nil {
+		return err
+	}
+	cmd, rest := args[0], args[1:]
+	if cmd == "hooks" {
+		return runHook(cfg, rest)
+	}
+	if cmd == "start" {
+		return runStart(cfg)
+	}
+	c := client.New(cfg.Addr, 30*time.Second)
+	ctx := context.Background()
+	switch cmd {
+	case "version":
+		fmt.Println("orbyte", daemon.Version)
+		if h, err := c.Health(ctx); err == nil {
+			fmt.Println("daemon", h["version"], "on", cfg.Addr)
+		}
+		return nil
+	case "spawn":
+		return runSpawn(ctx, c, rest)
+	case "ls", "list":
+		return runList(ctx, c, rest)
+	case "rename":
+		if len(rest) != 2 {
+			return usageError{"usage: orbyte rename <name|id> <new-name>"}
+		}
+		s, err := c.Rename(ctx, rest[0], rest[1])
+		if err != nil {
+			return err
+		}
+		fmt.Printf("%s is now %s (%s)\n", rest[0], s.Name, s.RoleLabel)
+		return nil
+	case "send":
+		if len(rest) < 2 {
+			return usageError{"usage: orbyte send <name|id> <message...>"}
+		}
+		s, err := c.Send(ctx, rest[0], strings.Join(rest[1:], " "))
+		if err != nil {
+			return err
+		}
+		fmt.Printf("sent to %s (%s)\n", s.Name, s.RoleLabel)
+		return nil
+	case "attach":
+		if len(rest) != 1 {
+			return usageError{"usage: orbyte attach <name|id>"}
+		}
+		s, err := c.Get(ctx, rest[0])
+		if err != nil {
+			return err
+		}
+		if len(s.Attach) == 0 {
+			return fmt.Errorf("%s is no longer running", s.Name)
+		}
+		a := exec.Command(s.Attach[0], s.Attach[1:]...)
+		a.Stdin, a.Stdout, a.Stderr = os.Stdin, os.Stdout, os.Stderr
+		return a.Run()
+	case "kill":
+		fs := flag.NewFlagSet("kill", flag.ContinueOnError)
+		rm := fs.Bool("rm-worktree", false, "remove the worktree if it has no uncommitted changes")
+		ref, err := parseInterspersed(fs, rest)
+		if err != nil {
+			return err
+		}
+		if len(ref) != 1 {
+			return usageError{"usage: orbyte kill <name|id> [--rm-worktree]"}
+		}
+		res, err := c.Kill(ctx, ref[0], *rm)
+		if err != nil {
+			return err
+		}
+		fmt.Printf("stopped %s (%s)\n", res.Session.Name, res.Session.RoleLabel)
+		if res.WorktreeRemoved {
+			fmt.Println("worktree removed")
+		} else if res.Note != "" {
+			fmt.Println(res.Note)
+		}
+		return nil
+	}
+	return usageError{fmt.Sprintf("unknown command %q\n\n%s", cmd, usage)}
+}
+
+// parseInterspersed lets flags appear before or after positional arguments.
+func parseInterspersed(fs *flag.FlagSet, args []string) ([]string, error) {
+	fs.SetOutput(io.Discard)
+	var pos []string
+	for {
+		if err := fs.Parse(args); err != nil {
+			return nil, usageError{err.Error()}
+		}
+		args = fs.Args()
+		if len(args) == 0 {
+			return pos, nil
+		}
+		pos = append(pos, args[0])
+		args = args[1:]
+	}
+}
+
+func runSpawn(ctx context.Context, c client.Client, args []string) error {
+	fs := flag.NewFlagSet("spawn", flag.ContinueOnError)
+	repo := fs.String("repo", ".", "repository path")
+	role := fs.String("role", "dev", "dev | qa | review | core")
+	name := fs.String("name", "", "crew name")
+	mission := fs.String("mission", "", "Jira key or label")
+	pos, err := parseInterspersed(fs, args)
+	if err != nil {
+		return err
+	}
+	prompt := strings.TrimSpace(strings.Join(pos, " "))
+	if prompt == "" {
+		return usageError{`usage: orbyte spawn [--repo path] [--role dev|qa|review] [--name N] [--mission KEY] "<task>"`}
+	}
+	abs, err := filepath.Abs(*repo)
+	if err != nil {
+		return err
+	}
+	s, err := c.Spawn(ctx, client.SpawnRequest{Repo: abs, Prompt: prompt, Role: *role, Name: *name, Mission: *mission})
+	if err != nil {
+		return err
+	}
+	fmt.Printf("%s joined the crew as %s on %s\n", s.Name, s.RoleLabel, s.Branch)
+	fmt.Printf("  worktree: %s\n  watch:    orbyte attach %s\n", s.Worktree, s.Name)
+	return nil
+}
+
+func runList(ctx context.Context, c client.Client, args []string) error {
+	fs := flag.NewFlagSet("ls", flag.ContinueOnError)
+	all := fs.Bool("all", false, "include finished sessions")
+	asJSON := fs.Bool("json", false, "machine-readable output")
+	if _, err := parseInterspersed(fs, args); err != nil {
+		return err
+	}
+	list, err := c.List(ctx)
+	if err != nil {
+		return err
+	}
+	var shown []daemon.SessionDTO
+	for _, s := range list {
+		if *all || !s.Terminated {
+			shown = append(shown, s)
+		}
+	}
+	if *asJSON {
+		enc := json.NewEncoder(os.Stdout)
+		enc.SetIndent("", "  ")
+		return enc.Encode(shown)
+	}
+	if len(shown) == 0 {
+		fmt.Println(`No crew members yet. Start one with: orbyte spawn "your task"`)
+		return nil
+	}
+	tw := tabwriter.NewWriter(os.Stdout, 0, 4, 2, ' ', 0)
+	fmt.Fprintln(tw, "NAME\tROLE\tSTATUS\tMISSION\tBRANCH\tSINCE\tID")
+	for _, s := range shown {
+		mission := s.Mission
+		if mission == "" {
+			mission = "-"
+		}
+		fmt.Fprintf(tw, "%s\t%s\t%s\t%s\t%s\t%s\t%s\n", s.Name, s.RoleLabel, s.Status, mission, s.Branch, ago(s.ActivityAt), s.ID)
+	}
+	return tw.Flush()
+}
+
+func ago(t time.Time) string {
+	if t.IsZero() {
+		return "-"
+	}
+	d := time.Since(t).Round(time.Second)
+	switch {
+	case d < time.Minute:
+		return fmt.Sprintf("%ds", int(d.Seconds()))
+	case d < time.Hour:
+		return fmt.Sprintf("%dm", int(d.Minutes()))
+	default:
+		return fmt.Sprintf("%dh", int(d.Hours()))
+	}
+}
+
+// runHook is called by Claude Code hooks. It must stay silent on stdout and
+// always exit 0 so a stopped daemon never breaks the agent.
+func runHook(cfg config.Config, args []string) error {
+	id := os.Getenv("ORBYTE_SESSION_ID")
+	if len(args) != 2 || id == "" {
+		return nil
+	}
+	addr := os.Getenv("ORBYTE_ADDR")
+	if addr == "" {
+		addr = cfg.Addr
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+	defer cancel()
+	_ = client.New(addr, 2*time.Second).Hook(ctx, id, args[0], args[1])
+	return nil
+}
+
+func runStart(cfg config.Config) error {
+	if err := os.MkdirAll(cfg.DataDir, 0o700); err != nil {
+		return err
+	}
+	logFile, err := os.OpenFile(cfg.LogPath(), os.O_CREATE|os.O_APPEND|os.O_WRONLY, 0o600)
+	if err != nil {
+		return err
+	}
+	defer logFile.Close()
+	log := slog.New(slog.NewTextHandler(io.MultiWriter(os.Stderr, logFile), nil))
+
+	if _, err := exec.LookPath("tmux"); err != nil {
+		return errors.New("tmux is not installed (macOS: brew install tmux; Linux: apt install tmux)")
+	}
+	agent := claudecode.New()
+	if _, err := exec.LookPath(agent.Command[0]); err != nil {
+		log.Warn("agent command not found on PATH; spawns will fail until it is installed", "command", agent.Command[0])
+	}
+	st, err := store.OpenFile(cfg.StatePath())
+	if err != nil {
+		return err
+	}
+	bin, err := os.Executable()
+	if err != nil {
+		return err
+	}
+	if resolved, err := filepath.EvalSymlinks(bin); err == nil {
+		bin = resolved
+	}
+	lc := lifecycle.Manager{Store: st}
+	srv := &daemon.Server{
+		Log: log,
+		Sessions: session.Manager{
+			Store: st, Lifecycle: lc, Worktrees: workspace.Manager{Root: cfg.WorktreeRoot()},
+			Runtime: tmux.New(), Agent: agent, OrbyteBin: bin, Addr: cfg.Addr,
+		},
+	}
+	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	defer stop()
+	log.Info("state", "dir", cfg.DataDir, "crew", crewSummary(ctx, st))
+	return srv.Run(ctx, cfg.Addr)
+}
+
+func crewSummary(ctx context.Context, st store.Store) string {
+	all, err := st.List(ctx)
+	if err != nil {
+		return "unknown"
+	}
+	live := 0
+	for _, s := range all {
+		if !s.Terminated && s.Activity != domain.ActivityExited {
+			live++
+		}
+	}
+	return fmt.Sprintf("%d live, %d total", live, len(all))
+}

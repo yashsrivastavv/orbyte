@@ -1,0 +1,138 @@
+// Package client is the thin HTTP client the CLI and hooks use.
+package client
+
+import (
+	"bytes"
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"net/http"
+	"net/url"
+	"time"
+
+	"github.com/yashsrivastavv/orbyte/internal/daemon"
+)
+
+// Client talks to a running ORBYTE daemon.
+type Client struct {
+	Base string
+	HTTP *http.Client
+}
+
+// New returns a client for addr (host:port).
+func New(addr string, timeout time.Duration) Client {
+	return Client{Base: "http://" + addr, HTTP: &http.Client{Timeout: timeout}}
+}
+
+// ErrDaemonDown means nothing answered on the daemon address.
+var ErrDaemonDown = errors.New("the ORBYTE daemon is not running; start it with `orbyte start`")
+
+func (c Client) do(ctx context.Context, method, path string, in, out any) error {
+	var body *bytes.Reader
+	if in != nil {
+		raw, err := json.Marshal(in)
+		if err != nil {
+			return err
+		}
+		body = bytes.NewReader(raw)
+	} else {
+		body = bytes.NewReader(nil)
+	}
+	req, err := http.NewRequestWithContext(ctx, method, c.Base+path, body)
+	if err != nil {
+		return err
+	}
+	if in != nil {
+		req.Header.Set("Content-Type", "application/json")
+	}
+	resp, err := c.HTTP.Do(req)
+	if err != nil {
+		var ue *url.Error
+		if errors.As(err, &ue) {
+			return ErrDaemonDown
+		}
+		return err
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode >= 400 {
+		var e struct{ Error string }
+		_ = json.NewDecoder(resp.Body).Decode(&e)
+		if e.Error == "" {
+			e.Error = resp.Status
+		}
+		return errors.New(e.Error)
+	}
+	if out != nil && resp.StatusCode != http.StatusNoContent {
+		return json.NewDecoder(resp.Body).Decode(out)
+	}
+	return nil
+}
+
+func esc(ref string) string { return url.PathEscape(ref) }
+
+// Health checks the daemon.
+func (c Client) Health(ctx context.Context) (map[string]string, error) {
+	var out map[string]string
+	return out, c.do(ctx, "GET", "/api/v1/health", nil, &out)
+}
+
+// List returns all sessions.
+func (c Client) List(ctx context.Context) ([]daemon.SessionDTO, error) {
+	var out []daemon.SessionDTO
+	return out, c.do(ctx, "GET", "/api/v1/sessions", nil, &out)
+}
+
+// Get returns one session by id or name.
+func (c Client) Get(ctx context.Context, ref string) (daemon.SessionDTO, error) {
+	var out daemon.SessionDTO
+	return out, c.do(ctx, "GET", "/api/v1/sessions/"+esc(ref), nil, &out)
+}
+
+// SpawnRequest mirrors the daemon's spawn body.
+type SpawnRequest struct {
+	Repo    string `json:"repo"`
+	Prompt  string `json:"prompt"`
+	Role    string `json:"role,omitempty"`
+	Name    string `json:"name,omitempty"`
+	Mission string `json:"mission,omitempty"`
+}
+
+// Spawn starts a crew member.
+func (c Client) Spawn(ctx context.Context, req SpawnRequest) (daemon.SessionDTO, error) {
+	var out daemon.SessionDTO
+	return out, c.do(ctx, "POST", "/api/v1/sessions", req, &out)
+}
+
+// Rename changes a crew member's name.
+func (c Client) Rename(ctx context.Context, ref, name string) (daemon.SessionDTO, error) {
+	var out daemon.SessionDTO
+	return out, c.do(ctx, "PATCH", "/api/v1/sessions/"+esc(ref), map[string]string{"name": name}, &out)
+}
+
+// Send types a message into a crew member's terminal.
+func (c Client) Send(ctx context.Context, ref, msg string) (daemon.SessionDTO, error) {
+	var out daemon.SessionDTO
+	return out, c.do(ctx, "POST", "/api/v1/sessions/"+esc(ref)+"/send", map[string]string{"message": msg}, &out)
+}
+
+// KillResponse mirrors the daemon's kill response.
+type KillResponse struct {
+	Session         daemon.SessionDTO `json:"session"`
+	WorktreeRemoved bool              `json:"worktreeRemoved"`
+	Note            string            `json:"note"`
+}
+
+// Kill stops a crew member.
+func (c Client) Kill(ctx context.Context, ref string, removeWorktree bool) (KillResponse, error) {
+	var out KillResponse
+	return out, c.do(ctx, "POST", "/api/v1/sessions/"+esc(ref)+"/kill", map[string]bool{"removeWorktree": removeWorktree}, &out)
+}
+
+// Hook reports an agent hook event.
+func (c Client) Hook(ctx context.Context, sessionID, agent, event string) error {
+	return c.do(ctx, "POST", "/api/v1/hooks", map[string]string{"sessionId": sessionID, "agent": agent, "event": event}, nil)
+}
+
+// Errorf wraps an error with the command name for CLI output.
+func Errorf(cmd string, err error) error { return fmt.Errorf("%s: %w", cmd, err) }

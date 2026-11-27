@@ -1,0 +1,137 @@
+// Package domain holds ORBYTE's shared vocabulary and durable facts.
+// It imports nothing from the rest of the module.
+package domain
+
+import (
+	"crypto/rand"
+	"encoding/hex"
+	"fmt"
+	"strings"
+	"time"
+)
+
+// SessionID identifies one crew member's working session.
+type SessionID string
+
+// NewSessionID returns a short random id such as "m-3f9a1c".
+func NewSessionID() SessionID {
+	b := make([]byte, 3)
+	if _, err := rand.Read(b); err != nil {
+		panic(fmt.Sprintf("domain: random id: %v", err))
+	}
+	return SessionID("m-" + hex.EncodeToString(b))
+}
+
+// Role is what a crew member does. It decides the default name and the board column.
+type Role string
+
+const (
+	RoleCore   Role = "core"
+	RoleDev    Role = "dev"
+	RoleQA     Role = "qa"
+	RoleReview Role = "review"
+)
+
+// ParseRole accepts a role name case-insensitively.
+func ParseRole(s string) (Role, error) {
+	switch Role(strings.ToLower(strings.TrimSpace(s))) {
+	case RoleCore:
+		return RoleCore, nil
+	case RoleDev, "":
+		return RoleDev, nil
+	case RoleQA:
+		return RoleQA, nil
+	case RoleReview:
+		return RoleReview, nil
+	}
+	return "", fmt.Errorf("unknown role %q (want core, dev, qa or review)", s)
+}
+
+// Label is the short human label shown next to a name, e.g. "QA".
+func (r Role) Label() string {
+	switch r {
+	case RoleCore:
+		return "Core"
+	case RoleQA:
+		return "QA"
+	case RoleReview:
+		return "Review"
+	default:
+		return "Dev"
+	}
+}
+
+// Activity is the last thing the agent itself reported, via hooks or probes.
+type Activity string
+
+const (
+	ActivityStarting Activity = "starting"
+	ActivityActive   Activity = "active"
+	ActivityIdle     Activity = "idle"
+	ActivityWaiting  Activity = "waiting_input"
+	ActivityBlocked  Activity = "blocked"
+	ActivityExited   Activity = "exited"
+)
+
+// NeedsInput reports whether a human has to act before the agent can continue.
+// Automation must never type into a session in this state.
+func (a Activity) NeedsInput() bool { return a == ActivityWaiting || a == ActivityBlocked }
+
+// Session is the durable record of one crew member working on one mission.
+// Only facts are stored here; display status is derived by Status().
+type Session struct {
+	ID         SessionID `json:"id"`
+	Name       string    `json:"name"`
+	Role       Role      `json:"role"`
+	Mission    string    `json:"mission,omitempty"` // e.g. Jira key PAY-142
+	Prompt     string    `json:"prompt"`
+	RepoPath   string    `json:"repoPath"`
+	Branch     string    `json:"branch"`
+	Worktree   string    `json:"worktree"`
+	Runtime    string    `json:"runtime"` // tmux session name
+	Activity   Activity  `json:"activity"`
+	ActivityAt time.Time `json:"activityAt"`
+	// ProbeFailures counts consecutive failed liveness probes. A failure is a
+	// fact, never proof of death; only a confirmed-dead probe ends a session.
+	ProbeFailures int       `json:"probeFailures"`
+	Terminated    bool      `json:"terminated"`
+	CreatedAt     time.Time `json:"createdAt"`
+	UpdatedAt     time.Time `json:"updatedAt"`
+}
+
+// Status is the display status. It is computed on read and never stored.
+type Status string
+
+const (
+	StatusStarting   Status = "starting"
+	StatusWorking    Status = "working"
+	StatusNeedsInput Status = "needs_input"
+	StatusIdle       Status = "idle"
+	StatusExited     Status = "exited"
+	StatusDone       Status = "done"
+)
+
+// Status derives the display status from durable facts.
+// Precedence follows the reference design: terminated, then needs-input,
+// then (later) PR pipeline facts, then activity.
+func (s Session) Status() Status {
+	switch {
+	case s.Terminated:
+		return StatusDone
+	case s.Activity.NeedsInput():
+		return StatusNeedsInput
+	case s.Activity == ActivityExited:
+		return StatusExited
+	case s.Activity == ActivityActive:
+		return StatusWorking
+	case s.Activity == ActivityStarting:
+		return StatusStarting
+	default:
+		return StatusIdle
+	}
+}
+
+// Hands is the "In Sentry's hands" line shown on a mission card.
+func (s Session) Hands() string {
+	return fmt.Sprintf("In %s's hands (%s)", s.Name, s.Role.Label())
+}
