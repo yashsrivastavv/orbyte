@@ -16,6 +16,8 @@ import (
 
 // Runtime talks to one tmux server socket.
 type Runtime struct {
+	// Settle is how long to wait for the app to take in a paste (default 300ms).
+	Settle time.Duration
 	Socket string // tmux -L name
 }
 
@@ -88,33 +90,120 @@ func (r Runtime) Alive(ctx context.Context, name string) (bool, error) {
 	return false, err
 }
 
-// Send puts text into the session's active pane and presses Enter.
-// Multi-line text is pasted through a tmux buffer with bracketed paste, so an
-// agent like Claude Code receives it as one message instead of one per line.
+// Send types text into the agent and submits it. Text always goes in as a
+// bracketed paste, so newlines stay inside one message. Claude Code ignores an
+// Enter that arrives while it is still taking in a paste, so after pressing
+// Enter ORBYTE looks at the composer: if the text is still sitting there
+// unsent, it presses Enter again.
 func (r Runtime) Send(ctx context.Context, name, text string) error {
 	target := "=" + name + ":"
-	if !strings.Contains(text, "\n") {
-		if _, err := r.run(ctx, "send-keys", "-t", target, "-l", "--", text); err != nil {
+	buf := "orbyte-" + strings.TrimPrefix(name, "orbyte-")
+	cmd := exec.CommandContext(ctx, "tmux", "-L", r.Socket, "load-buffer", "-b", buf, "-")
+	cmd.Stdin = strings.NewReader(text)
+	if out, err := cmd.CombinedOutput(); err != nil {
+		return fmt.Errorf("tmux load-buffer: %w: %s", err, strings.TrimSpace(string(out)))
+	}
+	if _, err := r.run(ctx, "paste-buffer", "-p", "-d", "-b", buf, "-t", target); err != nil {
+		return err
+	}
+	for attempt := 0; attempt < 3; attempt++ {
+		if err := sleep(ctx, r.settle()); err != nil {
 			return err
 		}
-	} else {
-		buf := "orbyte-" + strings.TrimPrefix(name, "orbyte-")
-		cmd := exec.CommandContext(ctx, "tmux", "-L", r.Socket, "load-buffer", "-b", buf, "-")
-		cmd.Stdin = strings.NewReader(text)
-		if out, err := cmd.CombinedOutput(); err != nil {
-			return fmt.Errorf("tmux load-buffer: %w: %s", err, strings.TrimSpace(string(out)))
-		}
-		if _, err := r.run(ctx, "paste-buffer", "-p", "-d", "-b", buf, "-t", target); err != nil {
+		if _, err := r.run(ctx, "send-keys", "-t", target, "Enter"); err != nil {
 			return err
 		}
-		select {
-		case <-ctx.Done():
-			return ctx.Err()
-		case <-time.After(200 * time.Millisecond): // let the app finish reading the paste
+		if err := sleep(ctx, r.settle()+200*time.Millisecond); err != nil {
+			return err
+		}
+		screen, err := r.Capture(ctx, name)
+		if err != nil || !StillInComposer(screen, text) {
+			return nil
 		}
 	}
-	_, err := r.run(ctx, "send-keys", "-t", target, "Enter")
+	return nil
+}
+
+// Keys presses one of a small set of keys, used to answer Claude Code's
+// permission and choice menus from the UI.
+func (r Runtime) Keys(ctx context.Context, name, key string) error {
+	allowed := map[string]bool{"1": true, "2": true, "3": true, "Escape": true, "Enter": true, "Up": true, "Down": true}
+	if !allowed[key] {
+		return fmt.Errorf("key %q is not allowed", key)
+	}
+	_, err := r.run(ctx, "send-keys", "-t", "="+name+":", key)
 	return err
+}
+
+func (r Runtime) settle() time.Duration {
+	if r.Settle > 0 {
+		return r.Settle
+	}
+	return 300 * time.Millisecond
+}
+
+func sleep(ctx context.Context, d time.Duration) error {
+	select {
+	case <-ctx.Done():
+		return ctx.Err()
+	case <-time.After(d):
+		return nil
+	}
+}
+
+// Composer returns the text inside Claude Code's input box: the lines between
+// the last two horizontal rules on screen, with the prompt marker removed.
+func Composer(screen string) (string, bool) {
+	lines := strings.Split(strings.TrimRight(screen, "\n"), "\n")
+	var rules []int
+	for i, l := range lines {
+		if IsRule(l) {
+			rules = append(rules, i)
+		}
+	}
+	if len(rules) < 2 {
+		return "", false
+	}
+	a, b := rules[len(rules)-2], rules[len(rules)-1]
+	var out []string
+	for _, l := range lines[a+1 : b] {
+		l = strings.TrimSpace(l)
+		l = strings.TrimPrefix(l, "❯")
+		l = strings.TrimPrefix(l, ">")
+		if l = strings.TrimSpace(l); l != "" {
+			out = append(out, l)
+		}
+	}
+	return strings.Join(out, " "), true
+}
+
+// StillInComposer reports whether text that was just sent is still waiting
+// in the input box.
+func StillInComposer(screen, text string) bool {
+	box, ok := Composer(screen)
+	if !ok || box == "" {
+		return false
+	}
+	want := strings.Join(strings.Fields(text), " ")
+	if len(want) > 24 {
+		want = want[:24]
+	}
+	got := strings.Join(strings.Fields(box), " ")
+	return want != "" && (strings.HasPrefix(got, want) || strings.Contains(got, "[Pasted text"))
+}
+
+// IsRule reports whether a line is a horizontal box-drawing rule.
+func IsRule(l string) bool {
+	l = strings.TrimSpace(l)
+	if len([]rune(l)) < 10 {
+		return false
+	}
+	for _, r := range l {
+		if !strings.ContainsRune("─━═-╌┄", r) {
+			return false
+		}
+	}
+	return true
 }
 
 // Capture returns the visible pane text, for previews and tests.

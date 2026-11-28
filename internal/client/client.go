@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"net/http"
 	"net/url"
+	"os"
 	"time"
 
 	"github.com/yashsrivastavv/orbyte/internal/daemon"
@@ -97,6 +98,7 @@ type SpawnRequest struct {
 	Role    string `json:"role,omitempty"`
 	Name    string `json:"name,omitempty"`
 	Mission string `json:"mission,omitempty"`
+	From    string `json:"from,omitempty"`  // who started it; set from ORBYTE_AGENT_NAME inside a crew session
 	Issue   string `json:"issue,omitempty"` // Jira key; the daemon builds the prompt
 }
 
@@ -117,6 +119,9 @@ func (c Client) JiraIssues(ctx context.Context, jql string) (string, []domain.Is
 // Spawn starts a crew member.
 func (c Client) Spawn(ctx context.Context, req SpawnRequest) (daemon.SessionDTO, error) {
 	var out daemon.SessionDTO
+	if req.From == "" {
+		req.From = os.Getenv("ORBYTE_AGENT_NAME")
+	}
 	return out, c.do(ctx, "POST", "/api/v1/sessions", req, &out)
 }
 
@@ -129,7 +134,13 @@ func (c Client) Rename(ctx context.Context, ref, name string) (daemon.SessionDTO
 // Send types a message into a crew member's terminal.
 func (c Client) Send(ctx context.Context, ref, msg string) (daemon.SessionDTO, error) {
 	var out daemon.SessionDTO
-	return out, c.do(ctx, "POST", "/api/v1/sessions/"+esc(ref)+"/send", map[string]string{"message": msg}, &out)
+	return out, c.do(ctx, "POST", "/api/v1/sessions/"+esc(ref)+"/send", map[string]string{"message": msg, "from": os.Getenv("ORBYTE_AGENT_NAME")}, &out)
+}
+
+// Keys answers a permission or choice menu (1, 2, 3, Escape, Enter).
+func (c Client) Keys(ctx context.Context, ref, key string) (daemon.SessionDTO, error) {
+	var out daemon.SessionDTO
+	return out, c.do(ctx, "POST", "/api/v1/sessions/"+esc(ref)+"/keys", map[string]string{"key": key}, &out)
 }
 
 // KillResponse mirrors the daemon's kill response.
@@ -172,7 +183,15 @@ func (c Client) Hook(ctx context.Context, sessionID, agent, event string) error 
 
 // HookWithTranscript reports a hook event with the agent's transcript path.
 func (c Client) HookWithTranscript(ctx context.Context, sessionID, agent, event, transcript string) error {
-	body := map[string]string{"sessionId": sessionID, "agent": agent, "event": event, "transcriptPath": transcript}
+	return c.HookFull(ctx, sessionID, agent, event, transcript, nil)
+}
+
+// HookFull reports a hook event with its transcript path and details.
+func (c Client) HookFull(ctx context.Context, sessionID, agent, event, transcript string, detail any) error {
+	body := map[string]any{"sessionId": sessionID, "agent": agent, "event": event, "transcriptPath": transcript}
+	if detail != nil {
+		body["detail"] = detail
+	}
 	return c.do(ctx, "POST", "/api/v1/hooks", body, nil)
 }
 

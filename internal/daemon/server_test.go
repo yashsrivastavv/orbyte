@@ -118,6 +118,32 @@ func TestCrewFlowEndToEnd(t *testing.T) {
 		t.Fatalf("agent terminal missing task or message:\n%s", screen)
 	}
 
+	// The history shows who started it and who messaged it.
+	if s, _ := c.Get(ctx, "hawk"); len(s.Events) < 3 || s.Events[0].Kind != "spawn" ||
+		s.Events[len(s.Events)-1].From != "You" || !strings.Contains(s.Events[len(s.Events)-1].Text, "5-leg refund") {
+		t.Fatalf("events %+v", s.Events)
+	}
+	if s, _ := c.Get(ctx, "hawk"); s.Attention != "Wants permission" {
+		t.Fatalf("attention %q", s.Attention)
+	}
+	// Claude idling at its prompt is not a request for the user.
+	_ = c.HookFull(ctx, string(forge.ID), "claude-code", "notification", "",
+		claudecode.HookDetail{NotificationType: "idle_prompt", Message: "Claude is waiting for your input"})
+	if s, _ := c.Get(ctx, "forge"); s.Status == domain.StatusNeedsInput || s.Attention != "" {
+		t.Fatalf("idle_prompt should not need you: %s %q", s.Status, s.Attention)
+	}
+	_ = c.HookFull(ctx, string(forge.ID), "claude-code", "notification", "",
+		claudecode.HookDetail{NotificationType: "permission_prompt", Message: "Claude needs your permission to use Bash"})
+	if s, _ := c.Get(ctx, "forge"); s.Status != domain.StatusNeedsInput || s.Attention != "Claude needs your permission to use Bash" {
+		t.Fatalf("permission_prompt: %s %q", s.Status, s.Attention)
+	}
+	if _, err := c.Keys(ctx, "forge", "rm -rf"); err == nil {
+		t.Fatal("arbitrary keys must be refused")
+	}
+	if _, err := c.Keys(ctx, "forge", "1"); err != nil {
+		t.Fatal(err)
+	}
+
 	// A dirty worktree survives kill --rm-worktree.
 	if err := os.WriteFile(filepath.Join(forge.Worktree, "fix.go"), []byte("package x\n"), 0o644); err != nil {
 		t.Fatal(err)

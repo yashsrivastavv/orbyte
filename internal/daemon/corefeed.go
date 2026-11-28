@@ -135,6 +135,7 @@ func (s *Server) feedCore(ctx context.Context) {
 		s.Log.Warn("core feed", "err", err)
 		return
 	}
+	s.Sessions.Lifecycle.AddEvent(ctx, core.ID, "message", "ORBYTE", strings.Join(pending, " · "))
 	s.feed.mu.Lock()
 	s.feed.pending = s.feed.pending[len(pending):]
 	s.feed.mu.Unlock()

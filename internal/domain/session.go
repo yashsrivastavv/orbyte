@@ -108,6 +108,11 @@ type Session struct {
 	// Transcripts holds token usage per Claude Code transcript file (a /clear
 	// starts a new transcript, so a session can have several).
 	Transcripts map[string]Usage `json:"transcripts,omitempty"`
+	// Attention says what the agent needs from a person, e.g. "Claude needs
+	// your permission to use Bash: docker compose up". Empty when nothing.
+	Attention string `json:"attention,omitempty"`
+	// Events is the agent's recent history: messages, hand-offs, PRs, CI.
+	Events []Event `json:"events,omitempty"`
 	// Resident marks the permanent Core orchestrator the user talks to.
 	Resident bool `json:"resident,omitempty"`
 	// Turns counts finished agent turns (active → idle), so a plan knows when
@@ -209,4 +214,26 @@ func (s Session) TotalUsage() Usage {
 		u = u.Add(t)
 	}
 	return u
+}
+
+// Event is one line in an agent's history.
+type Event struct {
+	At   time.Time `json:"at"`
+	Kind string    `json:"kind"`           // spawn, message, needs, turn, handoff, pr, ci, review, conflict, merged, stopped
+	From string    `json:"from,omitempty"` // who sent a message: You, Core, an agent name, ORBYTE
+	Text string    `json:"text"`
+}
+
+// MaxEvents bounds the history kept per session.
+const MaxEvents = 60
+
+// AddEvent appends to the session's history, keeping the newest MaxEvents.
+func (s *Session) AddEvent(kind, from, text string) {
+	if len(text) > 400 {
+		text = text[:400] + "…"
+	}
+	s.Events = append(s.Events, Event{At: time.Now(), Kind: kind, From: from, Text: text})
+	if len(s.Events) > MaxEvents {
+		s.Events = s.Events[len(s.Events)-MaxEvents:]
+	}
 }

@@ -4,6 +4,8 @@ package lifecycle
 
 import (
 	"context"
+	"fmt"
+	"strings"
 	"time"
 
 	"github.com/yashsrivastavv/orbyte/internal/domain"
@@ -26,6 +28,12 @@ func (m Manager) now() time.Time {
 // ApplyActivity records what the agent reported through a hook.
 // Reports for a terminated session are ignored.
 func (m Manager) ApplyActivity(ctx context.Context, id domain.SessionID, a domain.Activity) (domain.Session, error) {
+	return m.ApplyHook(ctx, id, a, "")
+}
+
+// ApplyHook records activity plus what the agent needs from a person, and
+// notes in its history when it starts needing someone or finishes a turn.
+func (m Manager) ApplyHook(ctx context.Context, id domain.SessionID, a domain.Activity, attention string) (domain.Session, error) {
 	return m.Store.Update(ctx, id, func(s *domain.Session) error {
 		if s.Terminated {
 			return nil
@@ -33,8 +41,28 @@ func (m Manager) ApplyActivity(ctx context.Context, id domain.SessionID, a domai
 		now := m.now()
 		if s.Activity == domain.ActivityActive && a == domain.ActivityIdle {
 			s.Turns++
+			s.AddEvent("turn", "", "Finished its turn")
+		}
+		if a.NeedsInput() {
+			if attention == "" {
+				attention = "Waiting for your input"
+			}
+			if !s.Activity.NeedsInput() || s.Attention != attention {
+				s.AddEvent("needs", "", attention)
+			}
+			s.Attention = attention
+		} else {
+			s.Attention = ""
 		}
 		s.Activity, s.ActivityAt, s.UpdatedAt = a, now, now
+		return nil
+	})
+}
+
+// AddEvent appends a line to a session's history.
+func (m Manager) AddEvent(ctx context.Context, id domain.SessionID, kind, from, text string) {
+	_, _ = m.Store.Update(ctx, id, func(s *domain.Session) error {
+		s.AddEvent(kind, from, text)
 		return nil
 	})
 }
@@ -75,7 +103,10 @@ func (m Manager) ApplyProbe(ctx context.Context, id domain.SessionID, r ProbeRes
 func (m Manager) MarkTerminated(ctx context.Context, id domain.SessionID) (domain.Session, error) {
 	return m.Store.Update(ctx, id, func(s *domain.Session) error {
 		now := m.now()
-		s.Terminated, s.UpdatedAt = true, now
+		if !s.Terminated {
+			s.AddEvent("stopped", "", "Stopped")
+		}
+		s.Terminated, s.UpdatedAt, s.Attention = true, now, ""
 		if s.Activity != domain.ActivityExited {
 			s.Activity, s.ActivityAt = domain.ActivityExited, now
 		}
@@ -88,6 +119,7 @@ func (m Manager) MarkTerminated(ctx context.Context, id domain.SessionID) (domai
 func (m Manager) ApplyPR(ctx context.Context, id domain.SessionID, pr domain.PullRequest) (domain.Session, error) {
 	return m.Store.Update(ctx, id, func(s *domain.Session) error {
 		p := pr
+		prEvents(s, s.PR, &p)
 		s.PR, s.UpdatedAt = &p, m.now()
 		return nil
 	})
@@ -97,6 +129,7 @@ func (m Manager) ApplyPR(ctx context.Context, id domain.SessionID, pr domain.Pul
 func (m Manager) RecordNudge(ctx context.Context, id domain.SessionID, sig string) error {
 	_, err := m.Store.Update(ctx, id, func(s *domain.Session) error {
 		s.LastNudge = sig
+		s.AddEvent("ci", "ORBYTE", "Sent the failing CI logs to fix")
 		return nil
 	})
 	return err
@@ -109,10 +142,15 @@ func (m Manager) RecordComments(ctx context.Context, id domain.SessionID, ids []
 		for _, x := range s.SeenComments {
 			have[x] = true
 		}
+		fresh := 0
 		for _, x := range ids {
 			if !have[x] {
 				s.SeenComments = append(s.SeenComments, x)
+				fresh++
 			}
+		}
+		if fresh > 0 {
+			s.AddEvent("review", "ORBYTE", fmt.Sprintf("Sent %d new review comment(s) to address", fresh))
 		}
 		return nil
 	})
@@ -123,6 +161,7 @@ func (m Manager) RecordComments(ctx context.Context, id domain.SessionID, ids []
 func (m Manager) RecordConflict(ctx context.Context, id domain.SessionID, sha string) error {
 	_, err := m.Store.Update(ctx, id, func(s *domain.Session) error {
 		s.LastConflict = sha
+		s.AddEvent("conflict", "ORBYTE", "Asked to resolve a merge conflict with the base branch")
 		return nil
 	})
 	return err
@@ -138,4 +177,38 @@ func (m Manager) ApplyUsage(ctx context.Context, id domain.SessionID, transcript
 		return nil
 	})
 	return err
+}
+
+// prEvents notes the changes worth a line in the history.
+func prEvents(s *domain.Session, old, cur *domain.PullRequest) {
+	kind := "PR"
+	if cur.Provider == "gitlab" {
+		kind = "MR"
+	}
+	if old == nil {
+		s.AddEvent("pr", "", fmt.Sprintf("Opened %s #%d: %s", kind, cur.Number, cur.Title))
+		old = &domain.PullRequest{}
+	}
+	if cur.State == domain.PRMerged && old.State != domain.PRMerged {
+		s.AddEvent("merged", "", fmt.Sprintf("%s #%d merged", kind, cur.Number))
+	}
+	if cur.CI != old.CI {
+		switch cur.CI {
+		case domain.CIFailing:
+			s.AddEvent("ci", "", "CI failing: "+strings.Join(checkNames(cur.FailedChecks()), ", "))
+		case domain.CIPassing:
+			s.AddEvent("ci", "", "CI passing")
+		}
+	}
+	if cur.Conflict && !old.Conflict {
+		s.AddEvent("conflict", "", "Merge conflict with the base branch")
+	}
+}
+
+func checkNames(cs []domain.Check) []string {
+	var out []string
+	for _, c := range cs {
+		out = append(out, c.Name)
+	}
+	return out
 }

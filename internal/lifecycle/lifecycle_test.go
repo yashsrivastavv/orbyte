@@ -55,3 +55,25 @@ func TestTerminatedIgnoresLaterReports(t *testing.T) {
 		t.Fatalf("late hook changed a terminated session: %+v", s)
 	}
 }
+
+func TestApplyHookAttention(t *testing.T) {
+	ctx := context.Background()
+	st, err := store.OpenFile(filepath.Join(t.TempDir(), "s.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	m := Manager{Store: st}
+	_ = st.Create(ctx, domain.Session{ID: "a", Name: "Anvil", Activity: domain.ActivityActive})
+	s, _ := m.ApplyHook(ctx, "a", domain.ActivityBlocked, "Wants to use Bash: make")
+	if s.Attention != "Wants to use Bash: make" || s.Status() != domain.StatusNeedsInput {
+		t.Fatalf("got %+v", s)
+	}
+	s, _ = m.ApplyHook(ctx, "a", domain.ActivityActive, "")
+	if s.Attention != "" {
+		t.Fatalf("attention should clear: %q", s.Attention)
+	}
+	s, _ = m.ApplyHook(ctx, "a", domain.ActivityIdle, "")
+	if s.Turns != 1 || len(s.Events) != 2 || s.Events[0].Kind != "needs" || s.Events[1].Kind != "turn" {
+		t.Fatalf("events %+v turns %d", s.Events, s.Turns)
+	}
+}

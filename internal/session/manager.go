@@ -24,6 +24,7 @@ type Runtime interface {
 	Create(ctx context.Context, name, dir string, env map[string]string, argv []string) error
 	Alive(ctx context.Context, name string) (bool, error)
 	Send(ctx context.Context, name, text string) error
+	Keys(ctx context.Context, name, key string) error
 	Kill(ctx context.Context, name string) error
 	AttachArgv(name string) []string
 	Capture(ctx context.Context, name string) (string, error)
@@ -58,6 +59,8 @@ type SpawnRequest struct {
 	BaseRef string
 	// ReviewOf marks a Review agent reviewing another session.
 	ReviewOf domain.SessionID
+	// By says who started it: You, Core, or the agent handing work over.
+	By string
 }
 
 // Resolve finds a session by id, or by name among sessions that are not terminated.
@@ -131,6 +134,7 @@ func (m Manager) Spawn(ctx context.Context, req SpawnRequest) (domain.Session, e
 		Activity: domain.ActivityStarting, ActivityAt: now, CreatedAt: now, UpdatedAt: now,
 		ReviewOf: req.ReviewOf,
 	}
+	rec.AddEvent("spawn", req.By, firstLine(req.Prompt))
 	if err := m.Store.Create(ctx, rec); err != nil {
 		return domain.Session{}, err
 	}
@@ -196,6 +200,11 @@ func (m Manager) Rename(ctx context.Context, ref, newName string) (domain.Sessio
 
 // Send types a message from the user into the agent's terminal.
 func (m Manager) Send(ctx context.Context, ref, text string) (domain.Session, error) {
+	return m.SendFrom(ctx, ref, "You", text)
+}
+
+// SendFrom types a message into the agent's terminal and notes who sent it.
+func (m Manager) SendFrom(ctx context.Context, ref, from, text string) (domain.Session, error) {
 	s, err := m.Resolve(ctx, ref)
 	if err != nil {
 		return domain.Session{}, err
@@ -206,7 +215,45 @@ func (m Manager) Send(ctx context.Context, ref, text string) (domain.Session, er
 	if strings.TrimSpace(text) == "" {
 		return s, errors.New("message is empty")
 	}
-	return s, m.Runtime.Send(ctx, s.Runtime, text)
+	if err := m.Runtime.Send(ctx, s.Runtime, text); err != nil {
+		return s, err
+	}
+	if from == "" {
+		from = "You"
+	}
+	m.Lifecycle.AddEvent(ctx, s.ID, "message", from, text)
+	return m.Store.Get(ctx, s.ID)
+}
+
+// Keys answers a permission or choice menu in the agent's terminal.
+func (m Manager) Keys(ctx context.Context, ref, key string) (domain.Session, error) {
+	s, err := m.Resolve(ctx, ref)
+	if err != nil {
+		return domain.Session{}, err
+	}
+	if s.Terminated || s.Activity == domain.ActivityExited {
+		return s, fmt.Errorf("%s is no longer running", s.Name)
+	}
+	if err := m.Runtime.Keys(ctx, s.Runtime, key); err != nil {
+		return s, err
+	}
+	label := map[string]string{"1": "Answered: yes (1)", "2": "Answered: option 2", "3": "Answered: no (3)", "Escape": "Pressed Esc", "Enter": "Pressed Enter"}[key]
+	if label == "" {
+		label = "Pressed " + key
+	}
+	m.Lifecycle.AddEvent(ctx, s.ID, "message", "You", label)
+	return m.Store.Get(ctx, s.ID)
+}
+
+func firstLine(s string) string {
+	s = strings.TrimSpace(s)
+	if i := strings.IndexByte(s, '\n'); i >= 0 {
+		s = s[:i]
+	}
+	if len(s) > 160 {
+		s = s[:160] + "…"
+	}
+	return s
 }
 
 // KillResult reports what happened to the worktree.
@@ -375,8 +422,12 @@ func (m Manager) Handoff(ctx context.Context, devRef string, role domain.Role, n
 	if e := strings.TrimSpace(extra); e != "" {
 		fmt.Fprintf(&b, "\nAdditional instructions:\n%s\n", e)
 	}
-	return m.Spawn(ctx, SpawnRequest{RepoPath: dev.RepoPath, Prompt: b.String(), Role: string(role),
-		Name: name, Mission: dev.Mission, BaseRef: dev.Branch, ReviewOf: dev.ID})
+	x, err := m.Spawn(ctx, SpawnRequest{RepoPath: dev.RepoPath, Prompt: b.String(), Role: string(role),
+		Name: name, Mission: dev.Mission, BaseRef: dev.Branch, ReviewOf: dev.ID, By: dev.Name})
+	if err == nil {
+		m.Lifecycle.AddEvent(ctx, dev.ID, "handoff", "", "Handed to "+role.Label()+": "+x.Name)
+	}
+	return x, err
 }
 
 // Screen returns the recent text of the agent's terminal.
@@ -441,6 +492,7 @@ func (m Manager) StartCore(ctx context.Context) (domain.Session, error) {
 		Worktree: dir, Runtime: tmux.SessionName(string(id)),
 		Activity: domain.ActivityStarting, ActivityAt: now, CreatedAt: now, UpdatedAt: now,
 	}
+	rec.AddEvent("spawn", "", "Core is online and watching the crew")
 	if err := m.Store.Create(ctx, rec); err != nil {
 		return domain.Session{}, err
 	}

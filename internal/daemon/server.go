@@ -197,7 +197,7 @@ func (s *Server) Handler() http.Handler {
 	})
 	mux.HandleFunc("POST /api/v1/sessions", func(w http.ResponseWriter, r *http.Request) {
 		var req struct {
-			Repo, Prompt, Role, Name, Mission, Issue string
+			Repo, Prompt, Role, Name, Mission, Issue, From string
 		}
 		if err := decode(r, &req); err != nil {
 			writeErr(w, err)
@@ -220,7 +220,7 @@ func (s *Server) Handler() http.Handler {
 			writeErr(w, errors.New("a task or a Jira issue is required"))
 			return
 		}
-		x, err := s.Sessions.Spawn(r.Context(), session.SpawnRequest{RepoPath: req.Repo, Prompt: req.Prompt, Role: req.Role, Name: req.Name, Mission: req.Mission})
+		x, err := s.Sessions.Spawn(r.Context(), session.SpawnRequest{RepoPath: req.Repo, Prompt: req.Prompt, Role: req.Role, Name: req.Name, Mission: req.Mission, By: sender(req.From)})
 		if err != nil {
 			writeErr(w, err)
 			return
@@ -243,12 +243,25 @@ func (s *Server) Handler() http.Handler {
 		writeJSON(w, 200, s.dto(x))
 	})
 	mux.HandleFunc("POST /api/v1/sessions/{ref}/send", func(w http.ResponseWriter, r *http.Request) {
-		var req struct{ Message string }
+		var req struct{ Message, From string }
 		if err := decode(r, &req); err != nil {
 			writeErr(w, err)
 			return
 		}
-		x, err := s.Sessions.Send(r.Context(), r.PathValue("ref"), req.Message)
+		x, err := s.Sessions.SendFrom(r.Context(), r.PathValue("ref"), sender(req.From), req.Message)
+		if err != nil {
+			writeErr(w, err)
+			return
+		}
+		writeJSON(w, 200, s.dto(x))
+	})
+	mux.HandleFunc("POST /api/v1/sessions/{ref}/keys", func(w http.ResponseWriter, r *http.Request) {
+		var req struct{ Key string }
+		if err := decode(r, &req); err != nil {
+			writeErr(w, err)
+			return
+		}
+		x, err := s.Sessions.Keys(r.Context(), r.PathValue("ref"), req.Key)
 		if err != nil {
 			writeErr(w, err)
 			return
@@ -391,18 +404,21 @@ func (s *Server) Handler() http.Handler {
 		writeJSON(w, 200, map[string]any{"jql": jql, "issues": issues})
 	})
 	mux.HandleFunc("POST /api/v1/hooks", func(w http.ResponseWriter, r *http.Request) {
-		var req struct{ SessionID, Agent, Event, TranscriptPath string }
+		var req struct {
+			SessionID, Agent, Event, TranscriptPath string
+			Detail                                  claudecode.HookDetail
+		}
 		if err := decode(r, &req); err != nil {
 			writeErr(w, err)
 			return
 		}
-		a, ok := claudecode.ActivityForEvent(req.Event)
+		a, attention, ok := claudecode.Interpret(req.Event, req.Detail)
 		if !ok {
 			w.WriteHeader(http.StatusNoContent)
 			return
 		}
 		id := domain.SessionID(req.SessionID)
-		if _, err := s.Sessions.Lifecycle.ApplyActivity(r.Context(), id, a); err != nil {
+		if _, err := s.Sessions.Lifecycle.ApplyHook(r.Context(), id, a, attention); err != nil {
 			writeErr(w, err)
 			return
 		}
@@ -536,4 +552,14 @@ func (s *Server) events(w http.ResponseWriter, r *http.Request) {
 		case <-tick.C:
 		}
 	}
+}
+
+// sender names who a message is from: an agent name sent by the CLI when it
+// runs inside a crew session, otherwise the user.
+func sender(from string) string {
+	from = strings.TrimSpace(from)
+	if from == "" || len(from) > 32 {
+		return "You"
+	}
+	return from
 }

@@ -649,18 +649,25 @@ func runHook(cfg config.Config, args []string) error {
 	}
 	// Claude Code passes the hook a JSON payload on stdin; keep the transcript path.
 	transcript := ""
+	var detail claudecode.HookDetail
 	if fi, err := os.Stdin.Stat(); err == nil && fi.Mode()&os.ModeCharDevice == 0 {
 		raw, _ := io.ReadAll(io.LimitReader(os.Stdin, 1<<20))
 		var payload struct {
-			TranscriptPath string `json:"transcript_path"`
+			TranscriptPath   string         `json:"transcript_path"`
+			NotificationType string         `json:"notification_type"`
+			Message          string         `json:"message"`
+			ToolName         string         `json:"tool_name"`
+			ToolInput        map[string]any `json:"tool_input"`
 		}
 		if json.Unmarshal(raw, &payload) == nil {
 			transcript = payload.TranscriptPath
+			detail = claudecode.HookDetail{NotificationType: payload.NotificationType, Message: payload.Message,
+				ToolName: payload.ToolName, ToolSummary: claudecode.SummarizeToolInput(payload.ToolInput)}
 		}
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
 	defer cancel()
-	_ = client.New(addr, 2*time.Second).HookWithTranscript(ctx, id, args[0], args[1], transcript)
+	_ = client.New(addr, 2*time.Second).HookFull(ctx, id, args[0], args[1], transcript, detail)
 	return nil
 }
 

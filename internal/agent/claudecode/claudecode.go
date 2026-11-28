@@ -172,3 +172,69 @@ func ActivityForEvent(event string) (domain.Activity, bool) {
 	}
 	return "", false
 }
+
+// HookDetail is what ORBYTE keeps from a hook's stdin payload.
+type HookDetail struct {
+	NotificationType string `json:"notificationType,omitempty"`
+	Message          string `json:"message,omitempty"`
+	ToolName         string `json:"toolName,omitempty"`
+	ToolSummary      string `json:"toolSummary,omitempty"`
+}
+
+// Interpret turns a hook event into an activity fact and, when the agent
+// needs a person, a one-line reason. Claude Code fires Notification both for
+// real requests (permission_prompt, elicitation_dialog, agent_needs_input)
+// and when it has simply finished and sat idle (idle_prompt): only the first
+// kind means "needs you".
+func Interpret(event string, d HookDetail) (domain.Activity, string, bool) {
+	switch event {
+	case "notification":
+		switch d.NotificationType {
+		case "permission_prompt", "elicitation_dialog", "agent_needs_input":
+			return domain.ActivityWaiting, firstNonEmpty(d.Message, "Claude needs your input"), true
+		case "idle_prompt", "auth_success", "agent_completed":
+			return domain.ActivityIdle, "", true
+		case "":
+			// Older Claude Code without notification_type: go by the message.
+			if strings.Contains(strings.ToLower(d.Message), "waiting for your input") {
+				return domain.ActivityIdle, "", true
+			}
+			return domain.ActivityWaiting, firstNonEmpty(d.Message, "Claude needs your input"), true
+		default:
+			return "", "", false // unknown kinds change nothing
+		}
+	case "permission-request":
+		reason := "Wants permission"
+		if d.ToolName != "" {
+			reason = "Wants to use " + d.ToolName
+		}
+		if d.ToolSummary != "" {
+			reason += ": " + d.ToolSummary
+		}
+		return domain.ActivityBlocked, reason, true
+	}
+	a, ok := ActivityForEvent(event)
+	return a, "", ok
+}
+
+func firstNonEmpty(a, b string) string {
+	if strings.TrimSpace(a) != "" {
+		return a
+	}
+	return b
+}
+
+// SummarizeToolInput picks the part of a tool's input a person needs to judge
+// a permission request: the command, the file, the URL or the pattern.
+func SummarizeToolInput(input map[string]any) string {
+	for _, k := range []string{"command", "file_path", "url", "pattern", "path", "query"} {
+		if v, ok := input[k].(string); ok && strings.TrimSpace(v) != "" {
+			v = strings.Join(strings.Fields(v), " ")
+			if len(v) > 200 {
+				v = v[:200] + "…"
+			}
+			return v
+		}
+	}
+	return ""
+}

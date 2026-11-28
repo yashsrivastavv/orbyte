@@ -86,3 +86,21 @@ func TestSendMultiline(t *testing.T) {
 		t.Fatalf("multi-line paste missing:\n%s", screen)
 	}
 }
+
+func TestComposer(t *testing.T) {
+	screen := "● Done.\n\n> merge the PR\n\n" + strings.Repeat("─", 40) + "\n❯ merge the PR\n" + strings.Repeat("─", 40) + "\n  ⏵⏵ auto mode on (shift+tab to cycle)\n"
+	box, ok := Composer(screen)
+	if !ok || box != "merge the PR" {
+		t.Fatalf("composer = %q %v", box, ok)
+	}
+	if !StillInComposer(screen, "merge the PR") {
+		t.Error("should see unsent text")
+	}
+	empty := strings.Repeat("─", 40) + "\n❯ \n" + strings.Repeat("─", 40) + "\n"
+	if StillInComposer(empty, "merge the PR") {
+		t.Error("empty composer means it was sent")
+	}
+	if StillInComposer("no rules here", "x") {
+		t.Error("no composer, nothing to retry")
+	}
+}

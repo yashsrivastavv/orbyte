@@ -75,3 +75,41 @@ func TestActivityForEvent(t *testing.T) {
 		t.Fatal("unknown events must be ignored")
 	}
 }
+
+func TestInterpretNotifications(t *testing.T) {
+	cases := []struct {
+		event string
+		d     HookDetail
+		want  domain.Activity
+		need  bool
+	}{
+		{"notification", HookDetail{NotificationType: "idle_prompt", Message: "Claude is waiting for your input"}, domain.ActivityIdle, false},
+		{"notification", HookDetail{NotificationType: "permission_prompt", Message: "Claude needs your permission to use Bash"}, domain.ActivityWaiting, true},
+		{"notification", HookDetail{NotificationType: "elicitation_dialog", Message: "Pick one"}, domain.ActivityWaiting, true},
+		{"notification", HookDetail{Message: "Claude is waiting for your input"}, domain.ActivityIdle, false},
+		{"notification", HookDetail{Message: "Claude needs your permission to use Edit"}, domain.ActivityWaiting, true},
+		{"permission-request", HookDetail{ToolName: "Bash", ToolSummary: "rm -rf build"}, domain.ActivityBlocked, true},
+		{"stop", HookDetail{}, domain.ActivityIdle, false},
+	}
+	for _, c := range cases {
+		a, reason, ok := Interpret(c.event, c.d)
+		if !ok || a != c.want || (reason != "") != c.need {
+			t.Errorf("%s %+v: got %q %q %v", c.event, c.d, a, reason, ok)
+		}
+	}
+	if _, r, _ := Interpret("permission-request", HookDetail{ToolName: "Bash", ToolSummary: "rm -rf build"}); r != "Wants to use Bash: rm -rf build" {
+		t.Errorf("reason = %q", r)
+	}
+	if _, _, ok := Interpret("notification", HookDetail{NotificationType: "something_new"}); ok {
+		t.Error("unknown notification kinds should change nothing")
+	}
+}
+
+func TestSummarizeToolInput(t *testing.T) {
+	if got := SummarizeToolInput(map[string]any{"command": "go  test\n ./..."}); got != "go test ./..." {
+		t.Errorf("got %q", got)
+	}
+	if got := SummarizeToolInput(map[string]any{"file_path": "/a/b.go", "content": "x"}); got != "/a/b.go" {
+		t.Errorf("got %q", got)
+	}
+}
