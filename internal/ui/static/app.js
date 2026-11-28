@@ -162,22 +162,16 @@ function render() {
   const core = live.find((s) => s.resident);
   const workers = live.filter((s) => s.role !== "core");
 
-  // Crew: Core first, then the workers with what each is doing.
+  renderCore(core, workers);
+  $("nav-missions-n").textContent = String(new Set(workers.map((x) => x.mission || x.id)).size || "");
+
+  // Crew: the workers, each with what it is doing. Core has its own card above.
   const crewRow = (x, line) => h("li", {}, h("button", { class: "crew-item" + (x.id === openId ? " on" : ""), type: "button", onclick: () => openDrawer(x.id) },
     av(x),
     h("span", { class: "who" },
-      h("span", {}, h("span", { class: "name" }, x.name), h("span", { class: "role" }, x.resident ? "Orchestrator" : x.roleLabel)),
+      h("span", {}, h("span", { class: "name" }, x.name), h("span", { class: "role" }, x.roleLabel)),
       line)));
   const rows = [];
-  if (core) {
-    rows.push(crewRow(core, h("span", { class: "line" + (core.status === "needs_input" ? " you" : "") },
-      h("span", {}, core.status === "needs_input" ? "Waiting on you" : "Watching " + workers.length + (workers.length === 1 ? " agent" : " agents")))));
-  } else {
-    rows.push(h("li", {}, h("button", { class: "crew-item", type: "button", id: "core-start", onclick: startCore },
-      av({ name: "Core", role: "core" }),
-      h("span", { class: "who" }, h("span", {}, h("span", { class: "name" }, "Core"), h("span", { class: "role" }, "Orchestrator")),
-        h("span", { class: "line" }, h("span", {}, "Not running · start Core"))))));
-  }
   for (const x of workers) {
     const d = doing(x);
     rows.push(crewRow(x, h("span", { class: "line" + (d.you ? " you" : "") },
@@ -228,6 +222,29 @@ function render() {
     if (top) b.scrollTop = top;
   }
   if (openId) fillDrawer();
+}
+
+// Core sits above the crew: it plans the work, assigns it and watches
+// every agent, so it gets its own card rather than a row in the list.
+function renderCore(core, workers) {
+  const card = $("core-card");
+  card.classList.toggle("on", !!core && openId === core.id);
+  const waiting = needItems().length;
+  const line = !core ? [h("span", { class: "dot" }), "Not running"]
+    : core.status === "needs_input" ? [h("span", { class: "dot you" }), "Waiting on you"]
+    : core.status === "working" ? [h("span", { class: "dot up" }), "Working"]
+    : [h("span", { class: "dot up" }), "Watching " + workers.length + (workers.length === 1 ? " agent" : " agents")];
+  card.replaceChildren(
+    h("button", { class: "core-head", type: "button", onclick: core ? () => openDrawer(core.id) : startCore, "aria-label": core ? "Open Core" : "Start Core" },
+      h("span", { class: "core-mark", "aria-hidden": "true" }, h("img", { src: "mark-light.svg", alt: "" })),
+      h("span", { class: "core-who" },
+        h("span", { class: "name" }, "Core", h("span", { class: "badge" }, "Orchestrator")),
+        h("span", { class: "line" }, ...line))),
+    core ? h("div", { class: "core-stats" },
+      h("span", {}, h("b", {}, String(workers.length)), "in the crew"),
+      h("span", {}, h("b", {}, String(waiting)), "need you")) : h("span", { class: "meta" }, "Core plans tickets, hands work to the crew and watches every agent."),
+    h("button", { class: "btn" + (core ? "" : " btn-p"), type: "button", onclick: core ? () => { openDrawer(core.id); setTimeout(() => $("d-msg").focus(), 50); } : startCore },
+      core ? "Talk to Core" : "Start Core"));
 }
 
 function needRow(n) {
@@ -618,7 +635,9 @@ function fillDrawer() {
   const workers = sessions.filter((x) => !x.terminated && x.role !== "core");
 
   $("d-crumb").textContent = (s.resident ? "Core" : s.mission || s.name) + (s.archived ? " (archived)" : "");
-  $("d-title").textContent = s.resident ? "Core, your orchestrator" : title(s);
+  $("d-title").replaceChildren(...(s.resident
+    ? [h("span", { class: "core-mark", "aria-hidden": "true" }, h("img", { src: "mark-light.svg", alt: "" })), "Core, your orchestrator"]
+    : [title(s)]));
   const meta = [];
   if (s.resident) meta.push(h("span", {}, "Tell Core what you want; it assigns the work and watches the crew"));
   else {
@@ -931,6 +950,8 @@ function showPage(which) {
   $("drawer").hidden = which !== "mission";
   $("settings").hidden = which !== "settings";
   $("settings-btn").classList.toggle("on", which === "settings");
+  const core = sessions.find((x) => x.resident && !x.terminated);
+  $("nav-missions").classList.toggle("on", which === "board" || (which === "mission" && !(core && openId === core.id)));
   window.scrollTo(0, 0);
 }
 
@@ -1126,6 +1147,7 @@ function setTheme(t) {
 }
 $("archived-btn").addEventListener("click", archivedDialog);
 $("settings-btn").addEventListener("click", openSettings);
+$("nav-missions").addEventListener("click", () => { if (!$("settings").hidden) closeSettings(); else if (openId) closeDrawer(); else showPage("board"); });
 $("theme-light").addEventListener("click", () => setTheme("light"));
 $("theme-dark").addEventListener("click", () => setTheme("dark"));
 setTheme(document.documentElement.getAttribute("data-theme") === "light" ? "light" : "dark");
@@ -1183,6 +1205,7 @@ function connect() {
   es.onerror = () => { $("foot").textContent = "Daemon not reachable, retrying…"; $("daemon-dot").className = "dot down"; };
 }
 
+showPage("board");
 (async () => {
   try {
     info = await api("GET", "/api/v1/info");

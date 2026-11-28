@@ -346,3 +346,25 @@ html.glass .main, html.glass .mission, html.glass .settings-page { background: v
 
   .settings-page { height: 100vh; overflow-y: auto; overscroll-behavior: contain; }
 }
+
+/* sidebar navigation and Core, who runs the crew */
+.side-nav { display: flex; flex-direction: column; gap: 2px; margin-top: -6px; }
+.side-btn .grow { flex: 1; }
+.nav-count { color: var(--mu); font-size: 12px; }
+.side-btn.on .nav-count { color: var(--tx2); }
+.core-card { position: relative; display: flex; flex-direction: column; gap: 10px; padding: 12px; border-radius: 11px;
+  border: 1px solid var(--accb); background: var(--accs); }
+.core-card.on { box-shadow: inset 0 0 0 1px var(--acct); }
+.core-head { display: flex; align-items: center; gap: 10px; min-width: 0; background: none; border: 0; padding: 0; color: inherit; text-align: left; cursor: pointer; }
+.core-mark { width: 34px; height: 34px; border-radius: 10px; flex: none; display: inline-flex; align-items: center; justify-content: center; background: var(--accf); }
+.core-mark img { width: 26px; height: 26px; }
+.core-who { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.core-who .name { font-weight: 600; font-size: 14px; display: flex; align-items: center; gap: 6px; }
+.core-who .badge { font-size: 10.5px; font-weight: 500; letter-spacing: .06em; text-transform: uppercase; color: var(--acct); }
+.core-who .line { font-size: 12px; color: var(--tx2); display: flex; align-items: center; gap: 6px; }
+.core-who .line .dot.up { background: var(--ok); } .core-who .line .dot.you { background: var(--acct); }
+.core-stats { display: flex; gap: 14px; font-size: 12px; color: var(--tx2); }
+.core-stats b { font: 500 13px "Geist Mono", monospace; color: var(--tx); margin-right: 4px; }
+.core-card .btn { width: 100%; }
+.side-nav .side-btn { margin: 0; }
+.m-title h2 { display: flex; align-items: center; gap: 12px; }
