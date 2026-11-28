@@ -100,6 +100,7 @@ type SpawnRequest struct {
 	Name    string `json:"name,omitempty"`
 	Mission string `json:"mission,omitempty"`
 	From    string `json:"from,omitempty"`
+	Force   bool   `json:"force,omitempty"`
 	Model   string `json:"model,omitempty"` // who started it; set from ORBYTE_AGENT_NAME inside a crew session
 	Issue   string `json:"issue,omitempty"` // Jira key; the daemon builds the prompt
 }
@@ -255,9 +256,16 @@ func (c Client) Plan(ctx context.Context, key string) (domain.Plan, error) {
 }
 
 // StartPlan asks Core to plan an issue or a typed task.
-func (c Client) StartPlan(ctx context.Context, repo, issue, prompt string, skip []string) (domain.Plan, error) {
+func (c Client) StartPlan(ctx context.Context, repo, issue, prompt string, skip []string, force bool) (domain.Plan, error) {
 	var out domain.Plan
-	return out, c.do(ctx, "POST", "/api/v1/plans", map[string]any{"repo": repo, "issue": issue, "prompt": prompt, "skip": skip}, &out)
+	return out, c.do(ctx, "POST", "/api/v1/plans", map[string]any{"repo": repo, "issue": issue, "prompt": prompt, "skip": skip, "force": force}, &out)
+}
+
+// Repos lists the checkouts ORBYTE knows; with issue, which of them that
+// ticket links to.
+func (c Client) Repos(ctx context.Context, issue string) (daemon.ReposResponse, error) {
+	var out daemon.ReposResponse
+	return out, c.do(ctx, "GET", "/api/v1/repos?issue="+url.QueryEscape(issue), nil, &out)
 }
 
 // SubmitPlan is used by Core to propose its plan.

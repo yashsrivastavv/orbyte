@@ -7,8 +7,22 @@ import (
 
 	"github.com/yashsrivastavv/orbyte/internal/domain"
 	"github.com/yashsrivastavv/orbyte/internal/planner"
+	"github.com/yashsrivastavv/orbyte/internal/repos"
+	"github.com/yashsrivastavv/orbyte/internal/scm"
 	"github.com/yashsrivastavv/orbyte/internal/store"
 )
+
+// RepoDTO is a known checkout; Match marks a checkout of the asked ticket's repository.
+type RepoDTO struct {
+	repos.Local
+	Match bool `json:"match,omitempty"`
+}
+
+// ReposResponse answers GET /api/v1/repos.
+type ReposResponse struct {
+	Repos  []RepoDTO `json:"repos"`
+	Wanted []string  `json:"wanted"`
+}
 
 func (s *Server) planRoutes(mux *http.ServeMux) {
 	need := func(w http.ResponseWriter) bool {
@@ -48,6 +62,7 @@ func (s *Server) planRoutes(mux *http.ServeMux) {
 		var req struct {
 			Repo, Issue, Prompt string
 			Skip                []string
+			Force               bool
 		}
 		if err := decode(r, &req); err != nil {
 			writeErr(w, err)
@@ -58,7 +73,7 @@ func (s *Server) planRoutes(mux *http.ServeMux) {
 			writeErr(w, err)
 			return
 		}
-		sr := planner.StartRequest{RepoPath: req.Repo, Ticket: strings.TrimSpace(req.Prompt), Skip: skip}
+		sr := planner.StartRequest{RepoPath: req.Repo, Ticket: strings.TrimSpace(req.Prompt), Skip: skip, Force: req.Force}
 		if key := strings.TrimSpace(req.Issue); key != "" {
 			t, err := s.tracker()
 			if err != nil {
@@ -79,6 +94,35 @@ func (s *Server) planRoutes(mux *http.ServeMux) {
 		}
 		s.Log.Info("planning started", "plan", p.Key, "core", p.Core)
 		writeJSON(w, 201, p)
+	})
+	// The checkouts ORBYTE knows, for the repository picker. With ?issue=KEY
+	// it also lists the repositories that ticket links to and marks the
+	// checkouts of them.
+	mux.HandleFunc("GET /api/v1/repos", func(w http.ResponseWriter, r *http.Request) {
+		if !need(w) {
+			return
+		}
+		out := ReposResponse{Repos: []RepoDTO{}, Wanted: []string{}}
+		known := s.Plans.KnownRepos(r.Context())
+		var wanted []scm.Repo
+		if key := strings.TrimSpace(r.URL.Query().Get("issue")); key != "" {
+			if t, err := s.tracker(); err == nil {
+				if issue, err := t.Get(r.Context(), key); err == nil {
+					wanted = repos.Mentioned(issue.TaskPrompt(""), s.Plans.CodeHosts()...)
+				}
+			}
+		}
+		match := map[string]bool{}
+		for _, l := range repos.Matching(known, wanted) {
+			match[l.Path] = true
+		}
+		for _, l := range known {
+			out.Repos = append(out.Repos, RepoDTO{Local: l, Match: match[l.Path]})
+		}
+		for _, w := range wanted {
+			out.Wanted = append(out.Wanted, w.String())
+		}
+		writeJSON(w, 200, out)
 	})
 	mux.HandleFunc("POST /api/v1/plans/submit", func(w http.ResponseWriter, r *http.Request) {
 		if !need(w) {

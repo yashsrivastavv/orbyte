@@ -77,3 +77,22 @@ func TestCreateRejectsNonRepo(t *testing.T) {
 		t.Fatal("expected error outside a git repo")
 	}
 }
+
+func TestRepoTopFromLinkedWorktree(t *testing.T) {
+	ctx := context.Background()
+	repo := newTestRepo(t)
+	m := Manager{Root: t.TempDir()}
+	wt, err := m.Create(ctx, repo, "abc123")
+	if err != nil {
+		t.Fatal(err)
+	}
+	top, err := RepoTop(ctx, filepath.Join(wt.Path))
+	if err != nil {
+		t.Fatal(err)
+	}
+	want, _ := filepath.EvalSymlinks(repo)
+	got, _ := filepath.EvalSymlinks(top)
+	if got != want {
+		t.Fatalf("RepoTop(worktree) = %s, want the main checkout %s", got, want)
+	}
+}

@@ -35,7 +35,11 @@ async function api(method, path, body) {
   const res = await fetch(path, opts);
   const text = await res.text();
   const data = text ? JSON.parse(text) : {};
-  if (!res.ok) throw new Error(data.error || res.statusText);
+  if (!res.ok) {
+    const e = new Error(data.error || res.statusText);
+    e.data = data;
+    throw e;
+  }
   return data;
 }
 
@@ -289,11 +293,15 @@ const PLAN_STATE = {
   approved: ["Crew at work", ""], done: ["Done", "good"], failed: ["Failed", "bad"], rejected: ["Cancelled", ""],
 };
 
+// The repository folder's name, shown on cards so missions in different
+// repositories are told apart at a glance.
+function repoName(path) { return (path || "").replace(/\/+$/, "").split("/").pop(); }
+
 function planCard(p) {
   const [label, tone] = PLAN_STATE[p.status] || [p.status, ""];
   const done = (p.tasks || []).filter((t) => t.status === "done").length;
   return h("button", { class: "card" + (tone === "attn" ? " attn" : ""), type: "button", onclick: () => planDialog(p.key) },
-    h("span", { class: "key" }, p.key),
+    h("span", { class: "key", title: p.repoPath }, p.key + (p.repoPath ? " · " + repoName(p.repoPath) : "")),
     h("span", { class: "ttl" }, p.summary || p.ticket.split("\n")[0].replace(/^Jira ticket [A-Z][A-Z0-9]+-\d+:\s*/, "")),
     tone === "attn" ? h("span", { class: "tag tag-you" }, h("span", { class: "dot" }), label) : null,
     h("span", { class: "foot" }, av({ name: "Core", role: "core" }),
@@ -315,6 +323,7 @@ function planDialog(key) {
         t.note ? h("span", { class: "meta bad-tx" }, t.note) : null));
   });
   const body = [
+    h("p", { class: "meta", title: p.repoPath }, "Repository: " + p.repoPath),
     h("p", { class: "meta" }, label + (p.revisions ? " · revision " + p.revisions : "") + ((p.skip || []).length ? " · skipping " + p.skip.join(", ") : "") + " · " + usageText(missionUsage(p.key))),
     p.summary ? h("p", {}, p.summary) : h("p", { class: "meta" }, "Core is reading the ticket and the code. The plan appears here when it is ready."),
     rows.length ? h("ul", { class: "issues" }, rows) : null,
@@ -335,22 +344,91 @@ function planDialog(key) {
   } : null);
 }
 
+// Repository picker: the checkouts ORBYTE knows, with the one the Jira
+// ticket links to preselected, plus "Other folder…" for a path. A ticket
+// that links to a repository not on this computer says so.
+function repoPicker(id, issueInput) {
+  const OTHER = "__other__";
+  const sel = h("select", { id });
+  const path = h("input", { id: id + "-path", placeholder: "/Users/you/code/payments-api", "aria-label": "Repository folder" });
+  const note = h("small", { class: "repo-note" });
+  const force = h("input", { id: id + "-force", type: "checkbox" });
+  const forceRow = h("label", { class: "row repo-force", for: id + "-force" }, force, "Use this repository anyway");
+  forceRow.hidden = true;
+  let known = [];
+  let asked = null;
+  const sync = () => { path.hidden = sel.value !== OTHER && known.length > 0; };
+  const fill = (res, issue) => {
+    known = res.repos || [];
+    const last = store.get("orbyte.repo", "");
+    const match = known.find((r) => r.match);
+    const prev = sel.value && sel.value !== OTHER ? sel.value : "";
+    sel.replaceChildren(...known.map((r) => h("option", { value: r.path, title: r.path },
+      r.name + (r.remote ? "  ·  " + r.remote : "  ·  " + r.path) + (r.match ? "  ← " + issue : ""))),
+      h("option", { value: OTHER }, "Other folder…"));
+    const wanted = res.wanted || [];
+    if (match) sel.value = match.path;
+    else if (wanted.length) { sel.value = OTHER; path.value = ""; }
+    else if (prev && known.some((r) => r.path === prev)) sel.value = prev;
+    else if (known.some((r) => r.path === last)) sel.value = last;
+    else if (known.length) sel.value = known[0].path;
+    else { sel.value = OTHER; path.value = last; }
+    note.textContent = !issue || !wanted.length ? (known.length ? "" : "A git repository on this computer")
+      : match ? issue + " links to " + wanted[0] + "."
+      : issue + " links to " + wanted.join(", ") + ", which is not on this computer yet. Clone it, then enter its folder.";
+    note.classList.toggle("warn-tx", !!(issue && wanted.length && !match));
+    forceRow.hidden = true; force.checked = false;
+    sync();
+  };
+  const load = async () => {
+    const issue = issueInput && !issueInput.disabled ? issueInput.value.trim().toUpperCase() : "";
+    if (asked === issue) return;
+    asked = issue;
+    try { fill(await api("GET", "/api/v1/repos?issue=" + encodeURIComponent(issue)), issue); }
+    catch { fill({ repos: [], wanted: [] }, ""); }
+  };
+  sel.addEventListener("change", () => { sync(); forceRow.hidden = true; force.checked = false; if (!path.hidden) path.focus(); });
+  if (issueInput) issueInput.addEventListener("change", load);
+  load();
+  return {
+    el: h("div", { class: "repo-pick" }, sel, path, note, forceRow),
+    value: () => (sel.value === OTHER || !known.length ? path.value : sel.value).trim(),
+    force: () => force.checked,
+    // A refusal because the ticket links to another repository: switch to the
+    // checkout ORBYTE found, or offer to go ahead here.
+    mismatch(err) {
+      const d = err && err.data;
+      if (!d || d.code !== "repo_mismatch") return err;
+      const to = (d.suggest || [])[0];
+      if (to) {
+        if (!known.some((r) => r.path === to)) sel.prepend(h("option", { value: to }, to));
+        sel.value = to; sync();
+        const r = known.find((x) => x.path === to);
+        return new Error("That ticket is for " + d.wanted[0] + ". Switched to " + (r ? r.name : to) + ": press the button again.");
+      }
+      forceRow.hidden = false;
+      return err;
+    },
+  };
+}
+
 function planStartDialog(issueKey) {
-  const repo = h("input", { id: "p-repo", value: store.get("orbyte.repo", ""), placeholder: "/Users/you/code/payments-api", required: true });
   const issue = h("input", { id: "p-issue", value: issueKey || "", placeholder: info.jira ? "PAY-142" : "Jira not configured", disabled: !info.jira });
+  const repo = repoPicker("p-repo", issue);
   const task = h("textarea", { id: "p-task", placeholder: "Describe the work, or add notes for a Jira ticket" });
   const noQA = h("input", { id: "p-noqa", type: "checkbox" });
   const noReview = h("input", { id: "p-noreview", type: "checkbox" });
   modal("Plan with Core", [
     h("p", { class: "meta" }, "A planner reads the ticket and the code, then proposes tasks for Dev, QA and Review. Nothing starts until you approve."),
-    field("p-repo", "Repository path", repo), field("p-issue", "Jira ticket", issue), field("p-task", "Task or notes", task),
+    field("p-issue", "Jira ticket", issue), field("p-repo", "Repository", repo.el), field("p-task", "Task or notes", task),
     h("div", { class: "row" }, h("label", { class: "row", for: "p-noqa" }, noQA, "Skip QA"), h("label", { class: "row", for: "p-noreview" }, noReview, "Skip review")),
   ], "Start planning", async () => {
     const skip = [noQA.checked ? "qa" : "", noReview.checked ? "review" : ""].filter(Boolean);
-    const body = { repo: repo.value.trim(), issue: issue.value.trim(), prompt: task.value.trim(), skip };
-    if (!body.repo) throw new Error("Enter the repository path.");
+    const body = { repo: repo.value(), issue: issue.value.trim(), prompt: task.value.trim(), skip, force: repo.force() };
+    if (!body.repo) throw new Error("Choose the repository.");
     if (!body.issue && !body.prompt) throw new Error("Enter a Jira ticket or describe the work.");
-    const p = await api("POST", "/api/v1/plans", body);
+    let p;
+    try { p = await api("POST", "/api/v1/plans", body); } catch (err) { throw repo.mismatch(err); }
     store.set("orbyte.repo", body.repo);
     flash("Core is planning " + p.key);
   });
@@ -368,7 +446,7 @@ function card(s) {
   const pr = s.pr;
   const el = h("button", { class: "card" + (d.you ? " attn" : ""), type: "button", onclick: () => openDrawer(s.id),
     draggable: s.role === "dev" && !s.terminated ? "true" : null, title: s.role === "dev" && !s.terminated ? "Drag onto QA or Review & CI to hand it over" : null },
-    h("span", { class: "key" }, (s.mission || s.name) + (pr ? " · " + (pr.provider === "gitlab" ? "MR " : "PR ") + prLabel(pr) : "")),
+    h("span", { class: "key", title: s.repoPath }, (s.mission || s.name) + " · " + repoName(s.repoPath) + (pr ? " · " + (pr.provider === "gitlab" ? "MR " : "PR ") + prLabel(pr) : "")),
     h("span", { class: "ttl" }, title(s)),
     tag,
     s.status === "needs_input" && s.attention ? h("span", { class: "why" }, s.attention) : null,
@@ -858,20 +936,21 @@ function field(id, label, input, hint) {
 }
 
 function spawnDialog(issueKey) {
-  const repo = h("input", { id: "f-repo", value: store.get("orbyte.repo", ""), placeholder: "/Users/you/code/payments-api", required: true });
   const task = h("textarea", { id: "f-task", placeholder: issueKey ? "Optional extra instructions" : "What should the agent do?" });
   const role = h("select", { id: "f-role" }, h("option", { value: "dev" }, "Dev"), h("option", { value: "qa" }, "QA"), h("option", { value: "review" }, "Review"));
   const name = h("input", { id: "f-name", placeholder: "Default: next free name for the role" });
   const issue = h("input", { id: "f-issue", value: issueKey || "", placeholder: info.jira ? "PAY-142 (optional)" : "Jira not configured" , disabled: !info.jira });
+  const repo = repoPicker("f-repo", issue);
   modal(issueKey ? "Start an agent on " + issueKey : "Start an agent", [
-    field("f-repo", "Repository path", repo, "A git repository on this computer"),
+    field("f-repo", "Repository", repo.el),
     field("f-task", issueKey ? "Extra instructions" : "Task", task),
     field("f-role", "Role", role), field("f-name", "Name", name), field("f-issue", "Jira ticket", issue),
   ], "Start", async () => {
-    const body = { repo: repo.value.trim(), prompt: task.value.trim(), role: role.value, name: name.value.trim(), issue: issue.value.trim() };
-    if (!body.repo) throw new Error("Enter the repository path.");
+    const body = { repo: repo.value(), prompt: task.value.trim(), role: role.value, name: name.value.trim(), issue: issue.value.trim(), force: repo.force() };
+    if (!body.repo) throw new Error("Choose the repository.");
     if (!body.prompt && !body.issue) throw new Error("Describe the task or enter a Jira ticket.");
-    const s = await api("POST", "/api/v1/sessions", body);
+    let s;
+    try { s = await api("POST", "/api/v1/sessions", body); } catch (err) { throw repo.mismatch(err); }
     store.set("orbyte.repo", body.repo);
     flash(s.name + " joined the crew as " + s.roleLabel);
   });

@@ -234,6 +234,14 @@ Dev task's branch. You can approve it, ask for changes, or cancel it from the CL
 Planning column in `orbyte ui`. A Dev task is done when its PR or MR is green; QA and Review tasks
 are done when they have reported to the Dev agent.
 
+**Which repository.** Every plan and agent runs in the repository you pick (`--repo`, or the
+Repository picker in the app, which lists the checkouts ORBYTE has used and the ones in Settings).
+If the Jira ticket links to a GitHub or GitLab repository, the picker preselects your checkout of
+it, and ORBYTE refuses to plan the ticket in a checkout of a different repository: it names the
+right checkout, or tells you to clone it first. `orbyte repos --issue KAN-1` shows the same from
+the CLI; `--force` (or "Use this repository anyway") overrides it. Core always passes `--repo`,
+and a path inside an agent's worktree resolves to the main checkout it belongs to.
+
 ## Review agent and review feedback
 
 ```sh

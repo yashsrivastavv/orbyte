@@ -50,7 +50,7 @@ func TestCorePlanApprovedAndRunInOrder(t *testing.T) {
 		lc.ApplyActivity(ctx, id, domain.ActivityIdle)
 	}
 
-	p, err := c.StartPlan(ctx, repo, "", "Add idempotency keys to the refund endpoint", nil)
+	p, err := c.StartPlan(ctx, repo, "", "Add idempotency keys to the refund endpoint", nil, false)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -154,10 +154,10 @@ func TestSkipQAAndReview(t *testing.T) {
 	c := client.Client{Base: ts.URL, HTTP: ts.Client()}
 	repo := gitRepo(t)
 
-	if _, err := c.StartPlan(ctx, repo, "", "x", []string{"dev"}); err == nil {
+	if _, err := c.StartPlan(ctx, repo, "", "x", []string{"dev"}, false); err == nil {
 		t.Fatal("only qa and review can be skipped")
 	}
-	p, err := c.StartPlan(ctx, repo, "", "Small copy change", []string{"qa"})
+	p, err := c.StartPlan(ctx, repo, "", "Small copy change", []string{"qa"}, false)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -185,5 +185,46 @@ func TestSkipQAAndReview(t *testing.T) {
 	}
 	if _, err := c.PlanAction(ctx, p.Key, "skip", "qa"); err == nil {
 		t.Fatal("skip after approval should be refused")
+	}
+}
+
+// A ticket that links to another repository is not planned in this one: the
+// answer names the repository and the known checkout of it.
+func TestPlanRefusesAnotherRepository(t *testing.T) {
+	ctx := context.Background()
+	data := t.TempDir()
+	st, _ := store.OpenFile(filepath.Join(data, "s.json"))
+	log := slog.New(slog.NewTextHandler(io.Discard, nil))
+	srv := &daemon.Server{Log: log, Sessions: session.Manager{Store: st, Lifecycle: lifecycle.Manager{Store: st},
+		Worktrees: workspace.Manager{Root: filepath.Join(data, "wt")}, Runtime: tmux.Runtime{Socket: "orbyte-unused"},
+		Agent: claudecode.Adapter{Command: []string{"sh", "-c", "cat"}}, OrbyteBin: "/x/orbyte"}}
+	srv.Plans = &planner.Manager{Store: st, Sessions: srv.Sessions, Log: log, PlanDir: filepath.Join(data, "plans")}
+	ts := httptest.NewServer(srv.Handler())
+	defer ts.Close()
+	c := client.Client{Base: ts.URL, HTTP: ts.Client()}
+
+	profile, portfolio := gitRepo(t), gitRepo(t)
+	for dir, remote := range map[string]string{profile: "git@github.com:yashsrivastavv/yashsrivastavv.git", portfolio: "https://github.com/yashsrivastavv/yashsportfolio"} {
+		if out, err := exec.Command("git", "-C", dir, "remote", "add", "origin", remote).CombinedOutput(); err != nil {
+			t.Fatalf("%v %s", err, out)
+		}
+	}
+	portfolioTop, _ := workspace.RepoTop(ctx, portfolio)
+	// ORBYTE has planned in the portfolio checkout before.
+	if err := st.CreatePlan(ctx, domain.Plan{Key: "OLD-1", RepoPath: portfolioTop, Status: domain.PlanDone}); err != nil {
+		t.Fatal(err)
+	}
+
+	_, err := c.StartPlan(ctx, profile, "", "Redesign the hero of https://github.com/yashsrivastavv/yashsportfolio", nil, false)
+	if err == nil || !strings.Contains(err.Error(), "points to github.com/yashsrivastavv/yashsportfolio") ||
+		!strings.Contains(err.Error(), "Plan it in "+portfolioTop) {
+		t.Fatalf("want a refusal naming the right checkout, got %v", err)
+	}
+	if plans, _ := c.Plans(ctx); len(plans) != 1 {
+		t.Fatalf("a refused plan was stored: %+v", plans)
+	}
+	res, err := c.Repos(ctx, "")
+	if err != nil || len(res.Repos) != 1 || res.Repos[0].Remote != "github.com/yashsrivastavv/yashsportfolio" || res.Repos[0].Name != "yashsportfolio" {
+		t.Fatalf("repos = %+v, %v", res, err)
 	}
 }

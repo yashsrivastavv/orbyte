@@ -11,14 +11,17 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"net/url"
 	"os"
 	"path/filepath"
 	"strings"
 	"time"
 
 	"github.com/yashsrivastavv/orbyte/internal/domain"
+	"github.com/yashsrivastavv/orbyte/internal/repos"
 	"github.com/yashsrivastavv/orbyte/internal/session"
 	"github.com/yashsrivastavv/orbyte/internal/store"
+	"github.com/yashsrivastavv/orbyte/internal/workspace"
 )
 
 // Manager owns plans.
@@ -38,6 +41,8 @@ type StartRequest struct {
 	Key      string // Jira key; empty generates P-xxxxxx
 	Ticket   string // full task text (built from Jira by the caller, or typed)
 	Skip     []domain.Role
+	// Force plans even when the ticket links to a different repository.
+	Force bool
 }
 
 // ParseSkip reads "qa,review" into roles; only qa and review can be skipped.
@@ -73,6 +78,20 @@ func (m Manager) Start(ctx context.Context, req StartRequest) (domain.Plan, erro
 	if strings.TrimSpace(req.Ticket) == "" {
 		return domain.Plan{}, errors.New("nothing to plan: give a Jira ticket or describe the task")
 	}
+	if strings.TrimSpace(req.RepoPath) == "" {
+		return domain.Plan{}, errors.New("choose the repository to plan in")
+	}
+	top, err := workspace.RepoTop(ctx, req.RepoPath)
+	if err != nil {
+		return domain.Plan{}, err
+	}
+	req.RepoPath = top
+	if !req.Force {
+		label := strings.ToUpper(strings.TrimSpace(req.Key))
+		if err := repos.Check(ctx, label, req.Ticket, top, m.KnownRepos(ctx), m.CodeHosts()...); err != nil {
+			return domain.Plan{}, err
+		}
+	}
 	key := strings.ToUpper(strings.TrimSpace(req.Key))
 	if key == "" {
 		key = newKey()
@@ -97,7 +116,7 @@ func (m Manager) Start(ctx context.Context, req StartRequest) (domain.Plan, erro
 	}
 	core, err := m.Sessions.Spawn(ctx, session.SpawnRequest{
 		RepoPath: req.RepoPath, Role: string(domain.RoleCore), Name: plannerName(ctx, m.Store), Mission: key,
-		Prompt: CorePrompt(key, req.Ticket, m.PlanFile(key), req.Skip),
+		Prompt: CorePrompt(key, req.Ticket, m.PlanFile(key), repoLabel(ctx, top), req.Skip),
 	})
 	if err != nil {
 		_, _ = m.Store.UpdatePlan(ctx, key, func(x *domain.Plan) error {
@@ -110,6 +129,50 @@ func (m Manager) Start(ctx context.Context, req StartRequest) (domain.Plan, erro
 		x.Core = core.ID
 		return nil
 	})
+}
+
+// repoLabel names a checkout for Core: its remote and folder.
+func repoLabel(ctx context.Context, path string) string {
+	if l := repos.Identify(ctx, path); l.Remote != "" {
+		return l.Remote + " (" + path + ")"
+	}
+	return path
+}
+
+// KnownRepos lists the checkouts ORBYTE has worked in: past sessions, plans
+// and the repositories in Settings.
+func (m Manager) KnownRepos(ctx context.Context) []repos.Local {
+	var paths []string
+	if all, err := m.Store.List(ctx); err == nil {
+		for _, s := range all {
+			paths = append(paths, s.RepoPath)
+		}
+	}
+	if plans, err := m.Store.ListPlans(ctx); err == nil {
+		for _, p := range plans {
+			paths = append(paths, p.RepoPath)
+		}
+	}
+	if m.Sessions.Settings != nil {
+		for p := range m.Sessions.Settings.File().Repos {
+			paths = append(paths, p)
+		}
+	}
+	return repos.Known(ctx, paths)
+}
+
+// CodeHosts are the self-hosted GitLab / GitHub Enterprise hosts in use.
+func (m Manager) CodeHosts() []string {
+	if m.Sessions.Settings == nil {
+		return nil
+	}
+	var out []string
+	for _, k := range []string{"gitlabUrl", "githubApiUrl"} {
+		if u, err := url.Parse(m.Sessions.Settings.Value(k, "")); err == nil && u.Hostname() != "" {
+			out = append(out, u.Hostname())
+		}
+	}
+	return out
 }
 
 // plannerName picks "Planner", "Planner-2", … so the resident Core keeps its name.
@@ -132,7 +195,7 @@ func plannerName(ctx context.Context, st store.Store) string {
 }
 
 // CorePrompt is the planning agent's assignment.
-func CorePrompt(key, ticket, planFile string, skip []domain.Role) string {
+func CorePrompt(key, ticket, planFile, repo string, skip []domain.Role) string {
 	skipNote := ""
 	for _, r := range skip {
 		skipNote += fmt.Sprintf("\nThe user chose to skip %s for this mission: do not include any %q tasks.", r.Label(), string(r))
@@ -140,6 +203,10 @@ func CorePrompt(key, ticket, planFile string, skip []domain.Role) string {
 	return fmt.Sprintf(`Plan mission %s for the ORBYTE crew. Do not change any code.
 
 %s
+
+You are in a checkout of %s. If the ticket is about a different repository, do not plan
+it here: write no plan, change nothing, and say in one line which repository it needs. The user
+will plan it again in the right checkout.
 
 Read the relevant code in this repository, then break the work into 1 to %d tasks:
 - role "dev": implements a change on its own branch and opens a PR.
@@ -159,7 +226,7 @@ Write the plan as JSON to %s, exactly in this shape:
 
 Then run: orbyte plan submit %s
 If it reports a problem, fix the file and submit again. After it is accepted, wait: the user will
-approve it, or send you feedback to revise the plan and submit again.`, key, ticket, domain.MaxPlanTasks, skipNote, planFile, planFile)
+approve it, or send you feedback to revise the plan and submit again.`, key, ticket, repo, domain.MaxPlanTasks, skipNote, planFile, planFile)
 }
 
 // submission is what Core writes.

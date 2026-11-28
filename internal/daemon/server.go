@@ -17,9 +17,11 @@ import (
 	"github.com/yashsrivastavv/orbyte/internal/domain"
 	"github.com/yashsrivastavv/orbyte/internal/observe"
 	"github.com/yashsrivastavv/orbyte/internal/planner"
+	"github.com/yashsrivastavv/orbyte/internal/repos"
 	"github.com/yashsrivastavv/orbyte/internal/session"
 	"github.com/yashsrivastavv/orbyte/internal/store"
 	"github.com/yashsrivastavv/orbyte/internal/usage"
+	"github.com/yashsrivastavv/orbyte/internal/workspace"
 )
 
 // Version is set at build time with -ldflags "-X .../daemon.Version=...".
@@ -165,6 +167,10 @@ func (s *Server) dto(x domain.Session) SessionDTO {
 
 type errorBody struct {
 	Error string `json:"error"`
+	// Set when a ticket links to another repository than the one chosen.
+	Code    string   `json:"code,omitempty"`
+	Wanted  []string `json:"wanted,omitempty"`
+	Suggest []string `json:"suggest,omitempty"`
 }
 
 func writeJSON(w http.ResponseWriter, code int, v any) {
@@ -180,6 +186,11 @@ func writeErr(w http.ResponseWriter, err error) {
 		code = http.StatusNotFound
 	case errors.Is(err, session.ErrAmbiguous):
 		code = http.StatusConflict
+	}
+	var mm *repos.MismatchError
+	if errors.As(err, &mm) {
+		writeJSON(w, http.StatusConflict, errorBody{Error: err.Error(), Code: "repo_mismatch", Wanted: mm.Wanted, Suggest: mm.Suggest})
+		return
 	}
 	writeJSON(w, code, errorBody{Error: err.Error()})
 }
@@ -219,6 +230,7 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("POST /api/v1/sessions", func(w http.ResponseWriter, r *http.Request) {
 		var req struct {
 			Repo, Prompt, Role, Name, Mission, Issue, From, Model string
+			Force                                                 bool
 		}
 		if err := decode(r, &req); err != nil {
 			writeErr(w, err)
@@ -236,6 +248,14 @@ func (s *Server) Handler() http.Handler {
 				return
 			}
 			req.Prompt, req.Mission = issue.TaskPrompt(req.Prompt), issue.Key
+			if !req.Force && s.Plans != nil && strings.TrimSpace(req.Repo) != "" {
+				if top, err := workspace.RepoTop(r.Context(), req.Repo); err == nil {
+					if err := repos.Check(r.Context(), issue.Key, req.Prompt, top, s.Plans.KnownRepos(r.Context()), s.Plans.CodeHosts()...); err != nil {
+						writeErr(w, err)
+						return
+					}
+				}
+			}
 		}
 		if strings.TrimSpace(req.Prompt) == "" {
 			writeErr(w, errors.New("a task or a Jira issue is required"))

@@ -61,8 +61,9 @@ Usage:
   orbyte review <dev> ["focus"] [--name N]
   orbyte qa <dev> ["focus"] [--name N] start a Review or QA agent on a Dev agent's branch;
                                        it sends its findings to that Dev agent
-  orbyte plan start [--repo .] [--issue KEY] [--skip qa,review] ["task"]
+  orbyte plan start [--repo path] [--issue KEY] [--skip qa,review] [--force] ["task"]
                                        a planner reads the ticket and code and proposes tasks
+  orbyte repos [--issue KEY]           the repositories ORBYTE knows; with a ticket, which one it needs
   orbyte plan ls | show KEY | approve KEY | revise KEY "feedback" | skip KEY qa|review | cancel KEY
   orbyte pr open [name|id] [--draft] [--base B] [--title T]
                                        push the branch and open a PR (GitHub) or MR (GitLab);
@@ -160,6 +161,8 @@ func run(args []string) error {
 		return runPR(ctx, c, rest)
 	case "plan":
 		return runPlan(ctx, c, rest)
+	case "repos":
+		return runRepos(ctx, c, rest)
 	case "core":
 		return runCore(ctx, c, rest)
 	case "peek":
@@ -337,6 +340,7 @@ func runSpawn(ctx context.Context, c client.Client, args []string) error {
 	mission := fs.String("mission", "", "ticket key label")
 	issue := fs.String("issue", "", "Jira issue key")
 	model := fs.String("model", "", "Claude model for this agent (opus, sonnet, haiku, fable or an id)")
+	force := fs.Bool("force", false, "start even if the ticket links to another repository")
 	pos, err := parseInterspersed(fs, args)
 	if err != nil {
 		return err
@@ -349,7 +353,7 @@ func runSpawn(ctx context.Context, c client.Client, args []string) error {
 	if err != nil {
 		return err
 	}
-	s, err := c.Spawn(ctx, client.SpawnRequest{Repo: abs, Prompt: prompt, Role: *role, Name: *name, Mission: *mission, Issue: *issue, Model: *model})
+	s, err := c.Spawn(ctx, client.SpawnRequest{Repo: abs, Prompt: prompt, Role: *role, Name: *name, Mission: *mission, Issue: *issue, Model: *model, Force: *force})
 	if err != nil {
 		return err
 	}
@@ -481,8 +485,60 @@ func runCore(ctx context.Context, c client.Client, args []string) error {
 	return nil
 }
 
+func runRepos(ctx context.Context, c client.Client, args []string) error {
+	fs := flag.NewFlagSet("repos", flag.ContinueOnError)
+	issue := fs.String("issue", "", "Jira issue key: show which repository it links to")
+	if _, err := parseInterspersed(fs, args); err != nil {
+		return err
+	}
+	res, err := c.Repos(ctx, *issue)
+	if err != nil {
+		return err
+	}
+	if *issue != "" {
+		if len(res.Wanted) == 0 {
+			fmt.Printf("%s does not link to a repository.\n", *issue)
+		} else {
+			fmt.Printf("%s links to %s\n", *issue, strings.Join(res.Wanted, ", "))
+		}
+	}
+	if len(res.Repos) == 0 {
+		fmt.Println("No repositories yet. Plan or spawn with --repo <path> to add one.")
+	} else {
+		tw := tabwriter.NewWriter(os.Stdout, 0, 4, 2, ' ', 0)
+		fmt.Fprintln(tw, "NAME\tREMOTE\tPATH")
+		for _, r := range res.Repos {
+			mark := ""
+			if r.Match {
+				mark = "  ← " + *issue
+			}
+			fmt.Fprintf(tw, "%s\t%s\t%s%s\n", r.Name, orDash(r.Remote), r.Path, mark)
+		}
+		if err := tw.Flush(); err != nil {
+			return err
+		}
+	}
+	if *issue != "" && len(res.Wanted) > 0 {
+		found := false
+		for _, r := range res.Repos {
+			found = found || r.Match
+		}
+		if !found {
+			fmt.Printf("No checkout of %s here yet: clone it, then plan with --repo <that folder>.\n", res.Wanted[0])
+		}
+	}
+	return nil
+}
+
+func orDash(s string) string {
+	if s == "" {
+		return "-"
+	}
+	return s
+}
+
 func runPlan(ctx context.Context, c client.Client, args []string) error {
-	usage := usageError{`usage: orbyte plan start [--repo .] [--issue KEY] [--skip qa,review] ["task"] | ls | show KEY | approve KEY | revise KEY "feedback" | skip KEY qa|review | cancel KEY`}
+	usage := usageError{`usage: orbyte plan start [--repo path] [--issue KEY] [--skip qa,review] [--force] ["task"] | ls | show KEY | approve KEY | revise KEY "feedback" | skip KEY qa|review | cancel KEY`}
 	if len(args) == 0 {
 		return usage
 	}
@@ -490,12 +546,21 @@ func runPlan(ctx context.Context, c client.Client, args []string) error {
 	switch sub {
 	case "start":
 		fs := flag.NewFlagSet("plan start", flag.ContinueOnError)
-		repo := fs.String("repo", ".", "repository path")
+		repo := fs.String("repo", "", "repository path (default: the current folder)")
 		issue := fs.String("issue", "", "Jira issue key")
 		skip := fs.String("skip", "", "roles to leave out: qa, review or qa,review")
+		force := fs.Bool("force", false, "plan here even if the ticket links to another repository")
 		pos, err := parseInterspersed(fs, rest)
 		if err != nil {
 			return err
+		}
+		if *repo == "" {
+			if os.Getenv("ORBYTE_AGENT_NAME") != "" {
+				// An agent's current folder is its own worktree of some other
+				// repository: it must say which repository the user means.
+				return usageError{"pass --repo <path> with the repository the user means (orbyte repos lists the known ones)"}
+			}
+			*repo = "."
 		}
 		abs, err := filepath.Abs(*repo)
 		if err != nil {
@@ -505,7 +570,7 @@ func runPlan(ctx context.Context, c client.Client, args []string) error {
 		if *skip != "" {
 			skips = []string{*skip}
 		}
-		p, err := c.StartPlan(ctx, abs, *issue, strings.Join(pos, " "), skips)
+		p, err := c.StartPlan(ctx, abs, *issue, strings.Join(pos, " "), skips, *force)
 		if err != nil {
 			return err
 		}

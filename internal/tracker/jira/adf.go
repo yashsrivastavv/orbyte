@@ -12,6 +12,12 @@ type adfNode struct {
 	Text    string          `json:"text"`
 	Content []adfNode       `json:"content"`
 	Attrs   json.RawMessage `json:"attrs"`
+	Marks   []struct {
+		Type  string `json:"type"`
+		Attrs struct {
+			Href string `json:"href"`
+		} `json:"attrs"`
+	} `json:"marks"`
 }
 
 // ADFToText flattens an Atlassian Document Format value into plain text with
@@ -38,8 +44,21 @@ func walk(b *strings.Builder, n adfNode, indent string) {
 	switch n.Type {
 	case "text":
 		b.WriteString(n.Text)
+		// A linked word keeps its target: agents (and the repository check)
+		// need the URL, not just the words it was hidden behind.
+		for _, m := range n.Marks {
+			if m.Type == "link" && m.Attrs.Href != "" && strings.TrimSpace(n.Text) != m.Attrs.Href {
+				b.WriteString(" (" + m.Attrs.Href + ")")
+			}
+		}
 	case "hardBreak":
 		b.WriteString("\n" + indent)
+	case "blockCard", "embedCard":
+		var a struct{ URL string }
+		_ = json.Unmarshal(n.Attrs, &a)
+		if a.URL != "" {
+			b.WriteString(a.URL + "\n\n" + indent)
+		}
 	case "mention", "emoji", "inlineCard", "status", "date":
 		var a struct{ Text, ShortName, URL string }
 		_ = json.Unmarshal(n.Attrs, &a)

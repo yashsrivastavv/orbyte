@@ -47,6 +47,17 @@ func RepoTop(ctx context.Context, path string) (string, error) {
 	if err != nil {
 		return "", fmt.Errorf("%s is not inside a git repository", abs)
 	}
+	// Inside a linked worktree (an agent's own folder, say), the repository
+	// is the main checkout the worktree belongs to: new worktrees and plans
+	// hang off that, never off another agent's folder.
+	if common, err := git(ctx, abs, "rev-parse", "--path-format=absolute", "--git-common-dir"); err == nil &&
+		filepath.Base(common) == ".git" {
+		if main := filepath.Dir(common); main != top {
+			if _, err := os.Stat(main); err == nil {
+				return main, nil
+			}
+		}
+	}
 	return top, nil
 }
 
