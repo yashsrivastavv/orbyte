@@ -73,6 +73,7 @@ worktree with uncommitted changes and never types into an agent that is waiting 
 | PRs and MRs | GitHub and GitLab (gitlab.com or self-hosted): the agent runs `orbyte pr open`, ORBYTE pushes and opens it, links it on the Jira ticket |
 | CI feedback | Every 30 s ORBYTE checks CI; a failure goes to the agent that wrote the code, with the job's log tail, once per failure |
 | Review feedback | New PR review comments and unresolved MR threads go to the agent that wrote the code; merge conflicts trigger a rebase request |
+| Core, the orchestrator | One permanent agent you talk to (`orbyte core "…"` or Talk to Core in the app). It starts, instructs and hands off workers through the `orbyte` CLI, and ORBYTE tells it whenever a worker needs input, fails CI, finishes, gets a green PR or merges |
 | Core planner | `orbyte plan start --issue PAY-142`: Core reads the ticket and code and proposes Dev, QA and Review tasks; nothing starts until you approve; each task starts when the ones it depends on are done |
 | QA and Review agents | `orbyte qa Forge` and `orbyte review Forge` start an agent on Forge's branch that sends its findings to Forge (`ORBYTE_AUTO_REVIEW=1` reviews every new PR) |
 | Token usage | Tokens per agent (`orbyte ls`) and per mission (UI), read from each agent's Claude Code transcript |
@@ -170,17 +171,34 @@ Click a card to see the agent's live terminal, message it, rename it, open its P
 review, or stop it. The UI is served by the daemon on loopback only and refuses requests from other
 websites.
 
+## Talking to Core
+
+```sh
+orbyte core start                                       # or: Talk to Core in the app
+orbyte core "Plan PAY-151 in ~/code/payments-api, skip QA, start when the plan has one dev task"
+orbyte core "What is Anvil stuck on?"
+orbyte peek Core                                        # Core's latest replies
+```
+
+Core is a Claude Code agent that never writes code. It runs the crew with the same `orbyte`
+commands you have, and ORBYTE types an "ORBYTE update" into its terminal whenever a worker needs
+input, fails CI, gets review comments or conflicts, finishes a turn, has a green PR, merges or
+exits, or a plan is proposed or done. Updates wait while Core itself is waiting on you. Core does
+not count toward `ORBYTE_MAX_AGENTS`; `ORBYTE_CORE=1` starts it with the daemon.
+
 ## Planning with Core
 
 ```sh
 orbyte plan start --issue PAY-142            # or: orbyte plan start "describe the work"
 orbyte plan show PAY-142                     # Core's proposal: tasks, roles, order
 orbyte plan revise PAY-142 "split the migration into its own task"
+orbyte plan skip PAY-142 qa                  # leave QA out (or start with --skip qa,review)
 orbyte plan approve PAY-142                  # Core stops; Dev starts; QA and Review follow
 ```
 
-Core is a Claude Code agent told not to write code. It reads the ticket and the repository, then
-submits a plan of up to 8 tasks. Each QA or Review task must follow a Dev task, and it checks that
+A planner (a Claude Code agent told not to write code) reads the ticket and the repository, then
+submits a plan of up to 8 tasks. QA and Review are optional per mission: skip them when you start
+the plan or before you approve it. Each QA or Review task must follow a Dev task, and it checks that
 Dev task's branch. You can approve it, ask for changes, or cancel it from the CLI or from the
 Planning column in `orbyte ui`. A Dev task is done when its PR or MR is green; QA and Review tasks
 are done when they have reported to the Dev agent.
@@ -270,7 +288,7 @@ marked `allow_failure` or cancelled checks do not count as failures.
 | `ORBYTE_GITLAB_TOKEN` | `GITLAB_TOKEN` | GitLab personal or project access token, scope `api` |
 | `ORBYTE_GITHUB_TOKEN` | `GH_TOKEN`, `GITHUB_TOKEN` | GitHub token |
 | `ORBYTE_GITHUB_API_URL` | `https://api.github.com` | GitHub Enterprise: `https://ghe.example.com/api/v3` |
-| `ORBYTE_MAX_AGENTS` | `6` | how many agents may run at once (`0` = no limit). On a Claude Pro plan start with `2`: every agent shares your plan's usage limits |
+| `ORBYTE_MAX_AGENTS` | `6` | how many worker agents may run at once (`0` = no limit); Core does not count |
 | `ORBYTE_AUTO_REVIEW` | off | `1`: start a Review agent whenever a Dev agent's PR/MR opens |
 
 ## Roadmap

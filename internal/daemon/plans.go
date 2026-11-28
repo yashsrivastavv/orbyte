@@ -45,12 +45,20 @@ func (s *Server) planRoutes(mux *http.ServeMux) {
 		if !need(w) {
 			return
 		}
-		var req struct{ Repo, Issue, Prompt string }
+		var req struct {
+			Repo, Issue, Prompt string
+			Skip                []string
+		}
 		if err := decode(r, &req); err != nil {
 			writeErr(w, err)
 			return
 		}
-		sr := planner.StartRequest{RepoPath: req.Repo, Ticket: strings.TrimSpace(req.Prompt)}
+		skip, err := planner.ParseSkip(req.Skip)
+		if err != nil {
+			writeErr(w, err)
+			return
+		}
+		sr := planner.StartRequest{RepoPath: req.Repo, Ticket: strings.TrimSpace(req.Prompt), Skip: skip}
 		if key := strings.TrimSpace(req.Issue); key != "" {
 			t, err := s.tracker()
 			if err != nil {
@@ -105,6 +113,13 @@ func (s *Server) planRoutes(mux *http.ServeMux) {
 	}
 	act("approve", func(r *http.Request, key string) (domain.Plan, error) { return s.Plans.Approve(r.Context(), key) })
 	act("cancel", func(r *http.Request, key string) (domain.Plan, error) { return s.Plans.Cancel(r.Context(), key) })
+	act("skip", func(r *http.Request, key string) (domain.Plan, error) {
+		var req struct{ Role string }
+		if err := decode(r, &req); err != nil {
+			return domain.Plan{}, err
+		}
+		return s.Plans.SkipRole(r.Context(), key, domain.Role(strings.ToLower(req.Role)))
+	})
 	act("revise", func(r *http.Request, key string) (domain.Plan, error) {
 		var req struct{ Feedback string }
 		if err := decode(r, &req); err != nil {

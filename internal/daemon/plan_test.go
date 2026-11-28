@@ -50,7 +50,7 @@ func TestCorePlanApprovedAndRunInOrder(t *testing.T) {
 		lc.ApplyActivity(ctx, id, domain.ActivityIdle)
 	}
 
-	p, err := c.StartPlan(ctx, repo, "", "Add idempotency keys to the refund endpoint")
+	p, err := c.StartPlan(ctx, repo, "", "Add idempotency keys to the refund endpoint", nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -58,7 +58,7 @@ func TestCorePlanApprovedAndRunInOrder(t *testing.T) {
 		t.Fatalf("started plan %+v", p)
 	}
 	core, _ := c.Get(ctx, string(p.Core))
-	if core.Role != domain.RoleCore || core.Name != "Core" || !strings.Contains(core.Prompt, "orbyte plan submit "+filepath.Join(data, "plans", p.Key+".json")) {
+	if core.Role != domain.RoleCore || core.Name != "Planner" || !strings.Contains(core.Prompt, "orbyte plan submit "+filepath.Join(data, "plans", p.Key+".json")) {
 		t.Fatalf("core session %+v", core.Session)
 	}
 
@@ -132,5 +132,58 @@ func TestCorePlanApprovedAndRunInOrder(t *testing.T) {
 	srv.Reap(ctx)
 	if p, _ = c.Plan(ctx, p.Key); p.Status != domain.PlanDone || p.CompletedAt == nil {
 		t.Fatalf("plan should be done: %+v", p)
+	}
+}
+
+func TestSkipQAAndReview(t *testing.T) {
+	if _, err := exec.LookPath("tmux"); err != nil {
+		t.Skip("tmux not installed")
+	}
+	ctx := context.Background()
+	data := t.TempDir()
+	st, _ := store.OpenFile(filepath.Join(data, "s.json"))
+	rt := tmux.Runtime{Socket: fmt.Sprintf("orbyte-skip-%d", time.Now().UnixNano())}
+	t.Cleanup(func() { exec.Command("tmux", "-L", rt.Socket, "kill-server").Run() })
+	log := slog.New(slog.NewTextHandler(io.Discard, nil))
+	srv := &daemon.Server{Log: log, Sessions: session.Manager{Store: st, Lifecycle: lifecycle.Manager{Store: st},
+		Worktrees: workspace.Manager{Root: filepath.Join(data, "wt")}, Runtime: rt,
+		Agent: claudecode.Adapter{Command: []string{"sh", "-c", "cat"}}, OrbyteBin: "/x/orbyte"}}
+	srv.Plans = &planner.Manager{Store: st, Sessions: srv.Sessions, Log: log, PlanDir: filepath.Join(data, "plans")}
+	ts := httptest.NewServer(srv.Handler())
+	defer ts.Close()
+	c := client.Client{Base: ts.URL, HTTP: ts.Client()}
+	repo := gitRepo(t)
+
+	if _, err := c.StartPlan(ctx, repo, "", "x", []string{"dev"}); err == nil {
+		t.Fatal("only qa and review can be skipped")
+	}
+	p, err := c.StartPlan(ctx, repo, "", "Small copy change", []string{"qa"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	planner, _ := c.Get(ctx, string(p.Core))
+	if !strings.Contains(planner.Prompt, `chose to skip QA for this mission: do not include any "qa" tasks`) {
+		t.Fatalf("planner not told to skip QA:\n%s", planner.Prompt)
+	}
+	withQA := `{"summary":"s","tasks":[{"id":"t1","role":"dev","title":"a","prompt":"b"},{"id":"t2","role":"qa","title":"c","prompt":"d","dependsOn":["t1"]}]}`
+	if _, err := c.SubmitPlan(ctx, string(p.Core), withQA); err == nil || !strings.Contains(err.Error(), "chose to skip QA") {
+		t.Fatalf("QA task should be refused, got %v", err)
+	}
+	full := `{"summary":"s","tasks":[{"id":"t1","role":"dev","title":"a","prompt":"b"},{"id":"t3","role":"review","title":"e","prompt":"f","dependsOn":["t1"]}]}`
+	if _, err := c.SubmitPlan(ctx, string(p.Core), full); err != nil {
+		t.Fatal(err)
+	}
+	p, err = c.PlanAction(ctx, p.Key, "skip", "review")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(p.Tasks) != 1 || p.Tasks[0].Role != domain.RoleDev || len(p.Skip) != 2 {
+		t.Fatalf("after skip review: %+v skip=%v", p.Tasks, p.Skip)
+	}
+	if p, err = c.PlanAction(ctx, p.Key, "approve", ""); err != nil || p.Tasks[0].Status != domain.TaskRunning {
+		t.Fatalf("approve: %v %+v", err, p)
+	}
+	if _, err := c.PlanAction(ctx, p.Key, "skip", "qa"); err == nil {
+		t.Fatal("skip after approval should be refused")
 	}
 }

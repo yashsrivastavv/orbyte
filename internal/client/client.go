@@ -192,9 +192,9 @@ func (c Client) Plan(ctx context.Context, key string) (domain.Plan, error) {
 }
 
 // StartPlan asks Core to plan an issue or a typed task.
-func (c Client) StartPlan(ctx context.Context, repo, issue, prompt string) (domain.Plan, error) {
+func (c Client) StartPlan(ctx context.Context, repo, issue, prompt string, skip []string) (domain.Plan, error) {
 	var out domain.Plan
-	return out, c.do(ctx, "POST", "/api/v1/plans", map[string]string{"repo": repo, "issue": issue, "prompt": prompt}, &out)
+	return out, c.do(ctx, "POST", "/api/v1/plans", map[string]any{"repo": repo, "issue": issue, "prompt": prompt, "skip": skip}, &out)
 }
 
 // SubmitPlan is used by Core to propose its plan.
@@ -207,8 +207,11 @@ func (c Client) SubmitPlan(ctx context.Context, sessionID, raw string) (domain.P
 func (c Client) PlanAction(ctx context.Context, key, action, feedback string) (domain.Plan, error) {
 	var out domain.Plan
 	var body any = map[string]string{}
-	if action == "revise" {
+	switch action {
+	case "revise":
 		body = map[string]string{"feedback": feedback}
+	case "skip":
+		body = map[string]string{"role": feedback}
 	}
 	return out, c.do(ctx, "POST", "/api/v1/plans/"+esc(key)+"/"+action, body, &out)
 }
@@ -216,4 +219,23 @@ func (c Client) PlanAction(ctx context.Context, key, action, feedback string) (d
 // Shutdown asks the daemon to stop.
 func (c Client) Shutdown(ctx context.Context, out any) error {
 	return c.do(ctx, "POST", "/api/v1/shutdown", map[string]string{}, out)
+}
+
+// StartCore starts the resident Core orchestrator (or returns the running one).
+func (c Client) StartCore(ctx context.Context) (daemon.SessionDTO, error) {
+	var out daemon.SessionDTO
+	return out, c.do(ctx, "POST", "/api/v1/core", map[string]string{}, &out)
+}
+
+// Core returns the running resident Core.
+func (c Client) Core(ctx context.Context) (daemon.SessionDTO, error) {
+	var out daemon.SessionDTO
+	return out, c.do(ctx, "GET", "/api/v1/core", nil, &out)
+}
+
+// Screen returns the recent text of an agent's terminal.
+func (c Client) Screen(ctx context.Context, ref string) (string, error) {
+	var out struct{ Screen string }
+	err := c.do(ctx, "GET", "/api/v1/sessions/"+esc(ref)+"/screen", nil, &out)
+	return out.Screen, err
 }

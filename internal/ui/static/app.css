@@ -16,7 +16,8 @@ button, input, select, textarea { font: inherit; color: inherit; }
 
 .side { width: 272px; flex: none; background: var(--side); border-right: 1px solid var(--line2); padding: 20px 16px; display: flex; flex-direction: column; gap: 22px; }
 .brand { display: flex; align-items: center; gap: 10px; font-weight: 700; font-size: 19px; letter-spacing: .08em; }
-.core { background: #161B27; border: 1px solid #2A2F4A; border-radius: 12px; padding: 12px; display: flex; flex-direction: column; gap: 6px; }
+.core { background: #161B27; border: 1px solid #2A2F4A; border-radius: 12px; padding: 12px; display: flex; flex-direction: column; gap: 8px; }
+.core .btn { min-height: 34px; padding: 6px 12px; }
 .side-h { display: flex; justify-content: space-between; align-items: center; font-size: 11px; font-weight: 600; letter-spacing: .08em; color: var(--muted); }
 .crew { list-style: none; margin: 8px 0 0; padding: 0; display: flex; flex-direction: column; gap: 2px; }
 .crew li { display: flex; align-items: center; gap: 10px; padding: 7px 6px; border-radius: 8px; cursor: pointer; }

@@ -65,6 +65,8 @@ type Server struct {
 	// read from inside it.
 	ClaudeDir string
 
+	feed coreFeed
+
 	// Plans runs the Core planning flow; nil disables it.
 	Plans *planner.Manager
 
@@ -308,6 +310,22 @@ func (s *Server) Handler() http.Handler {
 		writeJSON(w, 200, map[string]string{"screen": text})
 	})
 	mux.HandleFunc("GET /api/v1/events", s.events)
+	mux.HandleFunc("POST /api/v1/core", func(w http.ResponseWriter, r *http.Request) {
+		x, err := s.Sessions.StartCore(r.Context())
+		if err != nil {
+			writeErr(w, err)
+			return
+		}
+		writeJSON(w, 200, s.dto(x))
+	})
+	mux.HandleFunc("GET /api/v1/core", func(w http.ResponseWriter, r *http.Request) {
+		x, ok := s.Sessions.ResidentCore(r.Context())
+		if !ok {
+			writeJSON(w, http.StatusNotFound, errorBody{Error: "Core is not running; start it with `orbyte core start`"})
+			return
+		}
+		writeJSON(w, 200, s.dto(x))
+	})
 	mux.HandleFunc("POST /api/v1/shutdown", func(w http.ResponseWriter, r *http.Request) {
 		if s.Shutdown == nil {
 			writeErr(w, errors.New("shutdown is not available"))
@@ -413,6 +431,7 @@ func (s *Server) Reap(ctx context.Context) {
 	if s.Plans != nil {
 		s.Plans.Advance(ctx)
 	}
+	s.feedCore(ctx)
 }
 
 // Run listens on addr (loopback only) until ctx is cancelled.

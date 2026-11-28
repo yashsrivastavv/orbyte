@@ -108,6 +108,8 @@ type Session struct {
 	// Transcripts holds token usage per Claude Code transcript file (a /clear
 	// starts a new transcript, so a session can have several).
 	Transcripts map[string]Usage `json:"transcripts,omitempty"`
+	// Resident marks the permanent Core orchestrator the user talks to.
+	Resident bool `json:"resident,omitempty"`
 	// Turns counts finished agent turns (active → idle), so a plan knows when
 	// a QA or Review agent has completed its pass.
 	Turns int `json:"turns,omitempty"`

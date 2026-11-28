@@ -5,6 +5,8 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"os"
+	"path/filepath"
 	"strings"
 	"time"
 
@@ -101,12 +103,12 @@ func (m Manager) Spawn(ctx context.Context, req SpawnRequest) (domain.Session, e
 	if m.MaxLive > 0 {
 		live := 0
 		for _, s := range all {
-			if !s.Terminated && s.Activity != domain.ActivityExited {
+			if !s.Terminated && s.Activity != domain.ActivityExited && s.Role != domain.RoleCore {
 				live++
 			}
 		}
-		if live >= m.MaxLive {
-			return domain.Session{}, fmt.Errorf("%d agents are already running (ORBYTE_MAX_AGENTS=%d); stop one with `orbyte kill` first", live, m.MaxLive)
+		if role != domain.RoleCore && live >= m.MaxLive {
+			return domain.Session{}, fmt.Errorf("%d worker agents are already running (ORBYTE_MAX_AGENTS=%d); stop one with `orbyte kill` first, or raise the limit", live, m.MaxLive)
 		}
 	}
 	name := domain.NextName(role, all)
@@ -392,3 +394,87 @@ func (m Manager) Screen(ctx context.Context, ref string) (string, error) {
 	}
 	return m.Runtime.Capture(ctx, s.Runtime)
 }
+
+// ResidentCore returns the running Core orchestrator, if any.
+func (m Manager) ResidentCore(ctx context.Context) (domain.Session, bool) {
+	all, err := m.Store.List(ctx)
+	if err != nil {
+		return domain.Session{}, false
+	}
+	for i := len(all) - 1; i >= 0; i-- {
+		s := all[i]
+		if s.Resident && !s.Terminated && s.Activity != domain.ActivityExited {
+			return s, true
+		}
+	}
+	return domain.Session{}, false
+}
+
+// StartCore starts the permanent Core orchestrator, or returns the running one.
+// Core works from ~/.orbyte/worktrees/_core (inside the folder Claude already
+// trusts) and drives the crew through the orbyte CLI.
+func (m Manager) StartCore(ctx context.Context) (domain.Session, error) {
+	if s, ok := m.ResidentCore(ctx); ok {
+		return s, nil
+	}
+	dir := filepath.Join(m.Worktrees.Root, "_core")
+	if err := os.MkdirAll(dir, 0o700); err != nil {
+		return domain.Session{}, err
+	}
+	if err := claudecode.InstallHooks(dir, m.OrbyteBin); err != nil {
+		return domain.Session{}, err
+	}
+	all, err := m.Store.List(ctx)
+	if err != nil {
+		return domain.Session{}, err
+	}
+	name := "Core"
+	for _, s := range all {
+		if !s.Terminated && strings.EqualFold(s.Name, "Core") {
+			name = domain.NextName(domain.RoleCore, all)
+		}
+	}
+	now := time.Now()
+	id := domain.NewSessionID()
+	rec := domain.Session{
+		ID: id, Name: name, Role: domain.RoleCore, Resident: true, Prompt: CoreManual,
+		Worktree: dir, Runtime: tmux.SessionName(string(id)),
+		Activity: domain.ActivityStarting, ActivityAt: now, CreatedAt: now, UpdatedAt: now,
+	}
+	if err := m.Store.Create(ctx, rec); err != nil {
+		return domain.Session{}, err
+	}
+	env := map[string]string{"ORBYTE_SESSION_ID": string(id), "ORBYTE_ADDR": m.Addr, "ORBYTE_AGENT_NAME": name}
+	argv := m.Agent.LaunchCommand(claudecode.LaunchConfig{Name: name, Role: domain.RoleCore, Prompt: CoreManual})
+	if err := m.Runtime.Create(ctx, rec.Runtime, dir, env, argv); err != nil {
+		_, _ = m.Lifecycle.MarkTerminated(ctx, id)
+		return domain.Session{}, fmt.Errorf("start Core: %w", err)
+	}
+	return m.Store.Get(ctx, id)
+}
+
+// CoreManual is the resident Core's first message: how to run the crew.
+const CoreManual = `You are Core, the orchestrator of the ORBYTE crew on this computer. The user talks to you, and you run the crew.
+Never edit code, commit, or open pull requests yourself: every implementation, test and review is done by a worker agent you start or instruct.
+
+Your tools are these shell commands:
+- orbyte ls --json                      every agent: name, role, status, mission, PR or MR, branch, tokens
+- orbyte peek <name> [--lines 60]       read the end of an agent's terminal
+- orbyte spawn --repo <absolute path> [--role dev|qa|review] [--issue KEY] [--mission KEY] "<task>"
+- orbyte send <name> "<message>"        instruct a worker (typed into its terminal)
+- orbyte qa <dev> ["focus"]             a QA agent tests that Dev agent's branch and reports to it
+- orbyte review <dev> ["focus"]         a Review agent reviews that branch and reports to it
+- orbyte pr open <name>                 push a Dev agent's branch and open its PR or MR
+- orbyte plan start --repo <path> [--issue KEY] [--skip qa,review] "<task>"   a planner proposes tasks
+- orbyte plan show|approve|revise|skip|cancel <KEY> ...
+- orbyte jira ls                        Jira tickets ready for the crew
+- orbyte kill <name> [--rm-worktree]    stop an agent (only when the user asks)
+
+ORBYTE types "ORBYTE update" messages into this terminal when a worker needs input, fails CI, gets review comments
+or conflicts, finishes a turn, has a green PR, merges, or exits, and when a plan is proposed or done.
+When an update arrives: if you can unblock the worker from context, do it with orbyte send; otherwise tell the user
+exactly what they need to decide. Hand Dev work to QA or Review when it is ready, unless the user said to skip them.
+Do not approve plans, merge, or stop agents unless the user asked you to.
+
+Use absolute repository paths. Keep replies short: who is doing what, and what needs the user.
+Reply "Ready." now and wait for the user's first instruction.`

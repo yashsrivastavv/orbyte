@@ -81,7 +81,7 @@ scratch; it borrows the architecture, not the code.
 - [x] SCM port with GitHub and GitLab adapters (GitLab self-hosted via `ORBYTE_GITLAB_URL`)
 - [x] `orbyte pr open` (agent or user): push branch, open PR/MR, comment the link on Jira
 - [x] Observer: poll PR/MR + CI every 30 s, CI failure log tail → same agent, once per failing commit
-- [x] `ORBYTE_MAX_AGENTS` cap (default 6)
+- [x] `ORBYTE_MAX_AGENTS` cap on worker agents (default 6, 0 = none; Core never counts)
 
 ## Repo layout
 
@@ -111,3 +111,12 @@ internal/config/       data dir, address
 - [x] macOS app verified on a Mac (Swift 6.4, macOS 27, Apple silicon)
 - [x] Tokens per agent and per mission, read from Claude Code transcripts (`ls`, UI)
 - [x] QA hand-off: `orbyte qa <dev>` (and plan QA tasks) test the Dev branch and send failures to the Dev agent
+
+## Phase 2 additions
+
+- [x] Resident Core: one orchestrator agent the user talks to (`orbyte core`, Talk to Core in the app),
+      driving workers through the orbyte CLI; never counts toward the agent cap
+- [x] Core monitoring feed: batched "ORBYTE update" messages on worker and plan changes, held while
+      Core waits on the user
+- [x] `orbyte peek <name>` to read any agent's terminal (used by Core)
+- [x] Skip QA and/or Review per plan (`--skip`, `orbyte plan skip`, checkboxes in the app)

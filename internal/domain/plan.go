@@ -51,6 +51,7 @@ type Plan struct {
 	Tasks       []PlanTask `json:"tasks"`
 	Status      PlanStatus `json:"status"`
 	Core        SessionID  `json:"core,omitempty"`
+	Skip        []Role     `json:"skip,omitempty"`     // roles the user chose to leave out (qa, review)
 	Feedback    string     `json:"feedback,omitempty"` // last rejection reason
 	Revisions   int        `json:"revisions"`
 	CreatedAt   time.Time  `json:"createdAt"`
@@ -154,4 +155,38 @@ func DevDependency(tasks []PlanTask, t PlanTask) string {
 		}
 	}
 	return ""
+}
+
+// Skips reports whether the plan leaves out role.
+func (p Plan) Skips(role Role) bool {
+	for _, r := range p.Skip {
+		if r == role {
+			return true
+		}
+	}
+	return false
+}
+
+// DropRole removes every task with role and removes them from other tasks'
+// dependencies. Only QA and Review can be dropped: nothing builds on them.
+func DropRole(tasks []PlanTask, role Role) ([]PlanTask, int) {
+	gone := map[string]bool{}
+	var kept []PlanTask
+	for _, t := range tasks {
+		if t.Role == role {
+			gone[t.ID] = true
+			continue
+		}
+		kept = append(kept, t)
+	}
+	for i := range kept {
+		var deps []string
+		for _, d := range kept[i].DependsOn {
+			if !gone[d] {
+				deps = append(deps, d)
+			}
+		}
+		kept[i].DependsOn = deps
+	}
+	return kept, len(gone)
 }

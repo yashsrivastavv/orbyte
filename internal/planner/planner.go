@@ -37,6 +37,26 @@ type StartRequest struct {
 	RepoPath string
 	Key      string // Jira key; empty generates P-xxxxxx
 	Ticket   string // full task text (built from Jira by the caller, or typed)
+	Skip     []domain.Role
+}
+
+// ParseSkip reads "qa,review" into roles; only qa and review can be skipped.
+func ParseSkip(list []string) ([]domain.Role, error) {
+	var out []domain.Role
+	for _, item := range list {
+		for _, part := range strings.Split(item, ",") {
+			r := domain.Role(strings.ToLower(strings.TrimSpace(part)))
+			switch r {
+			case "":
+				continue
+			case domain.RoleQA, domain.RoleReview:
+				out = append(out, r)
+			default:
+				return nil, fmt.Errorf("only qa and review can be skipped, not %q", part)
+			}
+		}
+	}
+	return out, nil
 }
 
 // PlanFile is where Core writes its proposal for key.
@@ -61,12 +81,13 @@ func (m Manager) Start(ctx context.Context, req StartRequest) (domain.Plan, erro
 		return domain.Plan{}, err
 	}
 	now := time.Now()
-	p := domain.Plan{Key: key, RepoPath: req.RepoPath, Ticket: req.Ticket, Status: domain.PlanDrafting, CreatedAt: now, UpdatedAt: now}
+	p := domain.Plan{Key: key, RepoPath: req.RepoPath, Ticket: req.Ticket, Skip: req.Skip, Status: domain.PlanDrafting, CreatedAt: now, UpdatedAt: now}
 	if err := m.Store.CreatePlan(ctx, p); err != nil {
 		return domain.Plan{}, err
 	}
 	core, err := m.Sessions.Spawn(ctx, session.SpawnRequest{
-		RepoPath: req.RepoPath, Role: string(domain.RoleCore), Mission: key, Prompt: CorePrompt(key, req.Ticket, m.PlanFile(key)),
+		RepoPath: req.RepoPath, Role: string(domain.RoleCore), Name: plannerName(ctx, m.Store), Mission: key,
+		Prompt: CorePrompt(key, req.Ticket, m.PlanFile(key), req.Skip),
 	})
 	if err != nil {
 		_, _ = m.Store.UpdatePlan(ctx, key, func(x *domain.Plan) error {
@@ -81,8 +102,31 @@ func (m Manager) Start(ctx context.Context, req StartRequest) (domain.Plan, erro
 	})
 }
 
-// CorePrompt is Core's assignment.
-func CorePrompt(key, ticket, planFile string) string {
+// plannerName picks "Planner", "Planner-2", … so the resident Core keeps its name.
+func plannerName(ctx context.Context, st store.Store) string {
+	all, _ := st.List(ctx)
+	taken := map[string]bool{}
+	for _, s := range all {
+		if !s.Terminated {
+			taken[strings.ToLower(s.Name)] = true
+		}
+	}
+	if !taken["planner"] {
+		return "Planner"
+	}
+	for i := 2; ; i++ {
+		if n := fmt.Sprintf("Planner-%d", i); !taken[strings.ToLower(n)] {
+			return n
+		}
+	}
+}
+
+// CorePrompt is the planning agent's assignment.
+func CorePrompt(key, ticket, planFile string, skip []domain.Role) string {
+	skipNote := ""
+	for _, r := range skip {
+		skipNote += fmt.Sprintf("\nThe user chose to skip %s for this mission: do not include any %q tasks.", r.Label(), string(r))
+	}
 	return fmt.Sprintf(`Plan mission %s for the ORBYTE crew. Do not change any code.
 
 %s
@@ -92,7 +136,7 @@ Read the relevant code in this repository, then break the work into 1 to %d task
 - role "qa": tests a dev task's branch and reports failures to that dev agent. Must depend on a dev task.
 - role "review": reviews a dev task's branch and reports findings to that dev agent. Must depend on a dev task.
 Prefer one dev task per independent change. Each prompt must stand on its own: name the files,
-the expected behaviour and how to verify it.
+the expected behaviour and how to verify it.%s
 
 Write the plan as JSON to %s, exactly in this shape:
 {
@@ -105,7 +149,7 @@ Write the plan as JSON to %s, exactly in this shape:
 
 Then run: orbyte plan submit %s
 If it reports a problem, fix the file and submit again. After it is accepted, wait: the user will
-approve it, or send you feedback to revise the plan and submit again.`, key, ticket, domain.MaxPlanTasks, planFile, planFile)
+approve it, or send you feedback to revise the plan and submit again.`, key, ticket, domain.MaxPlanTasks, skipNote, planFile, planFile)
 }
 
 // submission is what Core writes.
@@ -132,6 +176,13 @@ func (m Manager) Submit(ctx context.Context, coreID domain.SessionID, raw []byte
 	}
 	if err := domain.ValidateTasks(sub.Tasks); err != nil {
 		return domain.Plan{}, err
+	}
+	if cur, err := m.Store.GetPlan(ctx, key); err == nil {
+		for _, t := range sub.Tasks {
+			if cur.Skips(t.Role) {
+				return domain.Plan{}, fmt.Errorf("task %s is %s, but the user chose to skip %s for this mission; remove it", t.ID, t.Role.Label(), t.Role.Label())
+			}
+		}
 	}
 	return m.Store.UpdatePlan(ctx, key, func(p *domain.Plan) error {
 		if p.Status != domain.PlanDrafting && p.Status != domain.PlanProposed {
@@ -360,4 +411,23 @@ func (m Manager) startTask(ctx context.Context, p domain.Plan, t domain.PlanTask
 		return domain.Session{}, errors.New("its dev task has no agent")
 	}
 	return m.Sessions.Handoff(ctx, string(dep.Session), t.Role, "", "", t.Title+"\n"+t.Prompt)
+}
+
+// SkipRole drops every task of role from a plan that has not been approved,
+// and remembers the choice so a revised plan leaves them out too.
+func (m Manager) SkipRole(ctx context.Context, key string, role domain.Role) (domain.Plan, error) {
+	if role != domain.RoleQA && role != domain.RoleReview {
+		return domain.Plan{}, errors.New("only qa and review can be skipped")
+	}
+	return m.Store.UpdatePlan(ctx, strings.ToUpper(key), func(p *domain.Plan) error {
+		if p.Status != domain.PlanProposed && p.Status != domain.PlanDrafting {
+			return fmt.Errorf("plan %s is %s; skip only before approving", p.Key, p.Status)
+		}
+		if !p.Skips(role) {
+			p.Skip = append(p.Skip, role)
+		}
+		p.Tasks, _ = domain.DropRole(p.Tasks, role)
+		p.UpdatedAt = time.Now()
+		return nil
+	})
 }

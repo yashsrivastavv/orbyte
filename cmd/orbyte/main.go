@@ -46,6 +46,10 @@ Usage:
   orbyte start                         run the daemon (foreground)
   orbyte ui                            open the mission board (http://127.0.0.1:7733)
   orbyte stop                          stop the daemon (agents keep running in tmux)
+  orbyte core start                    start Core, the orchestrator you talk to
+  orbyte core "<message>"              tell Core what you want; it runs the crew
+  orbyte core attach | stop            open Core's terminal, or stop Core
+  orbyte peek <name> [--lines N]       print the end of an agent's terminal
   orbyte spawn [flags] "<task>"        start a crew member on a task
       --repo <path>   repository (default: current directory)
       --role <role>   dev | qa | review | core (default: dev)
@@ -56,9 +60,9 @@ Usage:
   orbyte review <dev> ["focus"] [--name N]
   orbyte qa <dev> ["focus"] [--name N] start a Review or QA agent on a Dev agent's branch;
                                        it sends its findings to that Dev agent
-  orbyte plan start [--repo .] [--issue KEY] ["task"]
-                                       Core reads the ticket and code and proposes tasks
-  orbyte plan ls | show KEY | approve KEY | revise KEY "feedback" | cancel KEY
+  orbyte plan start [--repo .] [--issue KEY] [--skip qa,review] ["task"]
+                                       a planner reads the ticket and code and proposes tasks
+  orbyte plan ls | show KEY | approve KEY | revise KEY "feedback" | skip KEY qa|review | cancel KEY
   orbyte pr open [name|id] [--draft] [--base B] [--title T]
                                        push the branch and open a PR (GitHub) or MR (GitLab);
                                        agents run it themselves with no name
@@ -146,6 +150,28 @@ func run(args []string) error {
 		return runPR(ctx, c, rest)
 	case "plan":
 		return runPlan(ctx, c, rest)
+	case "core":
+		return runCore(ctx, c, rest)
+	case "peek":
+		fs := flag.NewFlagSet("peek", flag.ContinueOnError)
+		lines := fs.Int("lines", 60, "how many lines from the end")
+		pos, err := parseInterspersed(fs, rest)
+		if err != nil {
+			return err
+		}
+		if len(pos) != 1 {
+			return usageError{"usage: orbyte peek <name|id> [--lines N]"}
+		}
+		screen, err := c.Screen(ctx, pos[0])
+		if err != nil {
+			return err
+		}
+		all := strings.Split(strings.TrimRight(screen, "\n "), "\n")
+		if len(all) > *lines {
+			all = all[len(all)-*lines:]
+		}
+		fmt.Println(strings.Join(all, "\n"))
+		return nil
 	case "review", "qa":
 		fs := flag.NewFlagSet(cmd, flag.ContinueOnError)
 		name := fs.String("name", "", "reviewer name (default: next free Review name)")
@@ -320,8 +346,61 @@ func runList(ctx context.Context, c client.Client, args []string) error {
 	return tw.Flush()
 }
 
+func runCore(ctx context.Context, c client.Client, args []string) error {
+	if len(args) == 0 {
+		return usageError{`usage: orbyte core start | orbyte core "<message>" | orbyte core attach | orbyte core stop`}
+	}
+	switch args[0] {
+	case "start":
+		s, err := c.StartCore(ctx)
+		if err != nil {
+			return err
+		}
+		fmt.Printf("%s is running. Talk to it with: orbyte core \"...\"  (or in the app: click Core)\n", s.Name)
+		return nil
+	case "attach":
+		s, err := c.Core(ctx)
+		if err != nil {
+			return err
+		}
+		a := exec.Command(s.Attach[0], s.Attach[1:]...)
+		a.Stdin, a.Stdout, a.Stderr = os.Stdin, os.Stdout, os.Stderr
+		return a.Run()
+	case "stop":
+		s, err := c.Core(ctx)
+		if err != nil {
+			return err
+		}
+		if _, err := c.Kill(ctx, string(s.ID), false); err != nil {
+			return err
+		}
+		fmt.Println("Core stopped. Workers keep running.")
+		return nil
+	}
+	s, err := c.Core(ctx)
+	if err != nil {
+		if s, err = c.StartCore(ctx); err != nil {
+			return err
+		}
+		fmt.Print("Starting Core")
+		for i := 0; i < 60 && s.Activity == domain.ActivityStarting; i++ {
+			time.Sleep(time.Second)
+			fmt.Print(".")
+			if s, err = c.Core(ctx); err != nil {
+				return err
+			}
+		}
+		fmt.Println()
+	}
+	if _, err := c.Send(ctx, string(s.ID), strings.Join(args, " ")); err != nil {
+		return err
+	}
+	fmt.Printf("Sent to %s. Its answer appears in the app, or with: orbyte peek %s\n", s.Name, s.Name)
+	return nil
+}
+
 func runPlan(ctx context.Context, c client.Client, args []string) error {
-	usage := usageError{`usage: orbyte plan start [--repo .] [--issue KEY] ["task"] | ls | show KEY | approve KEY | revise KEY "feedback" | cancel KEY`}
+	usage := usageError{`usage: orbyte plan start [--repo .] [--issue KEY] [--skip qa,review] ["task"] | ls | show KEY | approve KEY | revise KEY "feedback" | skip KEY qa|review | cancel KEY`}
 	if len(args) == 0 {
 		return usage
 	}
@@ -331,6 +410,7 @@ func runPlan(ctx context.Context, c client.Client, args []string) error {
 		fs := flag.NewFlagSet("plan start", flag.ContinueOnError)
 		repo := fs.String("repo", ".", "repository path")
 		issue := fs.String("issue", "", "Jira issue key")
+		skip := fs.String("skip", "", "roles to leave out: qa, review or qa,review")
 		pos, err := parseInterspersed(fs, rest)
 		if err != nil {
 			return err
@@ -339,7 +419,11 @@ func runPlan(ctx context.Context, c client.Client, args []string) error {
 		if err != nil {
 			return err
 		}
-		p, err := c.StartPlan(ctx, abs, *issue, strings.Join(pos, " "))
+		var skips []string
+		if *skip != "" {
+			skips = []string{*skip}
+		}
+		p, err := c.StartPlan(ctx, abs, *issue, strings.Join(pos, " "), skips)
 		if err != nil {
 			return err
 		}
@@ -390,6 +474,16 @@ func runPlan(ctx context.Context, c client.Client, args []string) error {
 		}
 		printPlan(p)
 		return nil
+	case "skip":
+		if len(rest) != 2 {
+			return usage
+		}
+		p, err := c.PlanAction(ctx, rest[0], "skip", rest[1])
+		if err != nil {
+			return err
+		}
+		printPlan(p)
+		return nil
 	case "revise":
 		if len(rest) < 2 {
 			return usage
@@ -423,7 +517,11 @@ func runPlan(ctx context.Context, c client.Client, args []string) error {
 }
 
 func printPlan(p domain.Plan) {
-	fmt.Printf("%s · %s\n", p.Key, p.Status)
+	fmt.Printf("%s · %s", p.Key, p.Status)
+	for _, r := range p.Skip {
+		fmt.Printf(" · no %s", r.Label())
+	}
+	fmt.Println()
 	if p.Summary != "" {
 		fmt.Printf("%s\n", p.Summary)
 	}
@@ -622,6 +720,16 @@ func runStart(cfg config.Config) error {
 	}
 	srv.Observer = &observe.Observer{Store: st, Lifecycle: lc, Router: router, Sender: rt, Log: log, OnNewPR: srv.OnNewPR}
 	srv.AutoReview = os.Getenv("ORBYTE_AUTO_REVIEW") == "1"
+	if os.Getenv("ORBYTE_CORE") == "1" {
+		go func() {
+			time.Sleep(time.Second)
+			if s, err := srv.Sessions.StartCore(context.Background()); err != nil {
+				log.Warn("core autostart", "err", err)
+			} else {
+				log.Info("core running", "name", s.Name)
+			}
+		}()
+	}
 	srv.UI = ui.Handler()
 	srv.ClaudeDir = os.Getenv("CLAUDE_CONFIG_DIR")
 	if srv.ClaudeDir == "" {

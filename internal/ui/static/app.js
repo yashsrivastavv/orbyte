@@ -116,11 +116,15 @@ function render() {
   const needs = live.filter((s) => s.status === "needs_input" || s.status === "pr_ready").length +
     plans.filter((p) => p.status === "proposed").length;
   $("needs-you").textContent = needs + (needs === 1 ? " needs you" : " need you");
-  $("core-line").textContent = live.length + (live.length === 1 ? " agent" : " agents") + " in orbit" +
+  const core = live.find((s) => s.resident);
+  const workers = live.filter((s) => s.role !== "core");
+  $("core-state").textContent = core ? (STATUS[core.status] || [core.status])[0] : "not running";
+  $("core-line").textContent = (core ? "Watching " : "") + workers.length + (workers.length === 1 ? " agent" : " agents") + " in orbit" +
     (info.maxAgents ? " · limit " + info.maxAgents : "");
+  $("core-btn").textContent = core ? "Talk to Core" : "Start Core";
 
   const crew = $("crew");
-  crew.replaceChildren(...live.map((s) =>
+  crew.replaceChildren(...live.filter((s) => !s.resident).map((s) =>
     h("li", { tabindex: "0", onclick: () => openDrawer(s.id), onkeydown: (e) => { if (e.key === "Enter") openDrawer(s.id); } },
       h("span", { class: "dot role-" + s.role }, roleLetter(s.role)),
       h("span", { class: "who" }, h("span", {}, s.name), h("span", { class: "muted" }, s.roleLabel + " · " + (s.mission || title(s)))))));
@@ -175,15 +179,18 @@ function planDialog(key) {
         t.note ? h("div", { class: "state bad" }, t.note) : null));
   });
   const body = [
-    h("p", { class: "muted" }, label + (p.revisions ? " · revision " + p.revisions : "") + " · " + usageText(missionUsage(p.key))),
+    h("p", { class: "muted" }, label + (p.revisions ? " · revision " + p.revisions : "") + ((p.skip || []).length ? " · skipping " + p.skip.join(", ") : "") + " · " + usageText(missionUsage(p.key))),
     p.summary ? h("p", {}, p.summary) : h("p", { class: "muted" }, "Core is reading the ticket and the code. The plan appears here when it is ready."),
     rows.length ? h("ul", { class: "issues" }, rows) : null,
   ];
   if (p.status === "proposed" || p.status === "drafting") {
     const fb = h("textarea", { id: "f-feedback", placeholder: "Optional: what Core should change" });
     body.push(field("f-feedback", "Ask Core for changes", fb));
+    const hasRole = (r) => (p.tasks || []).some((t) => t.role === r);
     body.push(h("div", { class: "actions" },
-      h("button", { class: "btn", type: "button", onclick: () => act(async () => { await api("POST", `/api/v1/plans/${p.key}/revise`, { feedback: fb.value }); closeModal(); }, "Feedback sent to Core") }, "Send feedback"),
+      h("button", { class: "btn", type: "button", onclick: () => act(async () => { await api("POST", `/api/v1/plans/${p.key}/revise`, { feedback: fb.value }); closeModal(); }, "Feedback sent to the planner") }, "Send feedback"),
+      hasRole("qa") ? h("button", { class: "btn", type: "button", onclick: () => act(async () => { await api("POST", `/api/v1/plans/${p.key}/skip`, { role: "qa" }); closeModal(); }, "QA tasks removed") }, "Skip QA") : null,
+      hasRole("review") ? h("button", { class: "btn", type: "button", onclick: () => act(async () => { await api("POST", `/api/v1/plans/${p.key}/skip`, { role: "review" }); closeModal(); }, "Review tasks removed") }, "Skip review") : null,
       h("button", { class: "btn danger", type: "button", onclick: () => act(async () => { await api("POST", `/api/v1/plans/${p.key}/cancel`, {}); closeModal(); }, "Plan cancelled") }, "Cancel plan")));
   }
   modal("Plan " + p.key, body, p.status === "proposed" ? "Approve and start" : "", p.status === "proposed" ? async () => {
@@ -196,11 +203,15 @@ function planStartDialog(issueKey) {
   const repo = h("input", { id: "p-repo", value: store.get("orbyte.repo", ""), placeholder: "/Users/you/code/payments-api", required: true });
   const issue = h("input", { id: "p-issue", value: issueKey || "", placeholder: info.jira ? "PAY-142" : "Jira not configured", disabled: !info.jira });
   const task = h("textarea", { id: "p-task", placeholder: "Describe the work, or add notes for a Jira ticket" });
+  const noQA = h("input", { id: "p-noqa", type: "checkbox" });
+  const noReview = h("input", { id: "p-noreview", type: "checkbox" });
   modal("Plan with Core", [
-    h("p", { class: "muted" }, "Core reads the ticket and the code, then proposes tasks for Dev, QA and Review. Nothing starts until you approve."),
+    h("p", { class: "muted" }, "A planner reads the ticket and the code, then proposes tasks for Dev, QA and Review. Nothing starts until you approve."),
     field("p-repo", "Repository path", repo), field("p-issue", "Jira ticket", issue), field("p-task", "Task or notes", task),
+    h("div", { class: "row" }, h("label", { class: "row", for: "p-noqa" }, noQA, "Skip QA"), h("label", { class: "row", for: "p-noreview" }, noReview, "Skip review")),
   ], "Start planning", async () => {
-    const body = { repo: repo.value.trim(), issue: issue.value.trim(), prompt: task.value.trim() };
+    const skip = [noQA.checked ? "qa" : "", noReview.checked ? "review" : ""].filter(Boolean);
+    const body = { repo: repo.value.trim(), issue: issue.value.trim(), prompt: task.value.trim(), skip };
     if (!body.repo) throw new Error("Enter the repository path.");
     if (!body.issue && !body.prompt) throw new Error("Enter a Jira ticket or describe the work.");
     const p = await api("POST", "/api/v1/plans", body);
@@ -242,9 +253,11 @@ function fillDrawer() {
   $("d-key").textContent = (s.mission || s.id) + " · " + s.branch;
   $("d-title").textContent = title(s);
   $("d-hands").replaceChildren(h("span", { class: "dot role-" + s.role }, roleLetter(s.role)),
-    h("div", {}, h("b", {}, "In " + s.roleLabel + " hands: " + s.name), h("div", { class: "state " + tone }, label)));
-  const facts = [["Agent", s.name + " (" + s.roleLabel + ")"], ["Branch", s.branch], ["Worktree", s.worktree], ["Repository", s.remoteUrl || s.repoPath],
-    ["Tokens", usageText(s.usage)]];
+    h("div", {}, h("b", {}, s.resident ? s.name + " is watching the crew" : "In " + s.roleLabel + " hands: " + s.name), h("div", { class: "state " + tone }, label)));
+  const facts = s.resident
+    ? [["Workers", String(sessions.filter((x) => !x.terminated && x.role !== "core").length) + " running"], ["Tokens", usageText(s.usage)]]
+    : [["Agent", s.name + " (" + s.roleLabel + ")"], ["Branch", s.branch], ["Worktree", s.worktree], ["Repository", s.remoteUrl || s.repoPath],
+      ["Tokens", usageText(s.usage)]];
   if (s.mission) facts.push(["Mission " + s.mission, usageText(missionUsage(s.mission))]);
   $("d-facts").replaceChildren(...facts.flatMap(([k, v]) => [h("dt", {}, k), h("dd", {}, h("code", {}, v || "-"))]));
 
@@ -258,17 +271,22 @@ function fillDrawer() {
   }
 
   const acts = [];
+  if (s.resident) {
+    $("d-title").textContent = "Core, your orchestrator";
+    $("d-key").textContent = "Tell Core what you want; it assigns and watches the crew";
+  }
   if (!s.terminated && s.role === "dev" && !s.pr) acts.push(h("button", { class: "btn", type: "button", onclick: () => act(() => api("POST", `/api/v1/sessions/${s.id}/pr`, {}), "PR opened") }, "Open PR / MR"));
   if (!s.terminated && s.role === "dev") {
     acts.push(h("button", { class: "btn", type: "button", onclick: () => act(() => api("POST", `/api/v1/sessions/${s.id}/handoff`, { role: "qa" }), "QA started") }, "Hand to QA"));
     acts.push(h("button", { class: "btn", type: "button", onclick: () => act(() => api("POST", `/api/v1/sessions/${s.id}/handoff`, { role: "review" }), "Review started") }, "Start review"));
   }
-  acts.push(h("button", { class: "btn", type: "button", onclick: () => renameDialog(s) }, "Rename"));
+  if (!s.resident) acts.push(h("button", { class: "btn", type: "button", onclick: () => renameDialog(s) }, "Rename"));
   if (!s.terminated) acts.push(h("button", { class: "btn danger", type: "button", onclick: () => stopDialog(s) }, "Stop agent"));
   $("d-actions").replaceChildren(...acts);
 
   $("d-attach").textContent = s.terminated ? "" : "orbyte attach " + s.name;
   $("d-msg-label").textContent = "Message " + s.name;
+  $("d-msg").placeholder = s.resident ? "e.g. Plan PAY-151 in ~/code/payments-api, skip QA" : "Type a message for this agent";
   $("d-msg").disabled = s.terminated || s.activity === "exited";
 }
 
@@ -398,6 +416,13 @@ $("new-btn").addEventListener("click", () => spawnDialog());
 $("add-agent").addEventListener("click", () => spawnDialog());
 $("jira-btn").addEventListener("click", jiraDialog);
 $("plan-btn").addEventListener("click", () => planStartDialog());
+$("core-btn").addEventListener("click", async () => {
+  try {
+    const core = await api("POST", "/api/v1/core", {});
+    if (!sessions.find((s) => s.id === core.id)) sessions.push(core);
+    openDrawer(core.id);
+  } catch (e) { flash(e.message, true); }
+});
 $("needs-you").addEventListener("click", () => {
   const pp = plans.find((p) => p.status === "proposed");
   if (pp) return planDialog(pp.key);
