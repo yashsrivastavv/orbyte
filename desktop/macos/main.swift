@@ -8,10 +8,22 @@ let boardURL = URL(string: ProcessInfo.processInfo.environment["ORBYTE_URL"] ?? 
 // The strip under the title bar: the page fills the whole window, so this
 // is what you drag the window by (and double-click to zoom).
 final class TitleBarStrip: NSView {
-    override var mouseDownCanMoveWindow: Bool { true }
-    override func mouseUp(with event: NSEvent) {
-        if event.clickCount == 2 { window?.performZoom(nil) }
+    // Drag the window ourselves: relying on mouseDownCanMoveWindow stopped
+    // working once the window had been resized, because the web view under
+    // the strip can take the event first.
+    override func mouseDown(with event: NSEvent) {
+        if event.clickCount == 2 {
+            window?.performZoom(nil)
+        } else {
+            window?.performDrag(with: event)
+        }
     }
+    // The strip is invisible but must still be hit before the web view.
+    override func hitTest(_ point: NSPoint) -> NSView? {
+        return frame.contains(point) ? self : nil
+    }
+    override var acceptsFirstResponder: Bool { false }
+    override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
 }
 
 final class AppDelegate: NSObject, NSApplicationDelegate, WKNavigationDelegate, WKUIDelegate, WKScriptMessageHandler {
@@ -52,9 +64,17 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKNavigationDelegate, 
         webView.frame = glass.bounds
         webView.autoresizingMask = [.width, .height]
         glass.addSubview(webView)
-        let strip = TitleBarStrip(frame: NSRect(x: 0, y: glass.bounds.height - 30, width: glass.bounds.width, height: 30))
-        strip.autoresizingMask = [.width, .minYMargin]
-        glass.addSubview(strip)
+        // Pinned to the top with constraints, so it follows every resize,
+        // and kept above the web view.
+        let strip = TitleBarStrip()
+        strip.translatesAutoresizingMaskIntoConstraints = false
+        glass.addSubview(strip, positioned: .above, relativeTo: webView)
+        NSLayoutConstraint.activate([
+            strip.topAnchor.constraint(equalTo: glass.topAnchor),
+            strip.leadingAnchor.constraint(equalTo: glass.leadingAnchor),
+            strip.trailingAnchor.constraint(equalTo: glass.trailingAnchor),
+            strip.heightAnchor.constraint(equalToConstant: 30),
+        ])
 
         window.center()
         window.setFrameAutosaveName("ORBYTE.main")
