@@ -495,6 +495,9 @@ func (s *Server) Handler() http.Handler {
 			writeJSON(w, http.StatusBadGateway, errorBody{Error: err.Error()})
 			return
 		}
+		if issues == nil {
+			issues = []domain.Issue{} // an empty list, not null
+		}
 		writeJSON(w, 200, map[string]any{"jql": jql, "issues": issues})
 	})
 	mux.HandleFunc("POST /api/v1/hooks", func(w http.ResponseWriter, r *http.Request) {

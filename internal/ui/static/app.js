@@ -896,19 +896,36 @@ function stopDialog(s) {
   });
 }
 
-async function jiraDialog() {
-  modal("Jira tickets", [h("p", { class: "muted" }, "Loading…")], "", null);
+// Import from Jira: the tickets your JQL picks (Settings › Jira), or any
+// ticket you search for by key or words.
+async function jiraDialog(query) {
+  const q = h("input", { id: "j-q", value: query || "", placeholder: "Ticket key (PAY-142) or words to search", autocomplete: "off", spellcheck: "false" });
+  // The dialog is already a form, so this search is a row, not a nested form.
+  const go = h("button", { class: "btn", type: "button", onclick: () => jiraDialog(q.value.trim()) }, "Search");
+  q.addEventListener("keydown", (e) => { if (e.key === "Enter") { e.preventDefault(); jiraDialog(q.value.trim()); } });
+  const form = h("div", { class: "row" }, q, go);
+  q.style.flex = "1";
+  const text = (query || "").trim();
+  let jql = "";
+  if (/^[A-Za-z][A-Za-z0-9]+-\d+$/.test(text)) jql = "key = " + text.toUpperCase();
+  else if (text) jql = 'text ~ "' + text.replace(/["\\]/g, " ") + '" ORDER BY updated DESC';
+  modal("Import from Jira", [form, h("p", { class: "meta" }, "Loading…")], "", null);
+  q.focus();
   try {
-    const { jql, issues } = await api("GET", "/api/v1/jira/issues");
+    const res = await api("GET", "/api/v1/jira/issues" + (jql ? "?jql=" + encodeURIComponent(jql) : ""));
+    const issues = res.issues || [];
     const list = issues.length
       ? h("ul", { class: "issues" }, issues.map((i) => h("li", {},
           h("div", {}, h("span", { class: "key" }, i.key + " · " + (i.type || "") + " · " + (i.status || "")), h("span", {}, i.summary)),
-          h("button", { class: "btn", type: "button", onclick: () => planStartDialog(i.key) }, "Plan"),
-          h("button", { class: "btn", type: "button", onclick: () => spawnDialog(i.key) }, "Start"))))
-      : h("p", { class: "meta" }, "No tickets match.");
-    modal("Jira tickets", [h("p", { class: "meta mono" }, jql), list], "", null);
+          h("button", { class: "btn", type: "button", onclick: () => planStartDialog(i.key) }, "Plan with Core"),
+          h("button", { class: "btn", type: "button", onclick: () => spawnDialog(i.key) }, "Start agent"))))
+      : h("p", { class: "meta" }, text
+          ? "No ticket matches \u201c" + text + "\u201d."
+          : "No tickets match your Jira search. By default ORBYTE lists open tickets labelled \u201corbyte\u201d: add that label in Jira, change Which tickets in Settings, or search above for any ticket.");
+    $("m-body").replaceChildren(form, h("p", { class: "meta mono" }, res.jql), list);
+    q.focus();
   } catch (e) {
-    modal("Jira tickets", [h("p", { class: "m-err" }, e.message)], "", null);
+    $("m-body").replaceChildren(form, h("p", { class: "m-err" }, e.message));
   }
 }
 
@@ -929,7 +946,7 @@ document.addEventListener("keydown", (e) => {
 });
 $("new-btn").addEventListener("click", () => spawnDialog());
 $("add-agent").addEventListener("click", () => spawnDialog());
-$("jira-btn").addEventListener("click", jiraDialog);
+$("jira-btn").addEventListener("click", () => jiraDialog());
 $("plan-btn").addEventListener("click", () => planStartDialog());
 async function startCore() {
   try {
