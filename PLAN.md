@@ -108,6 +108,6 @@ internal/config/       data dir, address
 - [x] Desktop UI served by the daemon (`orbyte ui`): board, crew, live terminal, actions
 - [x] Loopback API hardening: Host and Origin checks, JSON-only writes, CSP on the UI
 - [x] Native macOS window: `desktop/macos` (Swift, WebKit), starts the daemon through a login shell
-- [ ] Verify the macOS app build on a Mac (written without a Swift compiler available)
+- [x] macOS app verified on a Mac (Swift 6.4, macOS 27, Apple silicon)
 - [x] Tokens per agent and per mission, read from Claude Code transcripts (`ls`, UI)
 - [x] QA hand-off: `orbyte qa <dev>` (and plan QA tasks) test the Dev branch and send failures to the Dev agent
