@@ -88,7 +88,7 @@ func Load() (Config, error) {
 		GitLabToken:  firstEnv("ORBYTE_GITLAB_TOKEN", "GITLAB_TOKEN"),
 	}
 	if scm.GitHubToken == "" {
-		scm.GitHubToken, scm.GitHubTokenFrom = ghToken(scm.GitHubAPIURL), "gh auth token"
+		scm.GitHubToken, scm.GitHubTokenFrom = GHToken(scm.GitHubAPIURL), "gh auth token"
 		if scm.GitHubToken == "" {
 			scm.GitHubTokenFrom = ""
 		}
@@ -111,9 +111,12 @@ func (c Config) SetupMarkerPath() string { return filepath.Join(c.DataDir, "setu
 // LogPath is the daemon log file.
 func (c Config) LogPath() string { return filepath.Join(c.DataDir, "daemon.log") }
 
-// ghToken asks the GitHub CLI for its login token, so people who use
+// SettingsPath is the file the Settings page saves to.
+func (c Config) SettingsPath() string { return filepath.Join(c.DataDir, "settings.json") }
+
+// GHToken asks the GitHub CLI for its login token, so people who use
 // `gh auth login` need no extra setup. Empty when gh is missing or logged out.
-func ghToken(apiURL string) string {
+func GHToken(apiURL string) string {
 	if os.Getenv("ORBYTE_NO_GH") != "" {
 		return ""
 	}

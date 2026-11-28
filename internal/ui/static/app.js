@@ -473,17 +473,14 @@ function openDrawer(id) {
   openId = id;
   lastScreen = null;
   $("d-more").open = false;
-  $("main").hidden = true;
-  $("drawer").hidden = false;
-  window.scrollTo(0, 0);
+  showPage("mission");
   fillDrawer();
   pollScreen();
 }
 
 function closeDrawer() {
   openId = null;
-  $("drawer").hidden = true;
-  $("main").hidden = false;
+  showPage("board");
   clearTimeout(screenTimer);
   render();
 }
@@ -902,7 +899,7 @@ $("m-cancel").addEventListener("click", closeModal);
 $("d-close").addEventListener("click", closeDrawer);
 document.addEventListener("keydown", (e) => {
   if (e.key !== "Escape") return;
-  if (!$("modal").hidden) closeModal(); else if ($("d-more").open) $("d-more").open = false; else if (openId) closeDrawer();
+  if (!$("modal").hidden) closeModal(); else if ($("d-more").open) $("d-more").open = false; else if (openId) closeDrawer(); else if (!$("settings").hidden && e.target.tagName !== "INPUT" && e.target.tagName !== "SELECT") closeSettings();
 });
 $("new-btn").addEventListener("click", () => spawnDialog());
 $("add-agent").addEventListener("click", () => spawnDialog());
@@ -916,6 +913,201 @@ async function startCore() {
   } catch (e) { flash(e.message, true); }
 }
 
+// ----- settings -----
+
+const MODEL_CHOICES = [["", "Default"], ["opus", "Opus"], ["sonnet", "Sonnet"], ["haiku", "Haiku"], ["fable", "Fable"]];
+const ROLE_NAMES = [["", "Every agent"], ["dev", "Dev agents"], ["qa", "QA agents"], ["review", "Review agents"], ["core", "Core"]];
+let settingsData = null;
+
+function showPage(which) {
+  $("main").hidden = which !== "board";
+  $("drawer").hidden = which !== "mission";
+  $("settings").hidden = which !== "settings";
+  $("settings-btn").classList.toggle("on", which === "settings");
+  window.scrollTo(0, 0);
+}
+
+async function openSettings() {
+  if (openId) { openId = null; clearTimeout(screenTimer); }
+  showPage("settings");
+  $("settings").replaceChildren(h("div", { class: "set-wrap" }, h("p", { class: "meta" }, "Loading settings…")));
+  try {
+    settingsData = await api("GET", "/api/v1/settings");
+    renderSettings();
+  } catch (e) {
+    $("settings").replaceChildren(h("div", { class: "set-wrap" }, h("h1", {}, "Settings"), h("p", { class: "bad-tx" }, e.message)));
+  }
+}
+
+function closeSettings() { showPage("board"); render(); }
+
+function renderSettings(savedNote) {
+  const v = settingsData;
+  const f = JSON.parse(JSON.stringify(v.file || {}));
+  f.models = f.models || {}; f.jira = f.jira || {}; f.repos = f.repos || {};
+  const shell = v.shell || {};
+  let dirty = false;
+  const changed = () => { dirty = true; saveBtn.disabled = false; status.textContent = "Unsaved changes"; };
+
+  // A setting the shell sets is shown, not edited.
+  const lock = (key, input) => {
+    if (!shell[key]) return null;
+    input.disabled = true;
+    const eff = v.effective[key];
+    if (input.type === "checkbox") input.checked = !!eff;
+    else if (input.tagName === "INPUT" && eff !== undefined) input.value = eff;
+    return h("span", { class: "shell-note" }, "Set in your shell by ", h("code", {}, shell[key]), ". Remove it from ~/.zshrc to change it here.");
+  };
+  const row = (id, label, help, input, key, inline) => h("div", { class: "set-row" },
+    h("div", { class: "lbl" }, h("label", { for: id }, label), help ? h("span", { class: "meta" }, help) : null),
+    h("div", { class: "ctl" + (inline ? " inline" : "") }, input, key ? lock(key, input) : null));
+  const toggle = (id, checked, on) => {
+    const el = h("input", { id, type: "checkbox" });
+    el.checked = !!checked;
+    el.addEventListener("change", () => { on(el.checked); changed(); });
+    return el;
+  };
+  const text = (id, value, placeholder, on) => {
+    const el = h("input", { id, value: value || "", placeholder: placeholder || "", autocomplete: "off", spellcheck: "false" });
+    el.addEventListener("input", () => { on(el.value.trim()); changed(); });
+    return el;
+  };
+  const modelSelect = (role) => {
+    const key = role ? "model." + role : "model";
+    const cur = f.models[role] || "";
+    const known = MODEL_CHOICES.some(([id]) => id === cur);
+    const sel = h("select", { id: "s-model-" + (role || "all") },
+      ...MODEL_CHOICES.map(([id, label]) => h("option", { value: id }, role && id === "" ? "Same as every agent" : label)),
+      h("option", { value: "custom" }, "Another model id…"));
+    sel.value = known ? cur : "custom";
+    const custom = h("input", { placeholder: "e.g. claude-sonnet-5-5", value: known ? "" : cur, autocomplete: "off", spellcheck: "false" });
+    custom.hidden = sel.value !== "custom";
+    sel.addEventListener("change", () => {
+      custom.hidden = sel.value !== "custom";
+      f.models[role] = sel.value === "custom" ? custom.value.trim() : sel.value;
+      changed();
+    });
+    custom.addEventListener("input", () => { f.models[role] = custom.value.trim(); changed(); });
+    const wrap = h("div", { class: "ctl" }, sel, custom);
+    const note = lock(key, sel);
+    if (note) {
+      const e = (v.effective.models || {})[role] || "";
+      const k = MODEL_CHOICES.some(([id]) => id === e);
+      sel.value = k ? e : "custom";
+      custom.value = k ? "" : e;
+      custom.hidden = k;
+      custom.disabled = true;
+      wrap.append(note);
+    }
+    return wrap;
+  };
+
+  const max = h("input", { id: "s-max", type: "number", min: "0", max: "100", value: f.maxAgents ?? "", placeholder: String(v.defaults.maxAgents) });
+  max.addEventListener("input", () => { f.maxAgents = max.value === "" ? null : Number(max.value); changed(); });
+
+  const agents = h("section", { class: "set-sec", "aria-labelledby": "s-agents-h" },
+    h("header", {}, h("h2", { id: "s-agents-h" }, "Agents"), h("span", { class: "meta" }, "Applies to agents started from now on.")),
+    row("s-max", "Agents running at once", "Workers only; Core does not count. 0 means no limit.", max, "maxAgents"),
+    ...ROLE_NAMES.map(([role, label]) => h("div", { class: "set-row" },
+      h("div", { class: "lbl" }, h("label", { for: "s-model-" + (role || "all") }, role ? label : "Model"),
+        h("span", { class: "meta" }, role ? "Overrides the model above for " + (role === "core" ? "Core" : label) + "." : "Passed to Claude Code as --model; your own Claude Code default is unchanged.")),
+      modelSelect(role))),
+    row("s-review", "Review every new PR", "Start a Review agent when a Dev agent opens a pull request.", toggle("s-review", f.autoReview ?? v.effective.autoReview, (x) => { f.autoReview = x; }), "autoReview", true),
+    row("s-core", "Start Core with ORBYTE", "Core starts when the daemon starts. Takes effect on restart.", toggle("s-core", f.coreAutostart ?? v.effective.coreAutostart, (x) => { f.coreAutostart = x; }), "coreAutostart", true));
+
+  const repoRows = (v.repos || []).map((path) => {
+    const r = Object.assign({ baseBranch: "", skipQA: false, skipReview: false }, f.repos[path] || {});
+    const set = () => { f.repos[path] = { baseBranch: r.baseBranch, skipQA: r.skipQA, skipReview: r.skipReview }; changed(); };
+    const base = h("input", { value: r.baseBranch, placeholder: "Base branch: auto", "aria-label": "Base branch for " + path, autocomplete: "off", spellcheck: "false" });
+    base.addEventListener("input", () => { r.baseBranch = base.value.trim(); set(); });
+    const qa = h("input", { type: "checkbox" }); qa.checked = r.skipQA;
+    qa.addEventListener("change", () => { r.skipQA = qa.checked; set(); });
+    const rv = h("input", { type: "checkbox" }); rv.checked = r.skipReview;
+    rv.addEventListener("change", () => { r.skipReview = rv.checked; set(); });
+    return h("div", { class: "repo-row" }, h("span", { class: "path" }, path), base,
+      h("label", {}, qa, "Skip QA"), h("label", {}, rv, "Skip review"));
+  });
+  const repos = h("section", { class: "set-sec", "aria-labelledby": "s-repos-h" },
+    h("header", {}, h("h2", { id: "s-repos-h" }, "Repositories"),
+      h("span", { class: "meta" }, "The branch PRs are opened against, and what Core's plans leave out by default. A plan can still change both.")),
+    ...(repoRows.length ? repoRows : [h("div", { class: "conn" }, h("span", { class: "meta" }, "Repositories appear here once an agent or a plan has worked in one."))]));
+
+  const c = v.connections || {};
+  const conn = (ok, title, lines) => h("div", { class: "conn" }, h("span", { class: "dot " + (ok ? "up" : "down") }),
+    h("div", {}, h("span", {}, title), ...lines.map((l) => h("span", { class: "meta" }, ...[].concat(l)))));
+  const gh = c.github || {}, gl = c.gitlab || {}, jr = c.jira || {}, cl = c.claude || {};
+  const jira = h("section", { class: "set-sec", "aria-labelledby": "s-jira-h" },
+    h("header", {}, h("h2", { id: "s-jira-h" }, "Jira"), h("span", { class: "meta" }, "Changes here take effect when ORBYTE restarts.")),
+    conn(jr.connected, jr.connected ? "Connected to " + jr.site : "Not connected",
+      [jr.tokenSet ? ["API token: set in your shell (", h("code", {}, "ORBYTE_JIRA_TOKEN"), ")"]
+        : ["API token: add ", h("code", {}, "export ORBYTE_JIRA_TOKEN=…"), " to ~/.zshrc. Tokens are never saved here."],
+       jr.error ? [jr.error] : []].filter((x) => x.length)),
+    row("s-jira-url", "Site", "Your Atlassian address.", text("s-jira-url", f.jira.url, "https://yourco.atlassian.net", (x) => { f.jira.url = x; }), "jira.url"),
+    row("s-jira-email", "Email", "The account the API token belongs to.", text("s-jira-email", f.jira.email, "you@yourco.com", (x) => { f.jira.email = x; }), "jira.email"),
+    row("s-jira-jql", "Which tickets", "A JQL search for Import from Jira.", text("s-jira-jql", f.jira.jql, v.defaults["jira.jql"], (x) => { f.jira.jql = x; }), "jira.jql"),
+    row("s-jira-start", "Move tickets to", "When a Dev agent starts, move the ticket to this status and comment on it. Empty: leave tickets alone.", text("s-jira-start", f.jira.startStatus, "In Progress", (x) => { f.jira.startStatus = x; }), "jira.startStatus"));
+
+  const hosts = h("section", { class: "set-sec", "aria-labelledby": "s-hosts-h" },
+    h("header", {}, h("h2", { id: "s-hosts-h" }, "GitHub and GitLab"), h("span", { class: "meta" }, "Sign-ins come from gh and glab or your shell; ORBYTE keeps no tokens. Address changes take effect on restart.")),
+    conn(gh.connected, gh.connected ? "GitHub connected" : "GitHub not connected",
+      [gh.connected ? ["Using " + (gh.from === "gh auth token" ? "your gh login" : "a token from your shell") + " · " + gh.api] : ["Run ", h("code", {}, "gh auth login"), ", then restart ORBYTE."]]),
+    row("s-gh-api", "GitHub Enterprise API", "Leave empty for github.com.", text("s-gh-api", f.githubApiUrl, "https://github.yourco.com/api/v3", (x) => { f.githubApiUrl = x; }), "githubApiUrl"),
+    conn(gl.connected, gl.connected ? "GitLab connected" : "GitLab not connected",
+      [gl.connected ? [gl.url] : ["Add ", h("code", {}, "export ORBYTE_GITLAB_TOKEN=…"), " to ~/.zshrc, then restart ORBYTE."]]),
+    row("s-gl-url", "GitLab address", "For self-hosted GitLab. Leave empty for gitlab.com.", text("s-gl-url", f.gitlabUrl, "https://gitlab.yourco.com", (x) => { f.gitlabUrl = x; }), "gitlabUrl"),
+    conn(cl.found, cl.found ? "Claude Code found" : "Claude Code not found",
+      [cl.found ? [h("code", {}, cl.command)] : [h("code", {}, cl.command), " is not on the daemon's PATH. Install Claude Code, then restart ORBYTE."]]));
+
+  const translucent = h("input", { id: "s-glass", type: "checkbox" });
+  translucent.checked = store.get("orbyte.translucent", "on") !== "off";
+  translucent.addEventListener("change", () => {
+    store.set("orbyte.translucent", translucent.checked ? "on" : "off");
+    document.documentElement.classList.toggle("glass", translucent.checked && desktopApp());
+  });
+  const themeSel = h("select", { id: "s-theme" }, h("option", { value: "dark" }, "Dark"), h("option", { value: "light" }, "Light"));
+  themeSel.value = document.documentElement.getAttribute("data-theme");
+  themeSel.addEventListener("change", () => setTheme(themeSel.value));
+  const look = h("section", { class: "set-sec", "aria-labelledby": "s-look-h" },
+    h("header", {}, h("h2", { id: "s-look-h" }, "Appearance"), h("span", { class: "meta" }, "Saved in this window, applied at once.")),
+    row("s-theme", "Theme", null, themeSel),
+    desktopApp() ? row("s-glass", "Translucent window", "The sidebar shows the desktop through macOS's frosted material.", translucent, null, true) : null);
+
+  const status = h("span", { class: "meta" }, savedNote || "All changes saved");
+  const saveBtn = h("button", { class: "btn btn-p", type: "button", disabled: true }, "Save changes");
+  saveBtn.addEventListener("click", async () => {
+    saveBtn.disabled = true;
+    status.textContent = "Saving…";
+    try {
+      const body = Object.assign({}, f);
+      if (body.maxAgents === null || body.maxAgents === undefined || Number.isNaN(body.maxAgents)) delete body.maxAgents;
+      settingsData = await api("PUT", "/api/v1/settings", body);
+      dirty = false;
+      renderSettings("Saved");
+      api("GET", "/api/v1/info").then((x) => { info = x; }).catch(() => {});
+    } catch (e) { status.textContent = e.message; status.className = "meta bad-tx"; saveBtn.disabled = false; }
+  });
+
+  const restartLabels = { "jira.url": "Jira site", "jira.email": "Jira email", "jira.jql": "Jira tickets", "jira.startStatus": "Jira status", gitlabUrl: "GitLab address", githubApiUrl: "GitHub Enterprise API", coreAutostart: "Start Core" };
+  const restart = (v.restart || []).length ? h("div", { class: "restart-note", role: "status" },
+    h("span", {}, "Saved changes to " + v.restart.map((k) => restartLabels[k] || k).join(", ") + " take effect when ORBYTE restarts. Running agents keep working."),
+    h("button", { class: "btn", type: "button", onclick: restartDaemon }, "Restart ORBYTE")) : null;
+
+  $("settings").replaceChildren(h("div", { class: "set-wrap" },
+    h("nav", { class: "crumbs", "aria-label": "Breadcrumb" }, h("button", { class: "crumb-link", type: "button", onclick: closeSettings }, "Missions"), h("span", { "aria-hidden": "true" }, "/"), h("span", { "aria-current": "page" }, "Settings")),
+    h("h1", {}, "Settings"),
+    restart, agents, repos, jira, hosts, look,
+    h("div", { class: "set-bar" }, status, h("button", { class: "btn", type: "button", onclick: closeSettings }, "Done"), saveBtn)));
+}
+
+function desktopApp() { return !!(window.webkit && window.webkit.messageHandlers && window.webkit.messageHandlers.orbyte); }
+
+async function restartDaemon() {
+  try { await api("POST", "/api/v1/shutdown", {}); } catch { /* it is stopping */ }
+  if (desktopApp()) { window.webkit.messageHandlers.orbyte.postMessage({ restart: true }); return; }
+  $("settings").replaceChildren(h("div", { class: "set-wrap" }, h("h1", {}, "ORBYTE stopped"),
+    h("p", {}, "Start it again in Terminal with ", h("code", { class: "code" }, "orbyte start"), ", then reload this page. Your agents kept running in their terminals.")));
+}
+
 // Theme: Light or Dark, remembered in this browser.
 function setTheme(t) {
   document.documentElement.setAttribute("data-theme", t);
@@ -926,6 +1118,7 @@ function setTheme(t) {
   $("theme-dark").setAttribute("aria-pressed", String(t === "dark"));
 }
 $("archived-btn").addEventListener("click", archivedDialog);
+$("settings-btn").addEventListener("click", openSettings);
 $("theme-light").addEventListener("click", () => setTheme("light"));
 $("theme-dark").addEventListener("click", () => setTheme("dark"));
 setTheme(document.documentElement.getAttribute("data-theme") === "light" ? "light" : "dark");

@@ -11,7 +11,10 @@
   root.setAttribute("data-theme", t);
   const app = window.webkit && window.webkit.messageHandlers && window.webkit.messageHandlers.orbyte;
   if (app) {
+    let glass = "on";
+    try { glass = localStorage.getItem("orbyte.translucent") || "on"; } catch (e) { /* storage unavailable */ }
     root.classList.add("desktop");
+    if (glass !== "off") root.classList.add("glass");
     try { app.postMessage({ theme: t }); } catch (e) { /* older app */ }
   }
 })();

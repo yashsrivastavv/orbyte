@@ -80,6 +80,16 @@ func (m Manager) Start(ctx context.Context, req StartRequest) (domain.Plan, erro
 	if err := os.MkdirAll(m.PlanDir, 0o700); err != nil {
 		return domain.Plan{}, err
 	}
+	if len(req.Skip) == 0 && m.Sessions.Settings != nil {
+		// The repository's defaults from Settings, unless this plan says otherwise.
+		r := m.Sessions.Settings.Repo(req.RepoPath)
+		if r.SkipQA {
+			req.Skip = append(req.Skip, domain.RoleQA)
+		}
+		if r.SkipReview {
+			req.Skip = append(req.Skip, domain.RoleReview)
+		}
+	}
 	now := time.Now()
 	p := domain.Plan{Key: key, RepoPath: req.RepoPath, Ticket: req.Ticket, Skip: req.Skip, Status: domain.PlanDrafting, CreatedAt: now, UpdatedAt: now}
 	if err := m.Store.CreatePlan(ctx, p); err != nil {

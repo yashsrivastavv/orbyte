@@ -318,6 +318,21 @@ marked `allow_failure` or cancelled checks do not count as failures.
 
 ## Configuration
 
+Open **Settings** at the bottom of the sidebar to change, without touching your shell:
+
+- **Agents:** how many run at once, the model for every agent or per role, whether every new PR gets a Review agent, and whether Core starts with ORBYTE.
+- **Repositories:** the base branch PRs are opened against, and whether Core's plans skip QA or review by default.
+- **Jira:** site, email, which tickets to import, and the status a ticket moves to when work starts.
+- **GitHub and GitLab:** whether each is connected and how, plus a GitHub Enterprise or self-hosted GitLab address.
+- **Appearance:** theme, and the translucent window in the Mac app.
+
+The daemon saves these in `~/.orbyte/settings.json` (readable only by you), so the board, the CLI, Core
+and the Mac app all use the same values. An environment variable from the table below always wins:
+Settings shows such a value as set in your shell instead of letting you edit it. Tokens are never saved
+there; they stay in your shell, `gh` or `glab`, and Settings only shows whether each service is connected.
+Agent limits, models, automatic review and repository defaults apply at once; Jira and code host
+addresses and Start Core apply when ORBYTE restarts (Settings has a Restart button).
+
 | Variable | Default | Purpose |
 | --- | --- | --- |
 | `ORBYTE_DATA_DIR` | `~/.orbyte` | state, worktrees, `daemon.log` |

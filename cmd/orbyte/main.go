@@ -33,6 +33,7 @@ import (
 	"github.com/yashsrivastavv/orbyte/internal/scm/github"
 	"github.com/yashsrivastavv/orbyte/internal/scm/gitlab"
 	"github.com/yashsrivastavv/orbyte/internal/session"
+	"github.com/yashsrivastavv/orbyte/internal/settings"
 	"github.com/yashsrivastavv/orbyte/internal/store"
 	"github.com/yashsrivastavv/orbyte/internal/tracker/jira"
 	"github.com/yashsrivastavv/orbyte/internal/ui"
@@ -845,6 +846,11 @@ func runStart(cfg config.Config) error {
 	if resolved, err := filepath.EvalSymlinks(bin); err == nil {
 		bin = resolved
 	}
+	prefs, err := settings.Open(cfg.SettingsPath())
+	if err != nil {
+		return err
+	}
+	applySettings(&cfg, prefs)
 	lc := lifecycle.Manager{Store: st}
 	if n := lc.ClearStaleWaiting(context.Background()); n > 0 {
 		log.Info("cleared stale needs-you flags", "sessions", n)
@@ -867,12 +873,12 @@ func runStart(cfg config.Config) error {
 		Log: log,
 		Sessions: session.Manager{
 			Store: st, Lifecycle: lc, Worktrees: workspace.Manager{Root: cfg.WorktreeRoot()},
-			Runtime: rt, Agent: agent, OrbyteBin: bin, Addr: cfg.Addr, MaxLive: cfg.MaxAgents, SCM: router, Models: modelsFromEnv(),
+			Runtime: rt, Agent: agent, OrbyteBin: bin, Addr: cfg.Addr, MaxLive: cfg.MaxAgents, SCM: router, Settings: prefs,
 		},
+		StartedWith: daemon.SettingsSnapshot(prefs),
 	}
 	srv.Observer = &observe.Observer{Store: st, Lifecycle: lc, Router: router, Sender: rt, Log: log, OnNewPR: srv.OnNewPR}
-	srv.AutoReview = os.Getenv("ORBYTE_AUTO_REVIEW") == "1"
-	if os.Getenv("ORBYTE_CORE") == "1" {
+	if prefs.CoreAutostart() {
 		go func() {
 			time.Sleep(time.Second)
 			if s, err := srv.Sessions.StartCore(context.Background()); err != nil {
@@ -903,6 +909,7 @@ func runStart(cfg config.Config) error {
 		srv.Tracker = jc
 		log.Info("jira enabled", "site", cfg.Jira.URL, "jql", cfg.Jira.JQL, "startStatus", cfg.Jira.StartStatus)
 	}
+	srv.Connections = connections(cfg, srv, agent)
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
 	srv.Shutdown = stop
@@ -984,13 +991,54 @@ func runSetup(cfg config.Config, args []string) error {
 	return nil
 }
 
-// modelsFromEnv reads ORBYTE_MODEL (every agent) and ORBYTE_MODEL_DEV,
-// _QA, _REVIEW, _CORE (one role). Each is passed as --model, which applies
-// to that agent only.
-func modelsFromEnv() map[domain.Role]string {
-	out := map[domain.Role]string{"": strings.TrimSpace(os.Getenv("ORBYTE_MODEL"))}
-	for _, r := range []domain.Role{domain.RoleDev, domain.RoleQA, domain.RoleReview, domain.RoleCore} {
-		out[r] = strings.TrimSpace(os.Getenv("ORBYTE_MODEL_" + strings.ToUpper(string(r))))
+// applySettings fills in what the Settings page saved for anything the
+// shell did not set. The shell always wins.
+func applySettings(cfg *config.Config, prefs *settings.Store) {
+	if v := os.Getenv("ORBYTE_JIRA_URL"); v == "" {
+		cfg.Jira.URL = prefs.Value("jira.url", "")
 	}
-	return out
+	if v := os.Getenv("ORBYTE_JIRA_EMAIL"); v == "" {
+		cfg.Jira.Email = prefs.Value("jira.email", "")
+	}
+	if v := os.Getenv("ORBYTE_JIRA_JQL"); v == "" {
+		cfg.Jira.JQL = prefs.Value("jira.jql", config.DefaultJQL)
+	}
+	if v := os.Getenv("ORBYTE_JIRA_START_STATUS"); v == "" {
+		cfg.Jira.StartStatus = prefs.Value("jira.startStatus", "")
+	}
+	if v := os.Getenv("ORBYTE_GITLAB_URL"); v == "" {
+		cfg.SCM.GitLabURL = prefs.Value("gitlabUrl", "")
+	}
+	if v := os.Getenv("ORBYTE_GITHUB_API_URL"); v == "" {
+		if api := prefs.Value("githubApiUrl", ""); api != cfg.SCM.GitHubAPIURL {
+			cfg.SCM.GitHubAPIURL = api
+			if cfg.SCM.GitHubTokenFrom == "gh auth token" || cfg.SCM.GitHubToken == "" {
+				// The gh login is per host: ask again for the configured one.
+				cfg.SCM.GitHubToken = config.GHToken(api)
+				cfg.SCM.GitHubTokenFrom = map[bool]string{true: "gh auth token"}[cfg.SCM.GitHubToken != ""]
+			}
+		}
+	}
+	cfg.MaxAgents = prefs.MaxAgents()
+}
+
+// connections reports, for the Settings page, which services the daemon
+// could reach at startup. No token leaves the daemon.
+func connections(cfg config.Config, srv *daemon.Server, agent claudecode.Adapter) daemon.Connections {
+	var c daemon.Connections
+	c.GitHub.Connected = cfg.SCM.GitHubToken != ""
+	c.GitHub.From = firstNonEmpty(cfg.SCM.GitHubTokenFrom, map[bool]string{true: "environment"}[c.GitHub.Connected])
+	c.GitHub.API = firstNonEmpty(cfg.SCM.GitHubAPIURL, "https://api.github.com")
+	c.GitLab.Connected = cfg.SCM.GitLabToken != ""
+	c.GitLab.URL = firstNonEmpty(cfg.SCM.GitLabURL, "https://gitlab.com")
+	c.Jira.Connected = srv.Tracker != nil
+	c.Jira.Site = cfg.Jira.URL
+	c.Jira.TokenSet = cfg.Jira.Token != ""
+	if srv.TrackerErr != nil && cfg.Jira.URL != "" {
+		c.Jira.Error = srv.TrackerErr.Error()
+	}
+	c.Claude.Command = agent.Command[0]
+	_, err := exec.LookPath(agent.Command[0])
+	c.Claude.Found = err == nil
+	return c
 }

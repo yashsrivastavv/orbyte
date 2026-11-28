@@ -143,9 +143,16 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKNavigationDelegate, 
     // The page's Light / Dark switch sets the window's appearance too, so the
     // translucent material matches it.
     func userContentController(_ controller: WKUserContentController, didReceive message: WKScriptMessage) {
-        guard message.name == "orbyte", let body = message.body as? [String: Any],
-              let theme = body["theme"] as? String else { return }
-        window.appearance = NSAppearance(named: theme == "light" ? .aqua : .darkAqua)
+        guard message.name == "orbyte", let body = message.body as? [String: Any] else { return }
+        if let theme = body["theme"] as? String {
+            window.appearance = NSAppearance(named: theme == "light" ? .aqua : .darkAqua)
+        }
+        // Settings asked the daemon to stop so saved changes apply: start it
+        // again and reload once it answers.
+        if body["restart"] as? Bool == true {
+            showMessage("Restarting ORBYTE…")
+            DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) { self.connect(attempt: 0) }
+        }
     }
 
     // MARK: links: the board stays in the window, everything else opens in the browser

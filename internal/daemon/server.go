@@ -60,6 +60,9 @@ type Server struct {
 	CodeHosts []string
 	// Shutdown, when set, stops the daemon (POST /api/v1/shutdown).
 	Shutdown func()
+	// Connections and StartedWith feed the Settings page.
+	Connections Connections
+	StartedWith map[string]string
 	// UI serves the desktop interface at "/"; nil serves nothing.
 	UI http.Handler
 
@@ -95,7 +98,10 @@ func (s *Server) tracker() (Tracker, error) {
 // Jira and, if enabled, starts a Review agent for Dev work.
 func (s *Server) OnNewPR(ctx context.Context, x domain.Session, pr domain.PullRequest) {
 	s.AnnouncePR(ctx, x, pr)
-	if !s.AutoReview || x.Role != domain.RoleDev {
+	if !s.autoReview() || x.Role != domain.RoleDev {
+		return
+	}
+	if st := s.Sessions.Settings; st != nil && st.Repo(x.RepoPath).SkipReview {
 		return
 	}
 	rv, err := s.Sessions.Review(ctx, string(x.ID), "", "")
@@ -134,6 +140,14 @@ func (s *Server) AnnounceStart(ctx context.Context, x domain.Session) {
 	if err := s.Tracker.Comment(ctx, x.Mission, msg); err != nil {
 		s.Log.Warn("jira comment", "issue", x.Mission, "err", err)
 	}
+}
+
+// autoReview reports whether a Review agent starts on new Dev PRs.
+func (s *Server) autoReview() bool {
+	if st := s.Sessions.Settings; st != nil {
+		return st.AutoReview()
+	}
+	return s.AutoReview
 }
 
 func (s *Server) dto(x domain.Session) SessionDTO {
@@ -389,7 +403,7 @@ func (s *Server) Handler() http.Handler {
 	})
 	mux.HandleFunc("GET /api/v1/info", func(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, 200, map[string]any{"version": Version, "jira": s.Tracker != nil, "codeHosts": s.CodeHosts,
-			"autoReview": s.AutoReview, "maxAgents": s.Sessions.MaxLive})
+			"autoReview": s.autoReview(), "maxAgents": s.Sessions.MaxAgents()})
 	})
 	mux.HandleFunc("GET /api/v1/sessions/{ref}/screen", func(w http.ResponseWriter, r *http.Request) {
 		text, err := s.Sessions.Screen(r.Context(), r.PathValue("ref"))
@@ -425,6 +439,7 @@ func (s *Server) Handler() http.Handler {
 		go s.Shutdown()
 	})
 	s.planRoutes(mux)
+	s.settingsRoutes(mux)
 	if s.UI != nil {
 		mux.Handle("GET /", s.UI)
 	}

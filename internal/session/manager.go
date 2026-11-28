@@ -15,6 +15,7 @@ import (
 	"github.com/yashsrivastavv/orbyte/internal/lifecycle"
 	"github.com/yashsrivastavv/orbyte/internal/runtime/tmux"
 	"github.com/yashsrivastavv/orbyte/internal/scm"
+	"github.com/yashsrivastavv/orbyte/internal/settings"
 	"github.com/yashsrivastavv/orbyte/internal/store"
 	"github.com/yashsrivastavv/orbyte/internal/workspace"
 )
@@ -39,8 +40,11 @@ type Manager struct {
 	Agent     claudecode.Adapter
 	OrbyteBin string // absolute path the agent hooks call
 	Addr      string // daemon address passed to hooks
-	// MaxLive caps how many agents run at once (0 = no cap).
+	// MaxLive caps how many agents run at once (0 = no cap). Settings, when
+	// set, takes its place.
 	MaxLive int
+	// Settings holds what you change on the Settings page (and the shell).
+	Settings *settings.Store
 	// SCM opens PRs/MRs on the repo's code host.
 	SCM scm.Router
 	// Models is the default model per role ("" key: every role), from
@@ -116,15 +120,15 @@ func (m Manager) Spawn(ctx context.Context, req SpawnRequest) (domain.Session, e
 	if err != nil {
 		return domain.Session{}, err
 	}
-	if m.MaxLive > 0 {
+	if max := m.maxLive(); max > 0 {
 		live := 0
 		for _, s := range all {
 			if !s.Terminated && s.Activity != domain.ActivityExited && s.Role != domain.RoleCore {
 				live++
 			}
 		}
-		if role != domain.RoleCore && live >= m.MaxLive {
-			return domain.Session{}, fmt.Errorf("%d worker agents are already running (ORBYTE_MAX_AGENTS=%d); stop one with `orbyte kill` first, or raise the limit", live, m.MaxLive)
+		if role != domain.RoleCore && live >= max {
+			return domain.Session{}, fmt.Errorf("%d worker agents are already running (the limit is %d, ORBYTE_MAX_AGENTS=%d); stop one with `orbyte kill` first, or raise the limit in Settings", live, max, max)
 		}
 	}
 	name := domain.NextName(role, all)
@@ -354,6 +358,9 @@ func (m Manager) OpenPR(ctx context.Context, ref string, opt PROptions) (domain.
 		return s, fmt.Errorf("%s has uncommitted changes in %s; commit them first", s.Name, s.Worktree)
 	}
 	base := strings.TrimSpace(opt.Base)
+	if base == "" && m.Settings != nil {
+		base = m.Settings.Repo(s.RepoPath).BaseBranch
+	}
 	if base == "" {
 		base = workspace.DefaultBranch(ctx, s.Worktree)
 	}
@@ -635,9 +642,23 @@ func (m Manager) CommentPR(ctx context.Context, devRef string, req CommentReques
 	return x, "", err
 }
 
+// maxLive is the agent limit in force.
+func (m Manager) maxLive() int {
+	if m.Settings != nil {
+		return m.Settings.MaxAgents()
+	}
+	return m.MaxLive
+}
+
+// MaxAgents is the agent limit in force (0 = none).
+func (m Manager) MaxAgents() int { return m.maxLive() }
+
 func (m Manager) modelFor(role domain.Role, requested string) string {
 	if requested = strings.TrimSpace(requested); requested != "" {
 		return requested
+	}
+	if m.Settings != nil {
+		return m.Settings.Model(string(role))
 	}
 	if v := m.Models[role]; v != "" {
 		return v
