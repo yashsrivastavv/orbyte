@@ -470,9 +470,7 @@ function fillDrawer() {
   if (s.resident) tiles.push(["Crew", workers.length + " running"]);
   else {
     tiles.push([s.pr ? (s.pr.provider === "gitlab" ? "MR " : "PR ") + prLabel(s.pr) : "PR", s.pr ? (s.pr.state === "open" ? "CI " + s.pr.ci : s.pr.state) : "Not open"]);
-    const cs = (s.comments || []).filter((c) => c.sentAt && !c.sentAt.startsWith("0001"));
-    if (cs.length) tiles.push(["PR comments", cs.filter((c) => c.repliedAt).length + " of " + cs.length + " answered"]);
-    else tiles.push(["Sent back", back === 1 ? "1 time" : back + " times"]);
+    tiles.push(["Sent back", back === 1 ? "1 time" : back + " times"]);
   }
   $("d-tiles").replaceChildren(...tiles.map(([k, v]) => h("div", { class: "tile" }, h("span", { class: "muted" }, k), h("b", {}, v))));
 }

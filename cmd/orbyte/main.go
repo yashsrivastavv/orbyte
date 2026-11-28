@@ -66,8 +66,6 @@ Usage:
   orbyte pr open [name|id] [--draft] [--base B] [--title T]
                                        push the branch and open a PR (GitHub) or MR (GitLab);
                                        agents run it themselves with no name
-  orbyte pr reply [name] <id> "text" [--resolve]
-                                       answer a comment on the agent's PR/MR (agents run it)
   orbyte pr comments [name]            list open comments on an agent's PR/MR with their ids
   orbyte pr comment <dev> [--file F --line N | --summary] "text"
                                        leave a review comment on a Dev agent's PR/MR
@@ -583,9 +581,6 @@ func printPlan(p domain.Plan) {
 }
 
 func runPR(ctx context.Context, c client.Client, args []string) error {
-	if len(args) > 0 && args[0] == "reply" {
-		return runPRReply(ctx, c, args[1:])
-	}
 	if len(args) > 0 && args[0] == "comment" {
 		return runPRComment(ctx, c, args[1:])
 	}
@@ -607,11 +602,8 @@ func runPR(ctx context.Context, c client.Client, args []string) error {
 		}
 		for _, x := range cs {
 			state := "not sent yet"
-			switch {
-			case x.RepliedAt != nil:
-				state = "answered"
-			case !x.SentAt.IsZero():
-				state = "sent, no reply yet"
+			if !x.SentAt.IsZero() {
+				state = "sent"
 			}
 			where := ""
 			if w := x.Where(); w != "" {
@@ -626,7 +618,7 @@ func runPR(ctx context.Context, c client.Client, args []string) error {
 		return nil
 	}
 	if len(args) == 0 || args[0] != "open" {
-		return usageError{"usage: orbyte pr open [name|id] [--draft] [--base B] [--title T] | orbyte pr reply [name] <comment-id> \"text\""}
+		return usageError{"usage: orbyte pr open [name|id] [--draft] [--base B] [--title T] | orbyte pr comments [name] | orbyte pr comment <dev> ..."}
 	}
 	fs := flag.NewFlagSet("pr open", flag.ContinueOnError)
 	draft := fs.Bool("draft", false, "open as draft")
@@ -651,30 +643,6 @@ func runPR(ctx context.Context, c client.Client, args []string) error {
 		kind = "MR"
 	}
 	fmt.Printf("%s %s #%d: %s\n%s\nORBYTE will watch CI and send failures back to %s.\n", s.Name, kind, s.PR.Number, s.PR.Title, s.PR.URL, s.Name)
-	return nil
-}
-
-// runPRReply answers a PR/MR comment. Inside an agent's terminal the agent
-// is implied: orbyte pr reply comment-123 "Fixed in 4f2a1c0".
-func runPRReply(ctx context.Context, c client.Client, args []string) error {
-	fs := flag.NewFlagSet("pr reply", flag.ContinueOnError)
-	resolve := fs.Bool("resolve", false, "also resolve the comment's thread (after fixing what it asked)")
-	pos, err := parseInterspersed(fs, args)
-	if err != nil {
-		return err
-	}
-	ref := os.Getenv("ORBYTE_SESSION_ID")
-	if len(pos) == 3 {
-		ref, pos = pos[0], pos[1:]
-	}
-	if len(pos) != 2 || ref == "" {
-		return usageError{`usage: orbyte pr reply [name] <comment-id> "text" [--resolve]`}
-	}
-	s, err := c.ReplyPR(ctx, ref, pos[0], pos[1], *resolve)
-	if err != nil {
-		return err
-	}
-	fmt.Printf("%s replied on %s.\n", s.Name, s.PR.URL)
 	return nil
 }
 

@@ -181,49 +181,6 @@ func (m Manager) TrackComments(ctx context.Context, id domain.SessionID, cs []do
 	return err
 }
 
-// AdoptComments records comments an older ORBYTE sent without tracking them,
-// as sent before the agent's current turn, so an unanswered one gets a reminder.
-func (m Manager) AdoptComments(ctx context.Context, id domain.SessionID, cs []domain.ReviewComment) error {
-	_, err := m.Store.Update(ctx, id, func(s *domain.Session) error {
-		for _, c := range cs {
-			if commentIndex(s, c.ID) < 0 {
-				s.Comments = append(s.Comments, domain.PRComment{ReviewComment: c, SentAt: m.now(), SentTurn: -1})
-			}
-		}
-		return nil
-	})
-	return err
-}
-
-// MarkReplied records the agent's answer to a comment.
-func (m Manager) MarkReplied(ctx context.Context, id domain.SessionID, c domain.ReviewComment, reply string) error {
-	_, err := m.Store.Update(ctx, id, func(s *domain.Session) error {
-		i := commentIndex(s, c.ID)
-		if i < 0 {
-			s.Comments = append(s.Comments, domain.PRComment{ReviewComment: c, SentAt: m.now()})
-			i = len(s.Comments) - 1
-		}
-		now := m.now()
-		s.Comments[i].RepliedAt, s.Comments[i].Reply = &now, reply
-		return nil
-	})
-	return err
-}
-
-// MarkReminded records that the agent was reminded about unanswered comments.
-func (m Manager) MarkReminded(ctx context.Context, id domain.SessionID, ids []string) error {
-	_, err := m.Store.Update(ctx, id, func(s *domain.Session) error {
-		for _, x := range ids {
-			if i := commentIndex(s, x); i >= 0 {
-				s.Comments[i].Reminded = true
-			}
-		}
-		s.AddEvent("review", "ORBYTE", fmt.Sprintf("Reminded to answer %d PR comment(s) still without a reply", len(ids)))
-		return nil
-	})
-	return err
-}
-
 func commentIndex(s *domain.Session, id string) int {
 	for i := range s.Comments {
 		if s.Comments[i].ID == id {

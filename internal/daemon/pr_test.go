@@ -145,19 +145,6 @@ func TestOpenMergeRequestPushesBranch(t *testing.T) {
 	}
 	t.Setenv("ORBYTE_AGENT_NAME", "")
 
-	// A reply finds the comment ORBYTE delivered even if the host no longer
-	// lists it, and by its bare number.
-	_ = lifecycle.Manager{Store: st}.TrackComments(ctx, forge.ID, []domain.ReviewComment{{ID: "note-5", Thread: "d5", Author: "yash", Body: "why?"}}, true)
-	if _, err := c.ReplyPR(ctx, "Forge", "5", "Because the refund legs must sum.", false); err != nil {
-		t.Fatal(err)
-	}
-	if last := gl.comments[len(gl.comments)-1]; !strings.HasPrefix(last, "reply note-5 Because") {
-		t.Fatalf("reply %q", last)
-	}
-	if _, err := c.ReplyPR(ctx, "Forge", "comment-99", "x", false); err == nil || !strings.Contains(err.Error(), "Open comments") {
-		t.Fatalf("want a list of open comments, got %v", err)
-	}
-
 	// Agent cap: Forge + one more is the limit.
 	if _, err := c.Spawn(ctx, client.SpawnRequest{Repo: repo, Prompt: "b"}); err != nil {
 		t.Fatal(err)

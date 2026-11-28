@@ -138,12 +138,6 @@ func (c Client) Send(ctx context.Context, ref, msg string) (daemon.SessionDTO, e
 	return out, c.do(ctx, "POST", "/api/v1/sessions/"+esc(ref)+"/send", map[string]string{"message": msg, "from": os.Getenv("ORBYTE_AGENT_NAME")}, &out)
 }
 
-// ReplyPR answers a comment on the session's PR/MR.
-func (c Client) ReplyPR(ctx context.Context, ref, commentID, body string, resolve bool) (daemon.SessionDTO, error) {
-	var out daemon.SessionDTO
-	return out, c.do(ctx, "POST", "/api/v1/sessions/"+esc(ref)+"/pr/reply", map[string]any{"commentId": commentID, "body": body, "resolve": resolve}, &out)
-}
-
 // PRComments lists the open comments on an agent's PR/MR.
 func (c Client) PRComments(ctx context.Context, ref string) (daemon.SessionDTO, []domain.PRComment, error) {
 	var out struct {

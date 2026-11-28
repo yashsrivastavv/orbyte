@@ -94,49 +94,12 @@ func TestReviewComments(t *testing.T) {
 	defer ts.Close()
 	p, _ := New(Config{APIURL: ts.URL, Token: "t"}, ts.Client())
 	got, err := p.ReviewComments(context.Background(), scm.Repo{Path: "acme/api"}, 1)
-	if err != nil || len(got) != 3 || got[0].ID != "review-9" || got[1].ID != "issuecomment-6" || got[2].Path != "a.go" || got[2].Thread != "T1" {
+	if err != nil || len(got) != 2 || got[0].ID != "review-9" || got[1].Path != "a.go" || got[1].Thread != "T1" {
 		t.Fatalf("got %+v %v", got, err)
 	}
 }
 
-func TestReplyAndSkipOwnReplies(t *testing.T) {
-	var posted []string
-	ts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if r.URL.Path == "/graphql" {
-			io.WriteString(w, `{"data":{"repository":{"pullRequest":{"reviewThreads":{"nodes":[{"id":"T1","isResolved":false,"path":"a.py","line":18,"comments":{"nodes":[{"databaseId":5,"body":"what is this file?","author":{"login":"yash"}},{"databaseId":7,"body":"It renders.\n<!-- orbyte-reply -->","author":{"login":"yash"}}]}}]}}}}}`)
-			return
-		}
-		if r.Method == "POST" {
-			b, _ := io.ReadAll(r.Body)
-			posted = append(posted, r.URL.Path+" "+string(b))
-			io.WriteString(w, `{}`)
-			return
-		}
-		switch {
-		case strings.Contains(r.URL.Path, "/issues/"):
-			io.WriteString(w, `[{"id":6,"body":"Answer\n<!-- orbyte-reply -->","user":{"login":"yash"}}]`)
-		case strings.HasSuffix(r.URL.Path, "/comments"):
-			io.WriteString(w, `[{"id":5,"body":"what is this file?","path":"a.py","line":18,"user":{"login":"yash"}}]`)
-		default:
-			io.WriteString(w, `[]`)
-		}
-	}))
-	defer ts.Close()
-	p, _ := New(Config{APIURL: ts.URL, Token: "t"}, ts.Client())
-	repo := scm.Repo{Path: "acme/api"}
-	got, _ := p.ReviewComments(context.Background(), repo, 1)
-	if len(got) != 1 || got[0].ID != "comment-5" {
-		t.Fatalf("own replies must be skipped: %+v", got)
-	}
-	_ = p.Reply(context.Background(), repo, 1, got[0], "It renders the portrait.")
-	_ = p.Reply(context.Background(), repo, 1, domain.ReviewComment{ID: "issuecomment-9", Author: "yash"}, "Done.")
-	if len(posted) != 2 || !strings.HasPrefix(posted[0], "/repos/acme/api/pulls/1/comments/5/replies ") ||
-		!strings.HasPrefix(posted[1], "/repos/acme/api/issues/1/comments ") || !strings.Contains(posted[1], "@yash Done.") {
-		t.Fatalf("posted %v", posted)
-	}
-}
-
-func TestCommentFallsBackAndResolve(t *testing.T) {
+func TestCommentFallsBack(t *testing.T) {
 	var calls []string
 	ts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		b, _ := io.ReadAll(r.Body)
@@ -157,10 +120,29 @@ func TestCommentFallsBackAndResolve(t *testing.T) {
 	if len(calls) != 2 || !strings.Contains(calls[1], "/issues/3/comments") || !strings.Contains(calls[1], "a.go:40") {
 		t.Fatalf("calls %v", calls)
 	}
-	if err := p.Resolve(context.Background(), repo, 3, domain.ReviewComment{Thread: "T1"}); err != nil {
-		t.Fatal(err)
+
+}
+
+func TestThreadRepliesAreMarked(t *testing.T) {
+	ts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/graphql" {
+			io.WriteString(w, `{"data":{"repository":{"pullRequest":{"reviewThreads":{"nodes":[{"id":"T1","isResolved":false,"path":"a.py","line":18,"comments":{"nodes":[
+			 {"databaseId":5,"body":"what is this file?","author":{"login":"yash"}},
+			 {"databaseId":7,"body":"It renders the portrait.","author":{"login":"yash"}},
+			 {"databaseId":8,"body":"Coverage 80%","author":{"login":"codecov","__typename":"Bot"}}]}},
+			 {"id":"T2","isResolved":false,"path":"","line":0,"comments":{"nodes":[{"databaseId":9,"body":"Coverage report","author":{"login":"codecov","__typename":"Bot"}}]}}]}}}}}`)
+			return
+		}
+		io.WriteString(w, `[{"id":1,"state":"COMMENTED","body":"looks fine","user":{"login":"priya"}}]`)
+	}))
+	defer ts.Close()
+	p, _ := New(Config{APIURL: ts.URL, Token: "t"}, ts.Client())
+	got, err := p.ReviewComments(context.Background(), scm.Repo{Path: "a/b"}, 3)
+	if err != nil || len(got) != 3 || got[0].InReply || !got[1].InReply || got[2].Author != "codecov" {
+		t.Fatalf("got %+v %v", got, err)
 	}
-	if !strings.HasPrefix(calls[2], "/graphql ") || !strings.Contains(calls[2], "resolveReviewThread") || !strings.Contains(calls[2], `"T1"`) {
-		t.Fatalf("resolve call %s", calls[2])
+	kept := domain.WithoutAuthorReplies(got, "yash")
+	if len(kept) != 2 || kept[0].ID != "comment-5" {
+		t.Fatalf("the author's reply in the thread should be dropped: %+v", kept)
 	}
 }

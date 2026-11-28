@@ -530,7 +530,7 @@ Your tools are these shell commands:
 - orbyte qa <dev> ["focus"]             a QA agent tests that Dev agent's branch and reports to it
 - orbyte review <dev> ["focus"]         a Review agent reviews that branch and posts its findings on the PR
 - orbyte pr open <name>                 push a Dev agent's branch and open its PR or MR
-- orbyte pr reply <name> <id> "text"    answer a comment on that agent's PR or MR
+- orbyte pr comments <name>             list open comments on that agent's PR or MR
 - orbyte plan start --repo <path> [--issue KEY] [--skip qa,review] "<task>"   a planner proposes tasks
 - orbyte plan show|approve|revise|skip|cancel <KEY> ...
 - orbyte jira ls                        Jira tickets ready for the crew
@@ -544,74 +544,6 @@ Do not approve plans, merge, or stop agents unless the user asked you to.
 
 Use absolute repository paths. Keep replies short: who is doing what, and what needs the user.
 Reply "Ready." now and wait for the user's first instruction.`
-
-// ReplyPR answers a comment on the agent's PR/MR, in the comment's thread.
-// The reply is signed with the agent's name and carries a hidden marker so
-// ORBYTE never forwards it back as a new comment.
-func (m Manager) ReplyPR(ctx context.Context, ref, commentID, body string, resolve bool) (domain.Session, error) {
-	s, err := m.Resolve(ctx, ref)
-	if err != nil {
-		return domain.Session{}, err
-	}
-	body = strings.TrimSpace(body)
-	if body == "" {
-		return s, errors.New("the reply is empty")
-	}
-	if s.PR == nil {
-		return s, fmt.Errorf("%s has no pull request yet", s.Name)
-	}
-	repo, err := scm.ParseRemote(s.RemoteURL)
-	if err != nil {
-		return s, err
-	}
-	prov, err := m.SCM.For(repo)
-	if err != nil {
-		return s, err
-	}
-	comments, err := prov.ReviewComments(ctx, repo, s.PR.Number)
-	if err != nil {
-		return s, err
-	}
-	found, ok := domain.MatchComment(comments, commentID)
-	if !ok {
-		// Not in the host's current list (paging, an outdated line): fall
-		// back to the comment as ORBYTE delivered it, which is enough to reply.
-		var tracked []domain.ReviewComment
-		for _, c := range s.Comments {
-			tracked = append(tracked, c.ReviewComment)
-		}
-		found, ok = domain.MatchComment(tracked, commentID)
-	}
-	if !ok {
-		var ids []string
-		for _, c := range comments {
-			ids = append(ids, c.ID+" ("+c.From()+")")
-		}
-		open := "none"
-		if len(ids) > 0 {
-			open = strings.Join(ids, ", ")
-		}
-		return s, fmt.Errorf("no comment %q on %s's %s #%d. Open comments: %s", commentID, s.Name, kindLabel(s.PR), s.PR.Number, open)
-	}
-	to := &found
-	signed := fmt.Sprintf("%s\n\n<sub>%s (%s agent) via ORBYTE</sub>\n%s", body, s.Name, s.Role.Label(), domain.ReplyMarker)
-	if err := prov.Reply(ctx, repo, s.PR.Number, *to, signed); err != nil {
-		return s, err
-	}
-	_ = m.Lifecycle.MarkReplied(ctx, s.ID, *to, body)
-	where, done := "", ""
-	if w := to.Where(); w != "" {
-		where = " (" + w + ")"
-	}
-	if resolve && to.Thread != "" {
-		if err := prov.Resolve(ctx, repo, s.PR.Number, *to); err != nil {
-			return s, fmt.Errorf("replied, but could not resolve the thread: %w", err)
-		}
-		done = " and resolved the thread"
-	}
-	m.Lifecycle.AddEvent(ctx, s.ID, "review", s.Name, "Replied on the PR to "+to.Author+where+done+": "+body)
-	return m.Store.Get(ctx, s.ID)
-}
 
 // CommentRequest is a comment one agent (usually Review) leaves on another
 // agent's PR/MR.
@@ -755,13 +687,6 @@ func (m Manager) SetModel(ctx context.Context, ref, model string, force bool) (d
 	})
 }
 
-func kindLabel(pr *domain.PullRequest) string {
-	if pr != nil && pr.Provider == "gitlab" {
-		return "MR"
-	}
-	return "PR"
-}
-
 // PRComments lists the open comments on an agent's PR/MR with what ORBYTE
 // knows about each: sent, answered.
 func (m Manager) PRComments(ctx context.Context, ref string) (domain.Session, []domain.PRComment, error) {
@@ -784,6 +709,7 @@ func (m Manager) PRComments(ctx context.Context, ref string) (domain.Session, []
 	if err != nil {
 		return s, nil, err
 	}
+	comments = domain.WithoutAuthorReplies(comments, s.PR.Author)
 	out := make([]domain.PRComment, 0, len(comments))
 	for _, c := range comments {
 		pc := domain.PRComment{ReviewComment: c}

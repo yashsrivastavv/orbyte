@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"net/url"
 	"strconv"
 	"strings"
 	"sync"
@@ -170,10 +171,11 @@ func (o *Observer) reactConflict(ctx context.Context, s domain.Session, pr domai
 	return o.Lifecycle.RecordConflict(ctx, s.ID, pr.HeadSHA)
 }
 
-// reactReviews forwards PR comments the agent has not seen yet, one batch at
-// a time and only between steps, so a comment is never lost among other
-// messages. A comment still without a reply after the agent's next turn gets
-// one reminder.
+// reactReviews forwards PR comments the way agent-orchestrator does: each
+// new comment as its own message as soon as it is seen, even mid-step (Claude
+// Code queues it), but never while the agent is waiting on you or starting.
+// Replies by the PR's author inside a thread are the agent answering (it
+// posts with that account) and are left out; a resolved thread is done.
 func (o *Observer) reactReviews(ctx context.Context, s domain.Session, prov scm.Provider, repo scm.Repo, pr domain.PullRequest) error {
 	if pr.State != domain.PROpen || s.Terminated {
 		o.note(s.ID, func(w *Watch) { w.Held = "" })
@@ -183,110 +185,43 @@ func (o *Observer) reactReviews(ctx context.Context, s domain.Session, prov scm.
 	if err != nil {
 		return err
 	}
+	comments = domain.WithoutAuthorReplies(comments, pr.Author)
 	seen := map[string]bool{}
 	for _, id := range s.SeenComments {
 		seen[id] = true
 	}
-	tracked := map[string]bool{}
-	for _, c := range s.Comments {
-		tracked[c.ID] = true
-	}
-	var fresh, legacy []domain.ReviewComment
+	var fresh []domain.ReviewComment
 	for _, c := range comments {
-		switch {
-		case !seen[c.ID]:
+		if !seen[c.ID] {
 			fresh = append(fresh, c)
-		case !tracked[c.ID]:
-			legacy = append(legacy, c)
 		}
 	}
-	if len(legacy) > 0 {
-		if err := o.Lifecycle.AdoptComments(ctx, s.ID, legacy); err != nil {
-			return err
-		}
-		if s, err = o.Store.Get(ctx, s.ID); err != nil {
-			return err
-		}
-	}
-	if len(fresh) > 0 {
-		// Like a person leaving comments: each one goes to the agent as it
-		// is posted, even mid-step (Claude Code queues it for the next turn),
-		// except while the agent is waiting on you or still starting.
-		if !free(s) || s.Activity == domain.ActivityStarting {
-			why := "has started"
-			if s.Activity.NeedsInput() {
-				why = "has its answer from you"
-			}
-			held := fmt.Sprintf("%d new comment(s) on %s #%d are waiting. ORBYTE sends them once %s %s.", len(fresh), kindOf(pr), pr.Number, s.Name, why)
-			if old := o.note(s.ID, func(w *Watch) { w.Held = held }); old.Held != held {
-				o.Log.Info("review comments held", "session", s.ID, "name", s.Name, "count", len(fresh), "activity", s.Activity)
-			}
-			return nil
-		}
+	if len(fresh) == 0 {
 		o.note(s.ID, func(w *Watch) { w.Held = "" })
-		for _, c := range fresh {
-			if err := o.Sender.Send(ctx, s.Runtime, FormatReview(pr, []domain.ReviewComment{c})); err != nil {
-				return fmt.Errorf("send comment to %s: %w", s.Name, err)
-			}
-			if err := o.Lifecycle.TrackComments(ctx, s.ID, []domain.ReviewComment{c}, true); err != nil {
-				return err
-			}
+		return nil
+	}
+	if !free(s) || s.Activity == domain.ActivityStarting {
+		why := "has started"
+		if s.Activity.NeedsInput() {
+			why = "has its answer from you"
 		}
-		o.Log.Info("sent PR comments", "session", s.ID, "name", s.Name, "count", len(fresh))
+		held := fmt.Sprintf("%d new comment(s) on %s #%d are waiting. ORBYTE sends them once %s %s.", len(fresh), kindOf(pr), pr.Number, s.Name, why)
+		if old := o.note(s.ID, func(w *Watch) { w.Held = held }); old.Held != held {
+			o.Log.Info("review comments held", "session", s.ID, "name", s.Name, "count", len(fresh), "activity", s.Activity)
+		}
 		return nil
 	}
 	o.note(s.ID, func(w *Watch) { w.Held = "" })
-
-	open := map[string]bool{}
-	for _, c := range comments {
-		open[c.ID] = true
-	}
-	var due []domain.PRComment
-	var ids []string
-	for _, c := range s.Comments {
-		if open[c.ID] && !c.SentAt.IsZero() && c.RepliedAt == nil && !c.Reminded && s.Turns > c.SentTurn {
-			due = append(due, c)
-			ids = append(ids, c.ID)
+	for _, c := range fresh {
+		if err := o.Sender.Send(ctx, s.Runtime, FormatReview(pr, repo, c)); err != nil {
+			return fmt.Errorf("send comment to %s: %w", s.Name, err)
+		}
+		if err := o.Lifecycle.TrackComments(ctx, s.ID, []domain.ReviewComment{c}, true); err != nil {
+			return err
 		}
 	}
-	if len(due) == 0 || !between(s) {
-		return nil
-	}
-	if len(due) > 10 {
-		due, ids = due[len(due)-10:], ids[len(ids)-10:]
-	}
-	if err := o.Sender.Send(ctx, s.Runtime, FormatReminder(pr, due)); err != nil {
-		return fmt.Errorf("remind %s: %w", s.Name, err)
-	}
-	o.Log.Info("reminded about unanswered comments", "session", s.ID, "name", s.Name, "count", len(due))
-	return o.Lifecycle.MarkReminded(ctx, s.ID, ids)
-}
-
-// between reports whether the agent is idle between turns: the moment a
-// message becomes its own next turn instead of being mixed into a running one.
-func between(s domain.Session) bool {
-	return free(s) && s.Activity == domain.ActivityIdle
-}
-
-// FormatReminder asks the agent to answer comments it has not replied to.
-func FormatReminder(pr domain.PullRequest, cs []domain.PRComment) string {
-	var b strings.Builder
-	fmt.Fprintf(&b, "These comments on your %s #%d (%s) still have no reply on the %s:\n", kindOf(pr), pr.Number, pr.URL, kindOf(pr))
-	for i, c := range cs {
-		where := ""
-		if w := c.Where(); w != "" {
-			where = " on " + w
-		}
-		body := c.Text()
-		if len(body) > 600 {
-			body = body[:600] + " [...]"
-		}
-		fmt.Fprintf(&b, "\n%d. [%s] %s%s:\n%s\n", i+1, c.ID, c.From(), where, body)
-	}
-	b.WriteString("\nIf a comment asks for a change you have not made, make it, run the tests, commit and push, then reply and resolve with:\n  orbyte pr reply <id> \"Fixed in <commit>: <what changed>\" --resolve\n" +
-		"Answer a question with orbyte pr reply <id> \"...\" and leave it open. If you already handled one, reply saying how. Use the id in [brackets] exactly; orbyte pr comments lists them. " +
-		"If orbyte pr reply fails, show the error to the user; do not post with gh or glab.")
-	return b.String()
+	o.Log.Info("sent PR comments", "session", s.ID, "name", s.Name, "count", len(fresh))
+	return nil
 }
 
 // react sends a failing-CI message to the agent, once per failure signature,
@@ -363,28 +298,34 @@ func FormatConflict(pr domain.PullRequest) string {
 		"Use git push --force-with-lease if you rebased.", kindOf(pr), pr.Number, pr.URL)
 }
 
-// FormatReview is the message sent with new PR/MR comments (one at a time).
-func FormatReview(pr domain.PullRequest, comments []domain.ReviewComment) string {
+// FormatReview is the message for one new PR/MR comment, with the exact
+// gh or glab commands to answer it in its thread and resolve the thread.
+func FormatReview(pr domain.PullRequest, repo scm.Repo, c domain.ReviewComment) string {
 	const maxBody = 1500
 	var b strings.Builder
-	noun := "A new comment"
-	if len(comments) > 1 {
-		noun = "New comments"
+	where := ""
+	if w := c.Where(); w != "" {
+		where = " on " + w
 	}
-	fmt.Fprintf(&b, "%s on your %s #%d (%s):\n", noun, kindOf(pr), pr.Number, pr.URL)
-	for i, c := range comments {
-		where := ""
-		if w := c.Where(); w != "" {
-			where = " on " + w
-		}
-		body := c.Text()
-		if len(body) > maxBody {
-			body = body[:maxBody] + " [...]"
-		}
-		fmt.Fprintf(&b, "\n%d. [%s] %s%s:\n%s\n", i+1, c.ID, c.From(), where, body)
+	body := c.Text()
+	if len(body) > maxBody {
+		body = body[:maxBody] + " [...]"
 	}
-	b.WriteString("\nIf it asks for a change: make it, run the tests, commit and push, then reply and resolve with:\n" +
-		"  orbyte pr reply <id> \"Fixed in <commit>: <what changed>\" --resolve\n" +
-		"If it is a question, answer with orbyte pr reply <id> \"...\" and leave it open. Use the id in [brackets]. Do not use gh or glab to comment.")
+	fmt.Fprintf(&b, "New comment on your %s #%d (%s) from %s%s:\n%s\n\n", kindOf(pr), pr.Number, pr.URL, c.From(), where, body)
+	b.WriteString("Address it: if it asks for a change, make it, run the tests, commit and push. Then answer in its thread")
+	switch {
+	case pr.Provider == "gitlab" && c.Thread != "":
+		project := url.PathEscape(repo.Path)
+		fmt.Fprintf(&b, ":\n  glab api --method POST \"projects/%s/merge_requests/%d/discussions/%s/notes\" -f body='<what you changed, or your answer>'\n", project, pr.Number, c.Thread)
+		fmt.Fprintf(&b, "and, once it is fixed, resolve the thread:\n  glab api --method PUT \"projects/%s/merge_requests/%d/discussions/%s?resolved=true\"\n", project, pr.Number, c.Thread)
+	case strings.HasPrefix(c.ID, "comment-"):
+		fmt.Fprintf(&b, ":\n  gh api repos/%s/pulls/%d/comments/%s/replies -f body='<what you changed, or your answer>'\n", repo.Path, pr.Number, strings.TrimPrefix(c.ID, "comment-"))
+		if c.Thread != "" {
+			fmt.Fprintf(&b, "and, once it is fixed, resolve the thread:\n  gh api graphql -f query='mutation { resolveReviewThread(input: {threadId: \"%s\"}) { thread { isResolved } } }'\n", c.Thread)
+		}
+	default:
+		fmt.Fprintf(&b, " with a comment on the %s:\n  gh pr comment %d --body '<what you changed>'\n", kindOf(pr), pr.Number)
+	}
+	b.WriteString("Leave a question's thread open for the person who asked. Always reply inside the thread, never as a new top-level comment.")
 	return b.String()
 }

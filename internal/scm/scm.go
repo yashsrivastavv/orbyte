@@ -46,12 +46,6 @@ type Provider interface {
 	// ReviewComments returns open review remarks: inline comments and review
 	// summaries on GitHub, unresolved discussion notes on GitLab.
 	ReviewComments(ctx context.Context, repo Repo, number int) ([]domain.ReviewComment, error)
-	// Reply answers a comment: in its thread when the host has threads,
-	// otherwise as a new comment on the PR/MR.
-	Reply(ctx context.Context, repo Repo, number int, to domain.ReviewComment, body string) error
-	// Resolve marks a comment's thread resolved (no-op for comments that
-	// have no thread, such as GitHub Conversation comments).
-	Resolve(ctx context.Context, repo Repo, number int, c domain.ReviewComment) error
 	// Comment posts a new comment: on a line of the diff when path and line
 	// are set (falling back to a general comment naming the line if the host
 	// refuses), otherwise on the PR/MR as a whole.

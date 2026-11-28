@@ -72,7 +72,7 @@ worktree with uncommitted changes and never types into an agent that is waiting 
 | Jira | List tickets by JQL, start an agent from a ticket, optionally move the ticket and comment |
 | PRs and MRs | GitHub and GitLab (gitlab.com or self-hosted): the agent runs `orbyte pr open`, ORBYTE pushes and opens it, links it on the Jira ticket |
 | CI feedback | Every 30 s ORBYTE checks CI; a failure goes to the agent that wrote the code, with the job's log tail, once per failure |
-| Review feedback | New PR/MR comments go to the agent that wrote the code, which answers each one in its thread; merge conflicts trigger a rebase request |
+| Review feedback | New PR/MR comments go to the agent that wrote the code, one at a time; it fixes, replies in the thread and resolves it with gh or glab; merge conflicts trigger a rebase request |
 | Core, the orchestrator | One permanent agent you talk to (`orbyte core "…"` or Talk to Core in the app). It starts, instructs and hands off workers through the `orbyte` CLI, and ORBYTE tells it whenever a worker needs input, fails CI, finishes, gets a green PR or merges |
 | Core planner | `orbyte plan start --issue PAY-142`: Core reads the ticket and code and proposes Dev, QA and Review tasks; nothing starts until you approve; each task starts when the ones it depends on are done |
 | QA and Review agents | `orbyte qa Forge` and `orbyte review Forge` start an agent on Forge's branch that sends its findings to Forge (`ORBYTE_AUTO_REVIEW=1` reviews every new PR) |
@@ -231,16 +231,19 @@ Review findings live on the PR or MR, like a person's review: the Review agent p
 diff) and closes with `orbyte pr comment <dev> --summary "..."`. Before the Dev agent has opened its
 PR, the same commands deliver to its terminal.
 
-Every comment on the PR or MR, from people or the Review agent, reaches the agent that owns the
-branch as soon as ORBYTE sees it (it checks every 30s), one message per comment, including
-mid-step (Claude Code queues it for the next turn). Only an agent that is waiting on you, or still
-starting, has comments held until it is free. This covers line comments, review summaries and
-Conversation comments on GitHub, threads and plain comments on GitLab. For each one the agent
-makes the change, pushes, then replies and resolves the thread with
-`orbyte pr reply <id> "Fixed in <commit>: ..." --resolve`, or just answers a question with
-`orbyte pr reply <id> "..."`. A resolved thread is done; a comment still without a reply after the
-agent's next turn gets one reminder. If the PR or MR has merge conflicts, the agent is asked to
-rebase.
+Comments reach the agent that owns the branch the way agent-orchestrator does it: as soon as ORBYTE
+sees one (it checks every 30s), one message per comment, including mid-step (Claude Code queues it
+for the next turn). Only an agent that is waiting on you, or still starting, has comments held until
+it is free. ORBYTE reads unresolved review threads and change requests on GitHub, and unresolved
+threads and plain comments on GitLab; comments in GitHub's Conversation tab are not read.
+
+Each message carries the `gh` or `glab` commands for that comment's thread. The agent makes the
+change, pushes, replies inside the thread and resolves it; a question gets an answer and stays open
+for you. A resolved thread is done. Agents post with your account, so replies by the PR's author
+inside a thread are taken as the agent's and are not forwarded (your own follow-up replies in a
+thread included; start a new comment for new feedback). Agents need `gh` and, for GitLab, `glab`
+installed and logged in (`glab auth login --hostname gitlab.yourco.com` for self-hosted GitLab).
+If the PR or MR has merge conflicts, the agent is asked to rebase.
 
 ## Pull requests, merge requests and CI
 

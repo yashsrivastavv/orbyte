@@ -2,7 +2,6 @@ package domain
 
 import (
 	"fmt"
-	"regexp"
 	"sort"
 	"strings"
 	"time"
@@ -39,6 +38,8 @@ type Check struct {
 
 // PullRequest is the durable PR/MR fact a session owns. "PR" covers GitLab MRs too.
 type PullRequest struct {
+	// Author is who opened it; agents post with this account.
+	Author     string    `json:"author,omitempty"`
 	Provider   string    `json:"provider"` // github | gitlab
 	Number     int       `json:"number"`   // PR number or MR iid
 	URL        string    `json:"url"`
@@ -85,8 +86,11 @@ type ReviewComment struct {
 	Path   string `json:"path,omitempty"`
 	Line   int    `json:"line,omitempty"`
 	URL    string `json:"url,omitempty"`
-	// Thread is the GitLab discussion a note belongs to, for replies.
+	// Thread is the review thread (GitHub) or discussion (GitLab) it is in.
 	Thread string `json:"thread,omitempty"`
+	// InReply is true for a reply inside a thread, false for the comment
+	// that started it.
+	InReply bool `json:"inReply,omitempty"`
 }
 
 // ReplyMarker is hidden in every reply ORBYTE posts, so a reply is never
@@ -105,11 +109,8 @@ func Forwardable(body string) bool {
 // PRComment follows one comment on the agent's PR/MR.
 type PRComment struct {
 	ReviewComment
-	SentAt    time.Time  `json:"sentAt,omitempty"`
-	SentTurn  int        `json:"sentTurn"`
-	Reminded  bool       `json:"reminded,omitempty"`
-	RepliedAt *time.Time `json:"repliedAt,omitempty"`
-	Reply     string     `json:"reply,omitempty"`
+	SentAt   time.Time `json:"sentAt,omitempty"`
+	SentTurn int       `json:"sentTurn"`
 }
 
 // Where is "path:line", "path", or "" for a comment on the whole PR.
@@ -152,40 +153,21 @@ func (c ReviewComment) Text() string {
 	return strings.TrimSpace(b)
 }
 
-var commentRefPatterns = []struct {
-	re     *regexp.Regexp
-	prefix string
-}{
-	{regexp.MustCompile(`#discussion_r(\d+)`), "comment-"},
-	{regexp.MustCompile(`#issuecomment-(\d+)`), "issuecomment-"},
-	{regexp.MustCompile(`#pullrequestreview-(\d+)`), "review-"},
-	{regexp.MustCompile(`#note_(\d+)`), "note-"},
-}
-
-// MatchComment finds the comment a person or agent meant: its id as ORBYTE
-// shows it ("comment-123", "[comment-123]"), the bare number ("123",
-// "#123"), or the comment's link on GitHub or GitLab.
-func MatchComment(cs []ReviewComment, ref string) (ReviewComment, bool) {
-	ref = strings.TrimSpace(ref)
-	for _, p := range commentRefPatterns {
-		if m := p.re.FindStringSubmatch(ref); m != nil {
-			ref = p.prefix + m[1]
-			break
-		}
+// WithoutAuthorReplies drops the PR author's replies inside threads, as
+// agent-orchestrator does. Agents post with the author's account, so such a
+// reply is the agent answering feedback, not feedback for it. A thread the
+// author starts is kept: that is the author reviewing their own PR.
+func WithoutAuthorReplies(cs []ReviewComment, author string) []ReviewComment {
+	author = strings.ToLower(strings.TrimPrefix(strings.TrimSpace(author), "@"))
+	if author == "" {
+		return cs
 	}
-	ref = strings.Trim(ref, "[]#() ")
+	out := make([]ReviewComment, 0, len(cs))
 	for _, c := range cs {
-		if c.ID == ref {
-			return c, true
+		if c.InReply && strings.EqualFold(strings.TrimPrefix(c.Author, "@"), author) {
+			continue
 		}
+		out = append(out, c)
 	}
-	if ref == "" || strings.Trim(ref, "0123456789") != "" {
-		return ReviewComment{}, false
-	}
-	for _, c := range cs {
-		if i := strings.LastIndexByte(c.ID, '-'); i >= 0 && c.ID[i+1:] == ref {
-			return c, true
-		}
-	}
-	return ReviewComment{}, false
+	return out
 }

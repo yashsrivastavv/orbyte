@@ -66,7 +66,10 @@ type glMR struct {
 	WIP          bool   `json:"work_in_progress"`
 	HasConflicts bool   `json:"has_conflicts"`
 	SHA          string `json:"sha"`
-	DiffRefs     *struct {
+	Author       struct {
+		Username string `json:"username"`
+	} `json:"author"`
+	DiffRefs *struct {
 		BaseSHA  string `json:"base_sha"`
 		HeadSHA  string `json:"head_sha"`
 		StartSHA string `json:"start_sha"`
@@ -115,7 +118,7 @@ func (p *Provider) Observe(ctx context.Context, r scm.Repo, iid int) (domain.Pul
 	if err := p.c.JSON(ctx, "GET", p.project(r, fmt.Sprintf("/merge_requests/%d", iid)), nil, &mr); err != nil {
 		return domain.PullRequest{}, err
 	}
-	pr := domain.PullRequest{Provider: "gitlab", Number: mr.IID, URL: mr.WebURL, Title: mr.Title,
+	pr := domain.PullRequest{Provider: "gitlab", Author: mr.Author.Username, Number: mr.IID, URL: mr.WebURL, Title: mr.Title,
 		Draft: mr.Draft || mr.WIP, HeadSHA: mr.SHA, State: domain.PROpen, CI: domain.CINone, ObservedAt: time.Now(),
 		Conflict: mr.HasConflicts}
 	switch mr.State {
@@ -200,13 +203,13 @@ func (p *Provider) ReviewComments(ctx context.Context, r scm.Repo, iid int) ([]d
 	}
 	var out []domain.ReviewComment
 	for _, d := range discussions {
-		for _, n := range d.Notes {
+		for i, n := range d.Notes {
 			// Threads count until resolved; a plain comment on the MR
-			// (individual_note) counts once, like a GitHub conversation comment.
+			// (individual_note) counts once.
 			if n.System || n.Resolved || !domain.Forwardable(n.Body) || (!n.Resolvable && !d.Individual) {
 				continue
 			}
-			c := domain.ReviewComment{ID: fmt.Sprintf("note-%d", n.ID), Author: n.Author.Username, Body: n.Body, Thread: d.ID}
+			c := domain.ReviewComment{ID: fmt.Sprintf("note-%d", n.ID), Author: n.Author.Username, Body: n.Body, Thread: d.ID, InReply: i > 0}
 			if n.Position != nil {
 				c.Path, c.Line = n.Position.NewPath, n.Position.NewLine
 			}
@@ -214,22 +217,6 @@ func (p *Provider) ReviewComments(ctx context.Context, r scm.Repo, iid int) ([]d
 		}
 	}
 	return out, nil
-}
-
-// Reply answers a note in its discussion thread.
-func (p *Provider) Reply(ctx context.Context, r scm.Repo, iid int, to domain.ReviewComment, body string) error {
-	if to.Thread == "" {
-		return p.c.JSON(ctx, "POST", p.project(r, fmt.Sprintf("/merge_requests/%d/notes", iid)), map[string]string{"body": body}, nil)
-	}
-	return p.c.JSON(ctx, "POST", p.project(r, fmt.Sprintf("/merge_requests/%d/discussions/%s/notes", iid, url.PathEscape(to.Thread))), map[string]string{"body": body}, nil)
-}
-
-// Resolve marks a note's discussion resolved.
-func (p *Provider) Resolve(ctx context.Context, r scm.Repo, iid int, c domain.ReviewComment) error {
-	if c.Thread == "" {
-		return nil
-	}
-	return p.c.JSON(ctx, "PUT", p.project(r, fmt.Sprintf("/merge_requests/%d/discussions/%s?resolved=true", iid, url.PathEscape(c.Thread))), nil, nil)
 }
 
 // Comment starts a discussion on a line of the MR's diff, or on the MR.

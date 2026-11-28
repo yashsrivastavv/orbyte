@@ -308,23 +308,6 @@ func (s *Server) Handler() http.Handler {
 		}
 		writeJSON(w, 200, map[string]any{"session": s.dto(res.Session), "worktreeRemoved": res.WorktreeRemoved, "note": res.WorktreeNote})
 	})
-	mux.HandleFunc("POST /api/v1/sessions/{ref}/pr/reply", func(w http.ResponseWriter, r *http.Request) {
-		var req struct {
-			CommentID, Body string
-			Resolve         bool
-		}
-		if err := decode(r, &req); err != nil {
-			writeErr(w, err)
-			return
-		}
-		x, err := s.Sessions.ReplyPR(r.Context(), r.PathValue("ref"), req.CommentID, req.Body, req.Resolve)
-		if err != nil {
-			s.Log.Warn("pr reply failed", "session", r.PathValue("ref"), "comment", req.CommentID, "err", err)
-			writeErr(w, err)
-			return
-		}
-		writeJSON(w, 200, s.dto(x))
-	})
 	mux.HandleFunc("GET /api/v1/sessions/{ref}/pr/comments", func(w http.ResponseWriter, r *http.Request) {
 		x, cs, err := s.Sessions.PRComments(r.Context(), r.PathValue("ref"))
 		if err != nil {

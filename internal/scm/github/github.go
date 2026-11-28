@@ -74,10 +74,13 @@ type ghPR struct {
 	Head           struct {
 		SHA string `json:"sha"`
 	} `json:"head"`
+	User struct {
+		Login string `json:"login"`
+	} `json:"user"`
 }
 
 func (g ghPR) domain() domain.PullRequest {
-	pr := domain.PullRequest{Provider: "github", Number: g.Number, URL: g.HTMLURL, Title: g.Title, Draft: g.Draft, HeadSHA: g.Head.SHA, State: domain.PROpen, CI: domain.CINone,
+	pr := domain.PullRequest{Provider: "github", Author: g.User.Login, Number: g.Number, URL: g.HTMLURL, Title: g.Title, Draft: g.Draft, HeadSHA: g.Head.SHA, State: domain.PROpen, CI: domain.CINone,
 		Conflict: g.MergeableState == "dirty"}
 	switch {
 	case g.MergedAt != nil:
@@ -168,10 +171,10 @@ func (p *Provider) LogTail(ctx context.Context, r scm.Repo, c domain.Check, line
 }
 
 // ReviewComments returns inline review comments and the bodies of reviews
-// ReviewComments returns what still needs the agent: comments in unresolved
-// review threads (from GraphQL, which knows about resolution), review
-// summaries, and Conversation comments. Bots and ORBYTE's own replies and
-// summaries are left out.
+// ReviewComments returns what needs the agent, as agent-orchestrator reads
+// it: comments in unresolved review threads (GraphQL knows resolution) and
+// reviews that request changes. Comments in the Conversation tab are not
+// read. Bots are left out unless they point at a line.
 func (p *Provider) ReviewComments(ctx context.Context, r scm.Repo, number int) ([]domain.ReviewComment, error) {
 	threads, err := p.threads(ctx, r, number)
 	if err != nil {
@@ -187,28 +190,12 @@ func (p *Provider) ReviewComments(ctx context.Context, r scm.Repo, number int) (
 	if err := p.c.JSON(ctx, "GET", p.repoURL(r, fmt.Sprintf("/pulls/%d/reviews?per_page=100", number)), nil, &reviews); err != nil {
 		return nil, err
 	}
-	// Comments in the PR's Conversation tab are issue comments on GitHub.
-	var talk []struct {
-		ID      int64                        `json:"id"`
-		Body    string                       `json:"body"`
-		HTMLURL string                       `json:"html_url"`
-		User    struct{ Login, Type string } `json:"user"`
-	}
-	if err := p.c.JSON(ctx, "GET", p.repoURL(r, fmt.Sprintf("/issues/%d/comments?per_page=100", number)), nil, &talk); err != nil {
-		return nil, err
-	}
 	var out []domain.ReviewComment
 	for _, rv := range reviews {
-		if !domain.Forwardable(rv.Body) || rv.User.Type == "Bot" || (rv.State != "CHANGES_REQUESTED" && rv.State != "COMMENTED") {
+		if rv.State != "CHANGES_REQUESTED" || !domain.Forwardable(rv.Body) || rv.User.Type == "Bot" {
 			continue
 		}
 		out = append(out, domain.ReviewComment{ID: fmt.Sprintf("review-%d", rv.ID), Author: rv.User.Login, Body: rv.Body, URL: rv.HTMLURL})
-	}
-	for _, c := range talk {
-		if !domain.Forwardable(c.Body) || c.User.Type == "Bot" {
-			continue
-		}
-		out = append(out, domain.ReviewComment{ID: fmt.Sprintf("issuecomment-%d", c.ID), Author: c.User.Login, Body: c.Body, URL: c.HTMLURL})
 	}
 	return append(out, threads...), nil
 }
@@ -263,12 +250,13 @@ func (p *Provider) threads(ctx context.Context, r scm.Repo, number int) ([]domai
 		if t.IsResolved {
 			continue
 		}
-		for _, c := range t.Comments.Nodes {
-			if !domain.Forwardable(c.Body) || c.Author.Typename == "Bot" {
+		for i, c := range t.Comments.Nodes {
+			bot := c.Author.Typename == "Bot"
+			if !domain.Forwardable(c.Body) || (bot && (t.Path == "" || t.Line == 0)) {
 				continue
 			}
 			out = append(out, domain.ReviewComment{ID: fmt.Sprintf("comment-%d", c.DatabaseID), Author: c.Author.Login, Body: c.Body,
-				Path: t.Path, Line: t.Line, URL: c.URL, Thread: t.ID})
+				Path: t.Path, Line: t.Line, URL: c.URL, Thread: t.ID, InReply: i > 0})
 		}
 	}
 	return out, nil
@@ -286,26 +274,6 @@ func (p *Provider) graphql(ctx context.Context, query string, vars map[string]an
 	return p.c.JSON(ctx, "POST", p.graphqlURL(), map[string]any{"query": query, "variables": vars}, out)
 }
 
-// Resolve marks a review thread resolved.
-func (p *Provider) Resolve(ctx context.Context, r scm.Repo, number int, c domain.ReviewComment) error {
-	if c.Thread == "" {
-		return nil
-	}
-	var res struct {
-		Errors []struct {
-			Message string `json:"message"`
-		} `json:"errors"`
-	}
-	const m = `mutation($id:ID!){resolveReviewThread(input:{threadId:$id}){thread{isResolved}}}`
-	if err := p.graphql(ctx, m, map[string]any{"id": c.Thread}, &res); err != nil {
-		return err
-	}
-	if len(res.Errors) > 0 {
-		return fmt.Errorf("github: resolve thread: %s", res.Errors[0].Message)
-	}
-	return nil
-}
-
 // Comment posts on a line of the PR's diff, or on the PR as a whole.
 func (p *Provider) Comment(ctx context.Context, r scm.Repo, pr domain.PullRequest, path string, line int, body string) error {
 	if path != "" && line > 0 && pr.HeadSHA != "" {
@@ -321,16 +289,4 @@ func (p *Provider) Comment(ctx context.Context, r scm.Repo, pr domain.PullReques
 		body = fmt.Sprintf("**%s**\n\n%s", path, body)
 	}
 	return p.c.JSON(ctx, "POST", p.repoURL(r, fmt.Sprintf("/issues/%d/comments", pr.Number)), map[string]string{"body": body}, nil)
-}
-
-// Reply answers a line comment in its thread; anything else gets a new
-// comment in the Conversation tab that mentions the author.
-func (p *Provider) Reply(ctx context.Context, r scm.Repo, number int, to domain.ReviewComment, body string) error {
-	if id, ok := strings.CutPrefix(to.ID, "comment-"); ok {
-		return p.c.JSON(ctx, "POST", p.repoURL(r, fmt.Sprintf("/pulls/%d/comments/%s/replies", number, id)), map[string]string{"body": body}, nil)
-	}
-	if to.Author != "" {
-		body = "@" + to.Author + " " + body
-	}
-	return p.c.JSON(ctx, "POST", p.repoURL(r, fmt.Sprintf("/issues/%d/comments", number)), map[string]string{"body": body}, nil)
 }
