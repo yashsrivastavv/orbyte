@@ -127,7 +127,10 @@ func (r Runtime) Send(ctx context.Context, name, text string) error {
 // Keys presses one of a small set of keys, used to answer Claude Code's
 // permission and choice menus from the UI.
 func (r Runtime) Keys(ctx context.Context, name, key string) error {
-	allowed := map[string]bool{"1": true, "2": true, "3": true, "Escape": true, "Enter": true, "Up": true, "Down": true}
+	allowed := map[string]bool{"Escape": true, "Enter": true, "Up": true, "Down": true, "Left": true, "Right": true, "Tab": true, "s": true}
+	for d := '1'; d <= '9'; d++ {
+		allowed[string(d)] = true
+	}
 	if !allowed[key] {
 		return fmt.Errorf("key %q is not allowed", key)
 	}
@@ -199,7 +202,8 @@ func IsRule(l string) bool {
 		return false
 	}
 	for _, r := range l {
-		if !strings.ContainsRune("─━═-╌┄", r) {
+		// Box drawing and block elements (─ ━ ═ ▔ ▁ …), or plain dashes.
+		if !(r >= 0x2500 && r <= 0x259F) && r != '-' && r != '_' {
 			return false
 		}
 	}

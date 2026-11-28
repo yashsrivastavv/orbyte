@@ -144,6 +144,28 @@ func TestCrewFlowEndToEnd(t *testing.T) {
 		t.Fatal(err)
 	}
 
+	// Switching model restarts the agent with its conversation kept.
+	_ = c.Hook(ctx, string(forge.ID), "claude-code", "pre-tool-use")
+	if _, err := c.SetModel(ctx, "forge", "sonnet", false); err == nil {
+		t.Fatal("switching mid-step needs force")
+	}
+	if _, err := c.SetModel(ctx, "forge", "--bad", true); err == nil {
+		t.Fatal("bad model accepted")
+	}
+	m, err := c.SetModel(ctx, "forge", "sonnet", true)
+	if err != nil || m.Model != "sonnet" || m.Status != domain.StatusStarting {
+		t.Fatalf("set model: %v %+v", err, m)
+	}
+	for i := 0; i < 40; i++ {
+		if alive, _ := rt.Alive(ctx, forge.Runtime); alive {
+			break
+		}
+		time.Sleep(50 * time.Millisecond)
+	}
+	if alive, _ := rt.Alive(ctx, forge.Runtime); !alive {
+		t.Fatal("agent was not restarted")
+	}
+
 	// A dirty worktree survives kill --rm-worktree.
 	if err := os.WriteFile(filepath.Join(forge.Worktree, "fix.go"), []byte("package x\n"), 0o644); err != nil {
 		t.Fatal(err)

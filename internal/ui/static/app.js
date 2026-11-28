@@ -445,6 +445,8 @@ function fillDrawer() {
   $("d-term-label").textContent = s.name + " · live terminal";
   $("d-term-meta").textContent = "Claude Code" + (s.worktree ? " · " + s.worktree.split("/").slice(-1)[0] : "");
   $("d-attach").hidden = s.terminated;
+  $("d-model").hidden = s.terminated;
+  $("d-model").textContent = "Model: " + modelLabel(s.model);
   $("d-msg-label").textContent = "Message " + s.name;
   $("d-msg").placeholder = s.resident ? "e.g. Plan PAY-151 in ~/code/payments-api, skip QA" : need && !need.pr ? "Answer " + s.name : "e.g. Also cover a 5-leg refund";
   $("d-msg").disabled = s.terminated || s.activity === "exited";
@@ -463,7 +465,9 @@ function fillDrawer() {
 
 // Claude Code draws its input box between two horizontal rules, then a footer
 // of mode hints. Show the conversation, and the box contents separately.
-const RULE = /^[─━═╌┄\-╭╮╰╯┌┐└┘]{10,}$/;
+const RULE = /^[\u2500-\u259F\-_]{10,}$/;
+// An open Claude Code menu (/model, /config, permission and choice dialogs).
+const MENU = /(Esc to cancel|Enter to (save|select|confirm)|to navigate|^\s*[❯›>]\s*\d+\.\s)/m;
 const CHROME = /(shift\+tab to cycle|\? for shortcuts|auto mode on|accept edits on|bypass permissions on|plan mode on|esc to interrupt|ctrl\+[a-z] to)/i;
 function cleanScreen(raw) {
   const lines = (raw || "").replace(/\s+$/, "").split("\n");
@@ -473,7 +477,11 @@ function cleanScreen(raw) {
   if (rules.length >= 2) {
     const a = rules[rules.length - 2], b = rules[rules.length - 1];
     const box = lines.slice(a + 1, b).map((l) => l.trim()).filter(Boolean);
-    const isComposer = box.length <= 8 && (!box.length || /^[❯>]/.test(box[0])) && !box.some((l) => /^[❯>]?\s*\d+\.\s/.test(l));
+    const after = lines.slice(b + 1).filter((l) => l.trim()).length;
+    // The input box is the last thing on screen, with at most a short footer
+    // under it; anything else between rules (a menu, a dialog) is content.
+    const isComposer = box.length >= 1 && box.length <= 8 && after <= 4 && /^[❯>]/.test(box[0]) &&
+      !box.some((l) => /^[❯>]?\s*\d+\.\s/.test(l));
     if (isComposer) {
       draft = box.map((l) => l.replace(/^[❯>]\s?/, "").trim()).filter(Boolean).join(" ");
       body = lines.slice(0, a);
@@ -516,6 +524,17 @@ async function pollScreen() {
       term.replaceChildren(...(lines.length ? lines.map((l) => h("span", { class: lineClass(l) }, l + "\n")) : [h("span", { class: "t-dim" }, "(no output yet)")]));
       if (atBottom) term.scrollTop = term.scrollHeight;
       const s = sessions.find((x) => x.id === id);
+      const tail = (screen || "").replace(/\s+$/, "").split("\n").slice(-30).join("\n");
+      const menu = MENU.test(tail) && !(s && s.status === "needs_input" && /permission|wants to use/i.test(s.attention || ""));
+      const kb = $("d-keys");
+      kb.hidden = !menu;
+      if (menu) {
+        const key = (k, label) => h("button", { class: "btn", type: "button", title: "Press " + k,
+          onclick: async () => { try { await api("POST", `/api/v1/sessions/${id}/keys`, { key: k }); setTimeout(pollScreen, 250); } catch (e) { flash(e.message, true); } } }, label || k);
+        kb.replaceChildren(h("span", { class: "muted" }, "Menu open:"), key("Up", "↑"), key("Down", "↓"), key("Enter", "Enter"), key("Escape", "Esc"),
+          /session only/i.test(tail) ? key("s", "s · this session only") : null,
+          ...["1", "2", "3", "4", "5"].map((n) => key(n)));
+      }
       const d = $("d-draft");
       d.hidden = !draft;
       if (draft) d.replaceChildren(h("span", { class: "muted" }, "Typed in " + (s ? s.name : "the agent") + "'s box, not sent yet:"), h("code", {}, draft),
@@ -566,17 +585,56 @@ function spawnDialog(issueKey) {
   const role = h("select", { id: "f-role" }, h("option", { value: "dev" }, "Dev"), h("option", { value: "qa" }, "QA"), h("option", { value: "review" }, "Review"));
   const name = h("input", { id: "f-name", placeholder: "Default: next free name for the role" });
   const issue = h("input", { id: "f-issue", value: issueKey || "", placeholder: info.jira ? "PAY-142 (optional)" : "Jira not configured" , disabled: !info.jira });
+  const model = h("select", { id: "f-model" }, ...MODELS.map(([id, label]) => h("option", { value: id }, label)));
   modal(issueKey ? "Start an agent on " + issueKey : "Start an agent", [
     field("f-repo", "Repository path", repo, "A git repository on this computer"),
     field("f-task", issueKey ? "Extra instructions" : "Task", task),
     field("f-role", "Role", role), field("f-name", "Name", name), field("f-issue", "Jira ticket", issue),
+    field("f-model", "Model", model, "For this agent only; switch any time from its page"),
   ], "Start", async () => {
-    const body = { repo: repo.value.trim(), prompt: task.value.trim(), role: role.value, name: name.value.trim(), issue: issue.value.trim() };
+    const body = { repo: repo.value.trim(), prompt: task.value.trim(), role: role.value, name: name.value.trim(), issue: issue.value.trim(), model: model.value === "default" ? "" : model.value };
     if (!body.repo) throw new Error("Enter the repository path.");
     if (!body.prompt && !body.issue) throw new Error("Describe the task or enter a Jira ticket.");
     const s = await api("POST", "/api/v1/sessions", body);
     store.set("orbyte.repo", body.repo);
     flash(s.name + " joined the crew as " + s.roleLabel);
+  });
+}
+
+const MODELS = [["default", "Default", "Claude Code's default for your plan"], ["opus", "Opus", "Complex work"],
+  ["sonnet", "Sonnet", "Fast, efficient everyday work"], ["haiku", "Haiku", "Quickest, cheapest"], ["fable", "Fable", "Needs Fable access"]];
+
+function modelLabel(m) {
+  const k = MODELS.find(([id]) => id === (m || "default"));
+  return k ? k[1] : m;
+}
+
+function modelPicker(prefix, current) {
+  const cur = current || "default";
+  const known = MODELS.some(([id]) => id === cur);
+  const custom = h("input", { id: prefix + "-custom", placeholder: "or a model id, e.g. claude-sonnet-5-5", value: known ? "" : cur });
+  const radios = MODELS.map(([id, label, hint]) => h("label", {},
+    h("input", { type: "radio", name: prefix + "-model", value: id, checked: id === cur }), label, h("span", { class: "muted" }, hint)));
+  return { el: h("div", { class: "choices" }, radios, custom),
+    value: () => custom.value.trim() || (radios.map((l) => l.querySelector("input")).find((r) => r.checked) || {}).value || "default" };
+}
+
+function modelDialog(s, preset) {
+  const picker = modelPicker("mdl", preset || s.model);
+  modal("Model for " + s.name, [
+    h("p", { class: "muted" }, s.name + " restarts on the new model in the same folder with its conversation kept. " +
+      "Only this agent changes: your own Claude Code default and the other agents stay as they are."),
+    picker.el,
+  ], "Switch model", async () => {
+    const model = picker.value();
+    try {
+      await api("POST", `/api/v1/sessions/${s.id}/model`, { model });
+      flash(s.name + " restarted on " + modelLabel(model));
+    } catch (e) {
+      if (!/middle of a step/.test(e.message)) throw e;
+      setTimeout(() => modal("Switch " + s.name + " now?", [h("p", {}, s.name + " is in the middle of a step. Switching restarts it and stops that step; the conversation is kept, so you can ask it to carry on.")],
+        "Switch anyway", async () => { await api("POST", `/api/v1/sessions/${s.id}/model`, { model, force: true }); flash(s.name + " restarted on " + modelLabel(model)); }), 0);
+    }
   });
 }
 
@@ -652,6 +710,14 @@ $("d-send").addEventListener("submit", async (e) => {
   e.preventDefault();
   const msg = $("d-msg").value.trim();
   if (!msg || !openId) return;
+  const mm = msg.match(/^\/model\b\s*(\S*)/);
+  if (mm) {
+    // Claude Code's /model also changes your default for every new session.
+    const s = sessions.find((x) => x.id === openId);
+    $("d-msg").value = "";
+    if (s) modelDialog(s, mm[1]);
+    return;
+  }
   const btn = $("d-send").querySelector("button");
   btn.disabled = true;
   try {
@@ -662,6 +728,10 @@ $("d-send").addEventListener("submit", async (e) => {
     pollScreen();
   } catch (err) { flash(err.message, true); }
   btn.disabled = false;
+});
+$("d-model").addEventListener("click", () => {
+  const s = sessions.find((x) => x.id === openId);
+  if (s) modelDialog(s);
 });
 $("d-attach").addEventListener("click", async () => {
   const s = sessions.find((x) => x.id === openId);

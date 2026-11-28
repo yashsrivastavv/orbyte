@@ -21,6 +21,29 @@ type LaunchConfig struct {
 	Name   string
 	Role   domain.Role
 	Prompt string
+	// Model is passed as --model, which applies to this session only and
+	// never changes the user's own Claude Code default. Empty: Claude's default.
+	Model string
+	// Continue resumes the worktree's last conversation instead of starting
+	// a new one (used to switch a running agent's model).
+	Continue bool
+}
+
+// ValidModel accepts an alias (opus, sonnet, haiku, fable, default, ...) or a
+// full model id. It can never look like a flag.
+func ValidModel(m string) error {
+	if m == "" {
+		return nil
+	}
+	if len(m) > 64 || m[0] == '-' {
+		return fmt.Errorf("invalid model %q", m)
+	}
+	for _, r := range m {
+		if !(r >= 'a' && r <= 'z' || r >= 'A' && r <= 'Z' || r >= '0' && r <= '9' || strings.ContainsRune("._-[]", r)) {
+			return fmt.Errorf("invalid model %q", m)
+		}
+	}
+	return nil
 }
 
 // Adapter builds commands for Claude Code. Command defaults to "claude";
@@ -48,6 +71,12 @@ func (a Adapter) LaunchCommand(cfg LaunchConfig) []string {
 	argv = append(argv, a.ExtraArgs...)
 	if a.RolePrompt {
 		argv = append(argv, "--append-system-prompt", RolePrompt(cfg.Name, cfg.Role))
+	}
+	if cfg.Model != "" && cfg.Model != "default" && ValidModel(cfg.Model) == nil {
+		argv = append(argv, "--model", cfg.Model)
+	}
+	if cfg.Continue {
+		return append(argv, "--continue")
 	}
 	if strings.TrimSpace(cfg.Prompt) != "" {
 		argv = append(argv, cfg.Prompt)

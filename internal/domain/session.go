@@ -108,6 +108,8 @@ type Session struct {
 	// Transcripts holds token usage per Claude Code transcript file (a /clear
 	// starts a new transcript, so a session can have several).
 	Transcripts map[string]Usage `json:"transcripts,omitempty"`
+	// Model is the Claude model this agent was launched with ("" = default).
+	Model string `json:"model,omitempty"`
 	// Attention says what the agent needs from a person, e.g. "Claude needs
 	// your permission to use Bash: docker compose up". Empty when nothing.
 	Attention string `json:"attention,omitempty"`

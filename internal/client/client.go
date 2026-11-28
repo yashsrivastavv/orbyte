@@ -98,7 +98,8 @@ type SpawnRequest struct {
 	Role    string `json:"role,omitempty"`
 	Name    string `json:"name,omitempty"`
 	Mission string `json:"mission,omitempty"`
-	From    string `json:"from,omitempty"`  // who started it; set from ORBYTE_AGENT_NAME inside a crew session
+	From    string `json:"from,omitempty"`
+	Model   string `json:"model,omitempty"` // who started it; set from ORBYTE_AGENT_NAME inside a crew session
 	Issue   string `json:"issue,omitempty"` // Jira key; the daemon builds the prompt
 }
 
@@ -141,6 +142,12 @@ func (c Client) Send(ctx context.Context, ref, msg string) (daemon.SessionDTO, e
 func (c Client) ReplyPR(ctx context.Context, ref, commentID, body string) (daemon.SessionDTO, error) {
 	var out daemon.SessionDTO
 	return out, c.do(ctx, "POST", "/api/v1/sessions/"+esc(ref)+"/pr/reply", map[string]string{"commentId": commentID, "body": body}, &out)
+}
+
+// SetModel restarts an agent on another model, keeping its conversation.
+func (c Client) SetModel(ctx context.Context, ref, model string, force bool) (daemon.SessionDTO, error) {
+	var out daemon.SessionDTO
+	return out, c.do(ctx, "POST", "/api/v1/sessions/"+esc(ref)+"/model", map[string]any{"model": model, "force": force}, &out)
 }
 
 // Keys answers a permission or choice menu (1, 2, 3, Escape, Enter).

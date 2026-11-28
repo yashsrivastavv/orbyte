@@ -68,6 +68,9 @@ Usage:
                                        agents run it themselves with no name
   orbyte ls [--all] [--json]           list the crew (live members by default)
   orbyte rename <name|id> <new-name>   rename a crew member
+  orbyte model <name|id> <model> [--force]
+                                       switch an agent's model (opus, sonnet, haiku, fable, default
+                                       or a model id); it restarts with its conversation kept
   orbyte send <name|id> <message...>   type a message into their terminal
   orbyte attach <name|id>              open their terminal (detach: Ctrl-b d)
   orbyte kill <name|id> [--rm-worktree]
@@ -192,6 +195,22 @@ func run(args []string) error {
 		}
 		fmt.Printf("%s (%s) is %s %s's work on %s\n  watch: orbyte attach %s\n", s.Name, s.RoleLabel, verb, pos[0], s.Branch, s.Name)
 		return nil
+	case "model":
+		fs := flag.NewFlagSet("model", flag.ContinueOnError)
+		force := fs.Bool("force", false, "switch even if the agent is in the middle of a step")
+		pos, err := parseInterspersed(fs, rest)
+		if err != nil {
+			return err
+		}
+		if len(pos) != 2 {
+			return usageError{"usage: orbyte model <name|id> <opus|sonnet|haiku|fable|default|model-id> [--force]"}
+		}
+		s, err := c.SetModel(ctx, pos[0], pos[1], *force)
+		if err != nil {
+			return err
+		}
+		fmt.Printf("%s restarted on %s with its conversation kept. Your own Claude Code default is unchanged.\n", s.Name, firstNonEmpty(s.Model, "the default model"))
+		return nil
 	case "rename":
 		if len(rest) != 2 {
 			return usageError{"usage: orbyte rename <name|id> <new-name>"}
@@ -275,6 +294,7 @@ func runSpawn(ctx context.Context, c client.Client, args []string) error {
 	name := fs.String("name", "", "crew name")
 	mission := fs.String("mission", "", "ticket key label")
 	issue := fs.String("issue", "", "Jira issue key")
+	model := fs.String("model", "", "Claude model for this agent (opus, sonnet, haiku, fable or an id)")
 	pos, err := parseInterspersed(fs, args)
 	if err != nil {
 		return err
@@ -287,7 +307,7 @@ func runSpawn(ctx context.Context, c client.Client, args []string) error {
 	if err != nil {
 		return err
 	}
-	s, err := c.Spawn(ctx, client.SpawnRequest{Repo: abs, Prompt: prompt, Role: *role, Name: *name, Mission: *mission, Issue: *issue})
+	s, err := c.Spawn(ctx, client.SpawnRequest{Repo: abs, Prompt: prompt, Role: *role, Name: *name, Mission: *mission, Issue: *issue, Model: *model})
 	if err != nil {
 		return err
 	}
@@ -760,7 +780,7 @@ func runStart(cfg config.Config) error {
 		Log: log,
 		Sessions: session.Manager{
 			Store: st, Lifecycle: lc, Worktrees: workspace.Manager{Root: cfg.WorktreeRoot()},
-			Runtime: rt, Agent: agent, OrbyteBin: bin, Addr: cfg.Addr, MaxLive: cfg.MaxAgents, SCM: router,
+			Runtime: rt, Agent: agent, OrbyteBin: bin, Addr: cfg.Addr, MaxLive: cfg.MaxAgents, SCM: router, Models: modelsFromEnv(),
 		},
 	}
 	srv.Observer = &observe.Observer{Store: st, Lifecycle: lc, Router: router, Sender: rt, Log: log, OnNewPR: srv.OnNewPR}
@@ -875,4 +895,15 @@ func runSetup(cfg config.Config, args []string) error {
 	}
 	fmt.Println("\nSetup done. Start the daemon with: orbyte start")
 	return nil
+}
+
+// modelsFromEnv reads ORBYTE_MODEL (every agent) and ORBYTE_MODEL_DEV,
+// _QA, _REVIEW, _CORE (one role). Each is passed as --model, which applies
+// to that agent only.
+func modelsFromEnv() map[domain.Role]string {
+	out := map[domain.Role]string{"": strings.TrimSpace(os.Getenv("ORBYTE_MODEL"))}
+	for _, r := range []domain.Role{domain.RoleDev, domain.RoleQA, domain.RoleReview, domain.RoleCore} {
+		out[r] = strings.TrimSpace(os.Getenv("ORBYTE_MODEL_" + strings.ToUpper(string(r))))
+	}
+	return out
 }

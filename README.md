@@ -161,6 +161,14 @@ Click a card to open its mission: whose hands it is in, the pipeline from plan t
   <img src="assets/ui-mission.png" alt="Mission view for PAY-142: Forge needs permission to run make migrate-up, with answer buttons, the six-step pipeline, hand-offs from QA and Review, and the cleaned terminal" width="100%">
 </p>
 
+### Switching an agent's model
+
+Click **Model** on an agent's page, or run `orbyte model Forge sonnet`. The agent restarts on the
+new model in the same folder with its conversation kept (`claude --continue --model`). Claude
+Code's own `/model` also saves the choice as your default for every new Claude Code session, so
+typing `/model` in ORBYTE's message box opens this dialog instead. Any menu Claude opens in an
+agent's terminal gets arrow, Enter, Esc and number buttons under the terminal.
+
 ### macOS app
 
 ```sh
@@ -298,6 +306,8 @@ marked `allow_failure` or cancelled checks do not count as failures.
 | `ORBYTE_GITHUB_TOKEN` | `GH_TOKEN`, `GITHUB_TOKEN` | GitHub token |
 | `ORBYTE_GITHUB_API_URL` | `https://api.github.com` | GitHub Enterprise: `https://ghe.example.com/api/v3` |
 | `ORBYTE_MAX_AGENTS` | `6` | how many worker agents may run at once (`0` = no limit); Core does not count |
+| `ORBYTE_MODEL` | Claude's default | model for every agent (`opus`, `sonnet`, `haiku`, `fable` or an id), passed as `--model` so your own Claude Code default is untouched |
+| `ORBYTE_MODEL_DEV`, `_QA`, `_REVIEW`, `_CORE` | `ORBYTE_MODEL` | model for one role, e.g. `ORBYTE_MODEL_REVIEW=sonnet` |
 | `ORBYTE_AUTO_REVIEW` | off | `1`: start a Review agent whenever a Dev agent's PR/MR opens |
 
 ## Roadmap

@@ -113,3 +113,23 @@ func TestSummarizeToolInput(t *testing.T) {
 		t.Errorf("got %q", got)
 	}
 }
+
+func TestLaunchModelAndContinue(t *testing.T) {
+	a := Adapter{Command: []string{"claude"}}
+	got := strings.Join(a.LaunchCommand(LaunchConfig{Prompt: "fix it", Model: "sonnet"}), " ")
+	if got != "claude --model sonnet fix it" {
+		t.Fatalf("got %q", got)
+	}
+	got = strings.Join(a.LaunchCommand(LaunchConfig{Prompt: "fix it", Model: "opus", Continue: true}), " ")
+	if got != "claude --model opus --continue" {
+		t.Fatalf("continue must not resend the task: %q", got)
+	}
+	for _, bad := range []string{"--dangerously-skip-permissions", "a b", "x;rm"} {
+		if ValidModel(bad) == nil {
+			t.Errorf("%q should be rejected", bad)
+		}
+	}
+	if ValidModel("claude-sonnet-5-5") != nil || ValidModel("sonnet[1m]") != nil {
+		t.Error("ids and aliases should pass")
+	}
+}

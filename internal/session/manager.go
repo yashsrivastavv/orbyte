@@ -43,6 +43,9 @@ type Manager struct {
 	MaxLive int
 	// SCM opens PRs/MRs on the repo's code host.
 	SCM scm.Router
+	// Models is the default model per role ("" key: every role), from
+	// ORBYTE_MODEL and ORBYTE_MODEL_<ROLE>.
+	Models map[domain.Role]string
 }
 
 // ErrAmbiguous means a name matched more than one live session.
@@ -61,6 +64,8 @@ type SpawnRequest struct {
 	ReviewOf domain.SessionID
 	// By says who started it: You, Core, or the agent handing work over.
 	By string
+	// Model for this agent; empty uses Models[role], then Claude's default.
+	Model string
 }
 
 // Resolve finds a session by id, or by name among sessions that are not terminated.
@@ -132,7 +137,10 @@ func (m Manager) Spawn(ctx context.Context, req SpawnRequest) (domain.Session, e
 		ID: id, Name: name, Role: role, Mission: strings.TrimSpace(req.Mission), Prompt: req.Prompt,
 		RepoPath: top, Runtime: tmux.SessionName(string(id)), RemoteURL: workspace.RemoteURL(ctx, top),
 		Activity: domain.ActivityStarting, ActivityAt: now, CreatedAt: now, UpdatedAt: now,
-		ReviewOf: req.ReviewOf,
+		ReviewOf: req.ReviewOf, Model: m.modelFor(role, req.Model),
+	}
+	if err := claudecode.ValidModel(rec.Model); err != nil {
+		return domain.Session{}, err
 	}
 	rec.AddEvent("spawn", req.By, firstLine(req.Prompt))
 	if err := m.Store.Create(ctx, rec); err != nil {
@@ -166,7 +174,7 @@ func (m Manager) Spawn(ctx context.Context, req SpawnRequest) (domain.Session, e
 		return fail("install hooks", err)
 	}
 	env := map[string]string{"ORBYTE_SESSION_ID": string(id), "ORBYTE_ADDR": m.Addr, "ORBYTE_AGENT_NAME": name}
-	argv := m.Agent.LaunchCommand(claudecode.LaunchConfig{Name: name, Role: role, Prompt: req.Prompt})
+	argv := m.Agent.LaunchCommand(claudecode.LaunchConfig{Name: name, Role: role, Prompt: req.Prompt, Model: rec.Model})
 	if err := m.Runtime.Create(ctx, rec.Runtime, wt.Path, env, argv); err != nil {
 		return fail("start runtime", err)
 	}
@@ -237,11 +245,13 @@ func (m Manager) Keys(ctx context.Context, ref, key string) (domain.Session, err
 	if err := m.Runtime.Keys(ctx, s.Runtime, key); err != nil {
 		return s, err
 	}
-	label := map[string]string{"1": "Answered: yes (1)", "2": "Answered: option 2", "3": "Answered: no (3)", "Escape": "Pressed Esc", "Enter": "Pressed Enter"}[key]
-	if label == "" {
-		label = "Pressed " + key
+	if s.Activity.NeedsInput() {
+		label := map[string]string{"1": "Answered: yes (1)", "2": "Answered: option 2", "3": "Answered: no (3)", "Escape": "Answered: no (Esc)"}[key]
+		if label == "" {
+			label = "Pressed " + key
+		}
+		m.Lifecycle.AddEvent(ctx, s.ID, "message", "You", label)
 	}
-	m.Lifecycle.AddEvent(ctx, s.ID, "message", "You", label)
 	return m.Store.Get(ctx, s.ID)
 }
 
@@ -489,7 +499,7 @@ func (m Manager) StartCore(ctx context.Context) (domain.Session, error) {
 	id := domain.NewSessionID()
 	rec := domain.Session{
 		ID: id, Name: name, Role: domain.RoleCore, Resident: true, Prompt: CoreManual,
-		Worktree: dir, Runtime: tmux.SessionName(string(id)),
+		Worktree: dir, Runtime: tmux.SessionName(string(id)), Model: m.modelFor(domain.RoleCore, ""),
 		Activity: domain.ActivityStarting, ActivityAt: now, CreatedAt: now, UpdatedAt: now,
 	}
 	rec.AddEvent("spawn", "", "Core is online and watching the crew")
@@ -497,7 +507,7 @@ func (m Manager) StartCore(ctx context.Context) (domain.Session, error) {
 		return domain.Session{}, err
 	}
 	env := map[string]string{"ORBYTE_SESSION_ID": string(id), "ORBYTE_ADDR": m.Addr, "ORBYTE_AGENT_NAME": name}
-	argv := m.Agent.LaunchCommand(claudecode.LaunchConfig{Name: name, Role: domain.RoleCore, Prompt: CoreManual})
+	argv := m.Agent.LaunchCommand(claudecode.LaunchConfig{Name: name, Role: domain.RoleCore, Prompt: CoreManual, Model: rec.Model})
 	if err := m.Runtime.Create(ctx, rec.Runtime, dir, env, argv); err != nil {
 		_, _ = m.Lifecycle.MarkTerminated(ctx, id)
 		return domain.Session{}, fmt.Errorf("start Core: %w", err)
@@ -574,4 +584,64 @@ func (m Manager) ReplyPR(ctx context.Context, ref, commentID, body string) (doma
 	}
 	m.Lifecycle.AddEvent(ctx, s.ID, "review", s.Name, "Replied to "+to.Author+" on the PR: "+body)
 	return m.Store.Get(ctx, s.ID)
+}
+
+func (m Manager) modelFor(role domain.Role, requested string) string {
+	if requested = strings.TrimSpace(requested); requested != "" {
+		return requested
+	}
+	if v := m.Models[role]; v != "" {
+		return v
+	}
+	return m.Models[""]
+}
+
+// ErrBusy means the agent is in the middle of a step.
+var ErrBusy = errors.New("busy")
+
+// SetModel switches a running agent to another model. Claude Code's own
+// /model command also saves the choice as your default for every new Claude
+// Code session, so ORBYTE instead restarts the agent with --model and
+// --continue: same worktree, same conversation, new model, nothing else
+// changed. A step in progress is interrupted, so that needs force.
+func (m Manager) SetModel(ctx context.Context, ref, model string, force bool) (domain.Session, error) {
+	s, err := m.Resolve(ctx, ref)
+	if err != nil {
+		return domain.Session{}, err
+	}
+	model = strings.TrimSpace(model)
+	if model == "default" {
+		model = ""
+	}
+	if err := claudecode.ValidModel(model); err != nil {
+		return s, err
+	}
+	if s.Terminated || s.Activity == domain.ActivityExited {
+		return s, fmt.Errorf("%s is no longer running", s.Name)
+	}
+	if s.Worktree == "" {
+		return s, fmt.Errorf("%s has no working folder", s.Name)
+	}
+	if s.Activity == domain.ActivityActive && !force {
+		return s, fmt.Errorf("%w: %s is in the middle of a step; switching restarts it and stops that step", ErrBusy, s.Name)
+	}
+	if err := m.Runtime.Kill(ctx, s.Runtime); err != nil {
+		return s, fmt.Errorf("stop %s: %w", s.Name, err)
+	}
+	env := map[string]string{"ORBYTE_SESSION_ID": string(s.ID), "ORBYTE_ADDR": m.Addr, "ORBYTE_AGENT_NAME": s.Name}
+	argv := m.Agent.LaunchCommand(claudecode.LaunchConfig{Name: s.Name, Role: s.Role, Model: model, Continue: true})
+	if err := m.Runtime.Create(ctx, s.Runtime, s.Worktree, env, argv); err != nil {
+		_, _ = m.Lifecycle.MarkTerminated(ctx, s.ID)
+		return s, fmt.Errorf("restart %s: %w", s.Name, err)
+	}
+	label := model
+	if label == "" {
+		label = "the default model"
+	}
+	return m.Store.Update(ctx, s.ID, func(x *domain.Session) error {
+		now := time.Now()
+		x.Model, x.Activity, x.ActivityAt, x.UpdatedAt, x.Attention = model, domain.ActivityStarting, now, now, ""
+		x.AddEvent("model", "You", "Switched to "+label+" (restarted with its conversation kept)")
+		return nil
+	})
 }
