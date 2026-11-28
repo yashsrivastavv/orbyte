@@ -112,3 +112,19 @@ func TestReviewDiscussions(t *testing.T) {
 		t.Fatalf("got %+v %v", got, err)
 	}
 }
+
+func TestReplyInThread(t *testing.T) {
+	var path string
+	ts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		path = r.URL.EscapedPath()
+		io.WriteString(w, `{}`)
+	}))
+	defer ts.Close()
+	p, _ := New(Config{BaseURL: ts.URL, Token: "t"}, ts.Client())
+	if err := p.Reply(context.Background(), scm.Repo{Host: "x", Path: "a/b"}, 7, domain.ReviewComment{ID: "note-2", Thread: "d2"}, "Fixed"); err != nil {
+		t.Fatal(err)
+	}
+	if !strings.HasSuffix(path, "/projects/a%2Fb/merge_requests/7/discussions/d2/notes") {
+		t.Fatalf("path %s", path)
+	}
+}

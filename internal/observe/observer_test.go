@@ -119,3 +119,7 @@ func TestCIFailureReachesTheSameAgentOnce(t *testing.T) {
 func (f *fakeHost) ReviewComments(context.Context, scm.Repo, int) ([]domain.ReviewComment, error) {
 	return nil, nil
 }
+
+func (f *fakeHost) Reply(context.Context, scm.Repo, int, domain.ReviewComment, string) error {
+	return nil
+}

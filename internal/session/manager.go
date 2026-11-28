@@ -517,6 +517,7 @@ Your tools are these shell commands:
 - orbyte qa <dev> ["focus"]             a QA agent tests that Dev agent's branch and reports to it
 - orbyte review <dev> ["focus"]         a Review agent reviews that branch and reports to it
 - orbyte pr open <name>                 push a Dev agent's branch and open its PR or MR
+- orbyte pr reply <name> <id> "text"    answer a comment on that agent's PR or MR
 - orbyte plan start --repo <path> [--issue KEY] [--skip qa,review] "<task>"   a planner proposes tasks
 - orbyte plan show|approve|revise|skip|cancel <KEY> ...
 - orbyte jira ls                        Jira tickets ready for the crew
@@ -530,3 +531,47 @@ Do not approve plans, merge, or stop agents unless the user asked you to.
 
 Use absolute repository paths. Keep replies short: who is doing what, and what needs the user.
 Reply "Ready." now and wait for the user's first instruction.`
+
+// ReplyPR answers a comment on the agent's PR/MR, in the comment's thread.
+// The reply is signed with the agent's name and carries a hidden marker so
+// ORBYTE never forwards it back as a new comment.
+func (m Manager) ReplyPR(ctx context.Context, ref, commentID, body string) (domain.Session, error) {
+	s, err := m.Resolve(ctx, ref)
+	if err != nil {
+		return domain.Session{}, err
+	}
+	body = strings.TrimSpace(body)
+	if body == "" {
+		return s, errors.New("the reply is empty")
+	}
+	if s.PR == nil {
+		return s, fmt.Errorf("%s has no pull request yet", s.Name)
+	}
+	repo, err := scm.ParseRemote(s.RemoteURL)
+	if err != nil {
+		return s, err
+	}
+	prov, err := m.SCM.For(repo)
+	if err != nil {
+		return s, err
+	}
+	comments, err := prov.ReviewComments(ctx, repo, s.PR.Number)
+	if err != nil {
+		return s, err
+	}
+	var to *domain.ReviewComment
+	for i := range comments {
+		if comments[i].ID == strings.Trim(commentID, "[] ") {
+			to = &comments[i]
+		}
+	}
+	if to == nil {
+		return s, fmt.Errorf("no open comment %q on %s's PR (resolved, deleted, or a typo)", commentID, s.Name)
+	}
+	signed := fmt.Sprintf("%s\n\n<sub>%s (%s agent) via ORBYTE</sub>\n%s", body, s.Name, s.Role.Label(), domain.ReplyMarker)
+	if err := prov.Reply(ctx, repo, s.PR.Number, *to, signed); err != nil {
+		return s, err
+	}
+	m.Lifecycle.AddEvent(ctx, s.ID, "review", s.Name, "Replied to "+to.Author+" on the PR: "+body)
+	return m.Store.Get(ctx, s.ID)
+}

@@ -303,8 +303,10 @@ func FormatReview(pr domain.PullRequest, comments []domain.ReviewComment) string
 		if len(body) > maxBody {
 			body = body[:maxBody] + " [...]"
 		}
-		fmt.Fprintf(&b, "\n%d. %s%s:\n%s\n", i+1, c.Author, where, body)
+		fmt.Fprintf(&b, "\n%d. [%s] %s%s:\n%s\n", i+1, c.ID, c.Author, where, body)
 	}
-	b.WriteString("\nAddress each comment: change the code where the reviewer is right, and if you disagree, say why here in your reply (do not post replies on the PR yourself). Run the tests, then commit and push.")
+	b.WriteString("\nAddress each comment. If it asks for a change, make it, run the tests, then commit and push. " +
+		"Then answer every comment on the PR, including questions, with:\n  orbyte pr reply <id> \"<your answer, or what you changed>\"\n" +
+		"using the id in [brackets]. Do not use gh or glab to comment.")
 	return b.String()
 }

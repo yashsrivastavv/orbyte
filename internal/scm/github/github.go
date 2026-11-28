@@ -209,16 +209,28 @@ func (p *Provider) ReviewComments(ctx context.Context, r scm.Repo, number int) (
 		out = append(out, domain.ReviewComment{ID: fmt.Sprintf("review-%d", rv.ID), Author: rv.User.Login, Body: rv.Body, URL: rv.HTMLURL})
 	}
 	for _, c := range talk {
-		if strings.TrimSpace(c.Body) == "" || c.User.Type == "Bot" {
+		if strings.TrimSpace(c.Body) == "" || c.User.Type == "Bot" || strings.Contains(c.Body, domain.ReplyMarker) {
 			continue
 		}
 		out = append(out, domain.ReviewComment{ID: fmt.Sprintf("issuecomment-%d", c.ID), Author: c.User.Login, Body: c.Body, URL: c.HTMLURL})
 	}
 	for _, c := range inline {
-		if c.User.Type == "Bot" {
+		if c.User.Type == "Bot" || strings.Contains(c.Body, domain.ReplyMarker) {
 			continue
 		}
 		out = append(out, domain.ReviewComment{ID: fmt.Sprintf("comment-%d", c.ID), Author: c.User.Login, Body: c.Body, Path: c.Path, Line: c.Line, URL: c.HTMLURL})
 	}
 	return out, nil
+}
+
+// Reply answers a line comment in its thread; anything else gets a new
+// comment in the Conversation tab that mentions the author.
+func (p *Provider) Reply(ctx context.Context, r scm.Repo, number int, to domain.ReviewComment, body string) error {
+	if id, ok := strings.CutPrefix(to.ID, "comment-"); ok {
+		return p.c.JSON(ctx, "POST", p.repoURL(r, fmt.Sprintf("/pulls/%d/comments/%s/replies", number, id)), map[string]string{"body": body}, nil)
+	}
+	if to.Author != "" {
+		body = "@" + to.Author + " " + body
+	}
+	return p.c.JSON(ctx, "POST", p.repoURL(r, fmt.Sprintf("/issues/%d/comments", number)), map[string]string{"body": body}, nil)
 }

@@ -558,8 +558,11 @@ func printPlan(p domain.Plan) {
 }
 
 func runPR(ctx context.Context, c client.Client, args []string) error {
+	if len(args) > 0 && args[0] == "reply" {
+		return runPRReply(ctx, c, args[1:])
+	}
 	if len(args) == 0 || args[0] != "open" {
-		return usageError{"usage: orbyte pr open [name|id] [--draft] [--base B] [--title T]"}
+		return usageError{"usage: orbyte pr open [name|id] [--draft] [--base B] [--title T] | orbyte pr reply [name] <comment-id> \"text\""}
 	}
 	fs := flag.NewFlagSet("pr open", flag.ContinueOnError)
 	draft := fs.Bool("draft", false, "open as draft")
@@ -584,6 +587,24 @@ func runPR(ctx context.Context, c client.Client, args []string) error {
 		kind = "MR"
 	}
 	fmt.Printf("%s %s #%d: %s\n%s\nORBYTE will watch CI and send failures back to %s.\n", s.Name, kind, s.PR.Number, s.PR.Title, s.PR.URL, s.Name)
+	return nil
+}
+
+// runPRReply answers a PR/MR comment. Inside an agent's terminal the agent
+// is implied: orbyte pr reply comment-123 "Fixed in 4f2a1c0".
+func runPRReply(ctx context.Context, c client.Client, args []string) error {
+	ref := os.Getenv("ORBYTE_SESSION_ID")
+	if len(args) == 3 {
+		ref, args = args[0], args[1:]
+	}
+	if len(args) != 2 || ref == "" {
+		return usageError{`usage: orbyte pr reply [name] <comment-id> "text"`}
+	}
+	s, err := c.ReplyPR(ctx, ref, args[0], args[1])
+	if err != nil {
+		return err
+	}
+	fmt.Printf("%s replied on %s.\n", s.Name, s.PR.URL)
 	return nil
 }
 

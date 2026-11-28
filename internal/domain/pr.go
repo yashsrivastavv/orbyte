@@ -83,4 +83,10 @@ type ReviewComment struct {
 	Path   string `json:"path,omitempty"`
 	Line   int    `json:"line,omitempty"`
 	URL    string `json:"url,omitempty"`
+	// Thread is the GitLab discussion a note belongs to, for replies.
+	Thread string `json:"thread,omitempty"`
 }
+
+// ReplyMarker is hidden in every reply ORBYTE posts, so a reply is never
+// forwarded back to the agent as a new comment.
+const ReplyMarker = "<!-- orbyte-reply -->"

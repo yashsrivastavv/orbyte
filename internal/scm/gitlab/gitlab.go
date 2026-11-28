@@ -198,10 +198,10 @@ func (p *Provider) ReviewComments(ctx context.Context, r scm.Repo, iid int) ([]d
 		for _, n := range d.Notes {
 			// Threads count until resolved; a plain comment on the MR
 			// (individual_note) counts once, like a GitHub conversation comment.
-			if n.System || n.Resolved || strings.TrimSpace(n.Body) == "" || (!n.Resolvable && !d.Individual) {
+			if n.System || n.Resolved || strings.TrimSpace(n.Body) == "" || (!n.Resolvable && !d.Individual) || strings.Contains(n.Body, domain.ReplyMarker) {
 				continue
 			}
-			c := domain.ReviewComment{ID: fmt.Sprintf("note-%d", n.ID), Author: n.Author.Username, Body: n.Body}
+			c := domain.ReviewComment{ID: fmt.Sprintf("note-%d", n.ID), Author: n.Author.Username, Body: n.Body, Thread: d.ID}
 			if n.Position != nil {
 				c.Path, c.Line = n.Position.NewPath, n.Position.NewLine
 			}
@@ -209,4 +209,12 @@ func (p *Provider) ReviewComments(ctx context.Context, r scm.Repo, iid int) ([]d
 		}
 	}
 	return out, nil
+}
+
+// Reply answers a note in its discussion thread.
+func (p *Provider) Reply(ctx context.Context, r scm.Repo, iid int, to domain.ReviewComment, body string) error {
+	if to.Thread == "" {
+		return p.c.JSON(ctx, "POST", p.project(r, fmt.Sprintf("/merge_requests/%d/notes", iid)), map[string]string{"body": body}, nil)
+	}
+	return p.c.JSON(ctx, "POST", p.project(r, fmt.Sprintf("/merge_requests/%d/discussions/%s/notes", iid, url.PathEscape(to.Thread))), map[string]string{"body": body}, nil)
 }

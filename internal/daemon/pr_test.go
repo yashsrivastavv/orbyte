@@ -136,3 +136,7 @@ func TestOpenMergeRequestPushesBranch(t *testing.T) {
 func (f *fakeGitLab) ReviewComments(context.Context, scm.Repo, int) ([]domain.ReviewComment, error) {
 	return nil, nil
 }
+
+func (f *fakeGitLab) Reply(context.Context, scm.Repo, int, domain.ReviewComment, string) error {
+	return nil
+}

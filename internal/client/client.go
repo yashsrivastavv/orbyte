@@ -137,6 +137,12 @@ func (c Client) Send(ctx context.Context, ref, msg string) (daemon.SessionDTO, e
 	return out, c.do(ctx, "POST", "/api/v1/sessions/"+esc(ref)+"/send", map[string]string{"message": msg, "from": os.Getenv("ORBYTE_AGENT_NAME")}, &out)
 }
 
+// ReplyPR answers a comment on the session's PR/MR.
+func (c Client) ReplyPR(ctx context.Context, ref, commentID, body string) (daemon.SessionDTO, error) {
+	var out daemon.SessionDTO
+	return out, c.do(ctx, "POST", "/api/v1/sessions/"+esc(ref)+"/pr/reply", map[string]string{"commentId": commentID, "body": body}, &out)
+}
+
 // Keys answers a permission or choice menu (1, 2, 3, Escape, Enter).
 func (c Client) Keys(ctx context.Context, ref, key string) (daemon.SessionDTO, error) {
 	var out daemon.SessionDTO

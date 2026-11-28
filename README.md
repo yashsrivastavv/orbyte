@@ -72,7 +72,7 @@ worktree with uncommitted changes and never types into an agent that is waiting 
 | Jira | List tickets by JQL, start an agent from a ticket, optionally move the ticket and comment |
 | PRs and MRs | GitHub and GitLab (gitlab.com or self-hosted): the agent runs `orbyte pr open`, ORBYTE pushes and opens it, links it on the Jira ticket |
 | CI feedback | Every 30 s ORBYTE checks CI; a failure goes to the agent that wrote the code, with the job's log tail, once per failure |
-| Review feedback | New PR review comments and unresolved MR threads go to the agent that wrote the code; merge conflicts trigger a rebase request |
+| Review feedback | New PR/MR comments go to the agent that wrote the code, which answers each one in its thread; merge conflicts trigger a rebase request |
 | Core, the orchestrator | One permanent agent you talk to (`orbyte core "…"` or Talk to Core in the app). It starts, instructs and hands off workers through the `orbyte` CLI, and ORBYTE tells it whenever a worker needs input, fails CI, finishes, gets a green PR or merges |
 | Core planner | `orbyte plan start --issue PAY-142`: Core reads the ticket and code and proposes Dev, QA and Review tasks; nothing starts until you approve; each task starts when the ones it depends on are done |
 | QA and Review agents | `orbyte qa Forge` and `orbyte review Forge` start an agent on Forge's branch that sends its findings to Forge (`ORBYTE_AUTO_REVIEW=1` reviews every new PR) |
@@ -215,9 +215,12 @@ are done when they have reported to the Dev agent.
 orbyte review Forge "focus on retry limits"   # Lens reviews Forge's branch and messages Forge
 ```
 
-Comments from people on the PR or MR reach the agent too: new GitHub review comments and review
-summaries, and unresolved GitLab MR threads, each sent once. If the PR or MR has merge conflicts,
-the agent is asked to rebase.
+Comments from people on the PR or MR reach the agent that owns the branch: line comments, review
+summaries and Conversation comments on GitHub, threads and plain comments on GitLab, each sent
+once, within about 30 seconds (ORBYTE checks every 30s). An agent that is waiting on you gets them
+as soon as you answer it. The agent makes any change asked for, pushes, and answers each comment in
+its thread with `orbyte pr reply <id> "..."`, signed with its name. If the PR or MR has merge
+conflicts, the agent is asked to rebase.
 
 ## Pull requests, merge requests and CI
 

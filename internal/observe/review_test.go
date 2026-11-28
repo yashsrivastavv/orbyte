@@ -39,7 +39,7 @@ func TestReviewCommentsAndConflicts(t *testing.T) {
 	host.comments = []domain.ReviewComment{{ID: "comment-1", Author: "priya", Body: "Use half-even rounding here.", Path: "refund.go", Line: 42}}
 	o.Tick(ctx)
 	o.Tick(ctx)
-	if len(sender.sent) != 1 || !strings.Contains(sender.sent[0], "1. priya on refund.go:42:\nUse half-even rounding here.") {
+	if len(sender.sent) != 1 || !strings.Contains(sender.sent[0], "1. [comment-1] priya on refund.go:42:\nUse half-even rounding here.") {
 		t.Fatalf("review message sent %d times:\n%v", len(sender.sent), sender.sent)
 	}
 

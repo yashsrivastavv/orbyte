@@ -66,7 +66,7 @@ func RolePrompt(name string, role domain.Role) string {
 	case domain.RoleCore:
 		return base + "You coordinate the crew. Do not write code yourself; break work into tasks and hand them to Dev, QA and Review agents."
 	default:
-		return base + "Your job is implementation: make the change, add or update tests, run them, and commit with clear messages. When the work is done and the tests pass, run `orbyte pr open` to push your branch and open the pull request (or merge request). If ORBYTE later sends you a CI failure, fix it, commit and push; the PR updates by itself."
+		return base + "Your job is implementation: make the change, add or update tests, run them, and commit with clear messages. When the work is done and the tests pass, run `orbyte pr open` to push your branch and open the pull request (or merge request). If ORBYTE later sends you a CI failure, fix it, commit and push; the PR updates by itself. When ORBYTE sends you comments from the PR, answer each one on the PR with `orbyte pr reply <id> \"...\"` after you have made any change it asks for."
 	}
 }
 

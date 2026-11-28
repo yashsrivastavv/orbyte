@@ -92,3 +92,36 @@ func TestReviewComments(t *testing.T) {
 		t.Fatalf("got %+v %v", got, err)
 	}
 }
+
+func TestReplyAndSkipOwnReplies(t *testing.T) {
+	var posted []string
+	ts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method == "POST" {
+			b, _ := io.ReadAll(r.Body)
+			posted = append(posted, r.URL.Path+" "+string(b))
+			io.WriteString(w, `{}`)
+			return
+		}
+		switch {
+		case strings.Contains(r.URL.Path, "/issues/"):
+			io.WriteString(w, `[{"id":6,"body":"Answer\n<!-- orbyte-reply -->","user":{"login":"yash"}}]`)
+		case strings.HasSuffix(r.URL.Path, "/comments"):
+			io.WriteString(w, `[{"id":5,"body":"what is this file?","path":"a.py","line":18,"user":{"login":"yash"}}]`)
+		default:
+			io.WriteString(w, `[]`)
+		}
+	}))
+	defer ts.Close()
+	p, _ := New(Config{APIURL: ts.URL, Token: "t"}, ts.Client())
+	repo := scm.Repo{Path: "acme/api"}
+	got, _ := p.ReviewComments(context.Background(), repo, 1)
+	if len(got) != 1 || got[0].ID != "comment-5" {
+		t.Fatalf("own replies must be skipped: %+v", got)
+	}
+	_ = p.Reply(context.Background(), repo, 1, got[0], "It renders the portrait.")
+	_ = p.Reply(context.Background(), repo, 1, domain.ReviewComment{ID: "issuecomment-9", Author: "yash"}, "Done.")
+	if len(posted) != 2 || !strings.HasPrefix(posted[0], "/repos/acme/api/pulls/1/comments/5/replies ") ||
+		!strings.HasPrefix(posted[1], "/repos/acme/api/issues/1/comments ") || !strings.Contains(posted[1], "@yash Done.") {
+		t.Fatalf("posted %v", posted)
+	}
+}

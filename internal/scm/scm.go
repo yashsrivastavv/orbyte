@@ -46,6 +46,9 @@ type Provider interface {
 	// ReviewComments returns open review remarks: inline comments and review
 	// summaries on GitHub, unresolved discussion notes on GitLab.
 	ReviewComments(ctx context.Context, repo Repo, number int) ([]domain.ReviewComment, error)
+	// Reply answers a comment: in its thread when the host has threads,
+	// otherwise as a new comment on the PR/MR.
+	Reply(ctx context.Context, repo Repo, number int, to domain.ReviewComment, body string) error
 }
 
 // ParseRemote turns a git remote URL into a Repo. It accepts
