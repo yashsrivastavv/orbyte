@@ -60,7 +60,7 @@ func TestReviewAgentStartsOnDevBranch(t *testing.T) {
 	if _, err := os.Stat(filepath.Join(lens.Worktree, "round.go")); err != nil {
 		t.Fatal("reviewer worktree should contain the Dev agent's commit")
 	}
-	for _, want := range []string{"Review the work of Forge (Dev agent)", `orbyte send Forge "`, "focus on 5-leg refunds", "Ticket: PAY-142"} {
+	for _, want := range []string{"Review the work of Forge (Dev agent)", "orbyte pr comment Forge --file", "--summary", "focus on 5-leg refunds", "Ticket: PAY-142"} {
 		if !strings.Contains(lens.Prompt, want) {
 			t.Fatalf("reviewer prompt missing %q:\n%s", want, lens.Prompt)
 		}

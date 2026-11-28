@@ -209,8 +209,11 @@ func (o *Observer) reactReviews(ctx context.Context, s domain.Session, prov scm.
 		}
 	}
 	if len(fresh) > 0 {
-		if !between(s) {
-			why := "finishes its current step"
+		// Like a person leaving comments: each one goes to the agent as it
+		// is posted, even mid-step (Claude Code queues it for the next turn),
+		// except while the agent is waiting on you or still starting.
+		if !free(s) || s.Activity == domain.ActivityStarting {
+			why := "has started"
 			if s.Activity.NeedsInput() {
 				why = "has its answer from you"
 			}
@@ -221,11 +224,16 @@ func (o *Observer) reactReviews(ctx context.Context, s domain.Session, prov scm.
 			return nil
 		}
 		o.note(s.ID, func(w *Watch) { w.Held = "" })
-		if err := o.Sender.Send(ctx, s.Runtime, FormatReview(pr, fresh)); err != nil {
-			return fmt.Errorf("send review to %s: %w", s.Name, err)
+		for _, c := range fresh {
+			if err := o.Sender.Send(ctx, s.Runtime, FormatReview(pr, []domain.ReviewComment{c})); err != nil {
+				return fmt.Errorf("send comment to %s: %w", s.Name, err)
+			}
+			if err := o.Lifecycle.TrackComments(ctx, s.ID, []domain.ReviewComment{c}, true); err != nil {
+				return err
+			}
 		}
-		o.Log.Info("sent review comments", "session", s.ID, "name", s.Name, "count", len(fresh))
-		return o.Lifecycle.TrackComments(ctx, s.ID, fresh, true)
+		o.Log.Info("sent PR comments", "session", s.ID, "name", s.Name, "count", len(fresh))
+		return nil
 	}
 	o.note(s.ID, func(w *Watch) { w.Held = "" })
 
@@ -269,11 +277,11 @@ func FormatReminder(pr domain.PullRequest, cs []domain.PRComment) string {
 		if w := c.Where(); w != "" {
 			where = " on " + w
 		}
-		body := strings.TrimSpace(c.Body)
+		body := c.Text()
 		if len(body) > 600 {
 			body = body[:600] + " [...]"
 		}
-		fmt.Fprintf(&b, "\n%d. [%s] %s%s:\n%s\n", i+1, c.ID, c.Author, where, body)
+		fmt.Fprintf(&b, "\n%d. [%s] %s%s:\n%s\n", i+1, c.ID, c.From(), where, body)
 	}
 	b.WriteString("\nIf a comment asks for a change you have not made, make it, run the tests, commit and push. Then answer each one, including questions, with:\n  orbyte pr reply <id> \"<your answer, or what you changed>\"\nusing the id in [brackets]. If you already handled one, reply saying how.")
 	return b.String()
@@ -353,27 +361,28 @@ func FormatConflict(pr domain.PullRequest) string {
 		"Use git push --force-with-lease if you rebased.", kindOf(pr), pr.Number, pr.URL)
 }
 
-// FormatReview is the message sent with new review comments.
+// FormatReview is the message sent with new PR/MR comments (one at a time).
 func FormatReview(pr domain.PullRequest, comments []domain.ReviewComment) string {
 	const maxBody = 1500
 	var b strings.Builder
-	fmt.Fprintf(&b, "New review comments on your %s #%d (%s):\n", kindOf(pr), pr.Number, pr.URL)
+	noun := "A new comment"
+	if len(comments) > 1 {
+		noun = "New comments"
+	}
+	fmt.Fprintf(&b, "%s on your %s #%d (%s):\n", noun, kindOf(pr), pr.Number, pr.URL)
 	for i, c := range comments {
 		where := ""
-		if c.Path != "" {
-			where = " on " + c.Path
-			if c.Line > 0 {
-				where += fmt.Sprintf(":%d", c.Line)
-			}
+		if w := c.Where(); w != "" {
+			where = " on " + w
 		}
-		body := strings.TrimSpace(c.Body)
+		body := c.Text()
 		if len(body) > maxBody {
 			body = body[:maxBody] + " [...]"
 		}
-		fmt.Fprintf(&b, "\n%d. [%s] %s%s:\n%s\n", i+1, c.ID, c.Author, where, body)
+		fmt.Fprintf(&b, "\n%d. [%s] %s%s:\n%s\n", i+1, c.ID, c.From(), where, body)
 	}
-	b.WriteString("\nAddress each comment. If it asks for a change, make it, run the tests, then commit and push. " +
-		"Then answer every comment on the PR, including questions, with:\n  orbyte pr reply <id> \"<your answer, or what you changed>\"\n" +
-		"using the id in [brackets]. Do not use gh or glab to comment.")
+	b.WriteString("\nIf it asks for a change: make it, run the tests, commit and push, then reply and resolve with:\n" +
+		"  orbyte pr reply <id> \"Fixed in <commit>: <what changed>\" --resolve\n" +
+		"If it is a question, answer with orbyte pr reply <id> \"...\" and leave it open. Use the id in [brackets]. Do not use gh or glab to comment.")
 	return b.String()
 }

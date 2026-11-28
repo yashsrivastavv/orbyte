@@ -25,7 +25,10 @@ import (
 	"github.com/yashsrivastavv/orbyte/internal/workspace"
 )
 
-type fakeGitLab struct{ opened []scm.OpenRequest }
+type fakeGitLab struct {
+	opened   []scm.OpenRequest
+	comments []string
+}
 
 func (f *fakeGitLab) Name() string             { return "gitlab" }
 func (f *fakeGitLab) Handles(host string) bool { return host == "gitlab.acme.io" }
@@ -95,6 +98,11 @@ func TestOpenMergeRequestPushesBranch(t *testing.T) {
 	if forge.RemoteURL != remote {
 		t.Fatalf("remote not captured: %q", forge.RemoteURL)
 	}
+	// Before the PR exists, a reviewer's comment goes to Forge's terminal.
+	t.Setenv("ORBYTE_AGENT_NAME", "Lens")
+	if res, err := c.CommentPR(ctx, "Forge", "round.go", 3, "guard zero legs", false); err != nil || !strings.Contains(res.Note, "no open PR") {
+		t.Fatalf("early comment: %v %+v", err, res)
+	}
 	if _, err := c.OpenPR(ctx, "Forge", "", "", false); err == nil || !strings.Contains(err.Error(), "no commits") {
 		t.Fatalf("want no-commits error, got %v", err)
 	}
@@ -124,6 +132,19 @@ func TestOpenMergeRequestPushesBranch(t *testing.T) {
 		t.Fatalf("jira comments %v", ft.comments)
 	}
 
+	// With a PR, review comments go on the MR, signed by the reviewer.
+	if _, err := c.CommentPR(ctx, "Forge", "round.go", 3, "guard zero legs", false); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := c.CommentPR(ctx, "Forge", "", 0, "1 finding", true); err != nil {
+		t.Fatal(err)
+	}
+	if len(gl.comments) != 2 || !strings.HasPrefix(gl.comments[0], "round.go:3 guard zero legs") || !strings.Contains(gl.comments[0], "via ORBYTE") ||
+		!strings.Contains(gl.comments[1], domain.SummaryMarker) {
+		t.Fatalf("mr comments %q", gl.comments)
+	}
+	t.Setenv("ORBYTE_AGENT_NAME", "")
+
 	// Agent cap: Forge + one more is the limit.
 	if _, err := c.Spawn(ctx, client.SpawnRequest{Repo: repo, Prompt: "b"}); err != nil {
 		t.Fatal(err)
@@ -138,5 +159,11 @@ func (f *fakeGitLab) ReviewComments(context.Context, scm.Repo, int) ([]domain.Re
 }
 
 func (f *fakeGitLab) Reply(context.Context, scm.Repo, int, domain.ReviewComment, string) error {
+	return nil
+}
+
+func (f *fakeGitLab) Resolve(context.Context, scm.Repo, int, domain.ReviewComment) error { return nil }
+func (f *fakeGitLab) Comment(_ context.Context, _ scm.Repo, _ domain.PullRequest, path string, line int, body string) error {
+	f.comments = append(f.comments, fmt.Sprintf("%s:%d %s", path, line, body))
 	return nil
 }

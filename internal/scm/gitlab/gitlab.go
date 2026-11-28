@@ -66,6 +66,11 @@ type glMR struct {
 	WIP          bool   `json:"work_in_progress"`
 	HasConflicts bool   `json:"has_conflicts"`
 	SHA          string `json:"sha"`
+	DiffRefs     *struct {
+		BaseSHA  string `json:"base_sha"`
+		HeadSHA  string `json:"head_sha"`
+		StartSHA string `json:"start_sha"`
+	} `json:"diff_refs"`
 	HeadPipeline *struct {
 		ID     int64  `json:"id"`
 		Status string `json:"status"`
@@ -198,7 +203,7 @@ func (p *Provider) ReviewComments(ctx context.Context, r scm.Repo, iid int) ([]d
 		for _, n := range d.Notes {
 			// Threads count until resolved; a plain comment on the MR
 			// (individual_note) counts once, like a GitHub conversation comment.
-			if n.System || n.Resolved || strings.TrimSpace(n.Body) == "" || (!n.Resolvable && !d.Individual) || strings.Contains(n.Body, domain.ReplyMarker) {
+			if n.System || n.Resolved || !domain.Forwardable(n.Body) || (!n.Resolvable && !d.Individual) {
 				continue
 			}
 			c := domain.ReviewComment{ID: fmt.Sprintf("note-%d", n.ID), Author: n.Author.Username, Body: n.Body, Thread: d.ID}
@@ -217,4 +222,37 @@ func (p *Provider) Reply(ctx context.Context, r scm.Repo, iid int, to domain.Rev
 		return p.c.JSON(ctx, "POST", p.project(r, fmt.Sprintf("/merge_requests/%d/notes", iid)), map[string]string{"body": body}, nil)
 	}
 	return p.c.JSON(ctx, "POST", p.project(r, fmt.Sprintf("/merge_requests/%d/discussions/%s/notes", iid, url.PathEscape(to.Thread))), map[string]string{"body": body}, nil)
+}
+
+// Resolve marks a note's discussion resolved.
+func (p *Provider) Resolve(ctx context.Context, r scm.Repo, iid int, c domain.ReviewComment) error {
+	if c.Thread == "" {
+		return nil
+	}
+	return p.c.JSON(ctx, "PUT", p.project(r, fmt.Sprintf("/merge_requests/%d/discussions/%s?resolved=true", iid, url.PathEscape(c.Thread))), nil, nil)
+}
+
+// Comment starts a discussion on a line of the MR's diff, or on the MR.
+func (p *Provider) Comment(ctx context.Context, r scm.Repo, pr domain.PullRequest, path string, line int, body string) error {
+	if path != "" && line > 0 {
+		var mr glMR
+		if err := p.c.JSON(ctx, "GET", p.project(r, fmt.Sprintf("/merge_requests/%d", pr.Number)), nil, &mr); err != nil {
+			return err
+		}
+		if mr.DiffRefs != nil {
+			pos := map[string]any{"position_type": "text", "base_sha": mr.DiffRefs.BaseSHA, "start_sha": mr.DiffRefs.StartSHA,
+				"head_sha": mr.DiffRefs.HeadSHA, "new_path": path, "old_path": path, "new_line": line}
+			err := p.c.JSON(ctx, "POST", p.project(r, fmt.Sprintf("/merge_requests/%d/discussions", pr.Number)),
+				map[string]any{"body": body, "position": pos}, nil)
+			var he *scm.HTTPError
+			if err == nil || !errors.As(err, &he) || (he.Status != 400 && he.Status != 422) {
+				return err
+			}
+		}
+		// The line is not part of the diff: say where instead.
+		body = fmt.Sprintf("**%s:%d**\n\n%s", path, line, body)
+	} else if path != "" {
+		body = fmt.Sprintf("**%s**\n\n%s", path, body)
+	}
+	return p.c.JSON(ctx, "POST", p.project(r, fmt.Sprintf("/merge_requests/%d/discussions", pr.Number)), map[string]string{"body": body}, nil)
 }

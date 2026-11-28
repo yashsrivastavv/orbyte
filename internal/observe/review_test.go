@@ -118,14 +118,15 @@ func TestUnansweredCommentGetsOneReminder(t *testing.T) {
 	if len(sender.sent) != 1 || !strings.Contains(sender.sent[0], "still have no reply") || !strings.Contains(sender.sent[0], "[comment-1]") {
 		t.Fatalf("want one reminder, got %d: %v", len(sender.sent), sender.sent)
 	}
-	// A new comment arrives while the agent works: held until it is idle.
+	// A new comment arrives while the agent is waiting on the user: held.
 	host.comments = append(host.comments, domain.ReviewComment{ID: "issuecomment-2", Author: "yash", Body: "also add alt text"})
-	_, _ = lc.ApplyHook(ctx, "m-1", domain.ActivityActive, "")
+	_, _ = lc.ApplyHook(ctx, "m-1", domain.ActivityWaiting, "Pick one")
 	o.Tick(ctx)
-	if len(sender.sent) != 1 || !strings.Contains(o.Watch("m-1").Held, "finishes its current step") {
-		t.Fatalf("should wait for the step to end: %d %+v", len(sender.sent), o.Watch("m-1"))
+	if len(sender.sent) != 1 || !strings.Contains(o.Watch("m-1").Held, "has its answer from you") {
+		t.Fatalf("should wait for the user: %d %+v", len(sender.sent), o.Watch("m-1"))
 	}
-	_, _ = lc.ApplyHook(ctx, "m-1", domain.ActivityIdle, "")
+	// Mid-step is fine: Claude Code queues it for the next turn.
+	_, _ = lc.ApplyHook(ctx, "m-1", domain.ActivityActive, "")
 	o.Tick(ctx)
 	if len(sender.sent) != 2 || !strings.Contains(sender.sent[1], "also add alt text") {
 		t.Fatalf("new comment not sent: %v", sender.sent)

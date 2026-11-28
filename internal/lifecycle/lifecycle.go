@@ -167,7 +167,7 @@ func (m Manager) TrackComments(ctx context.Context, id domain.SessionID, cs []do
 				if w := c.Where(); w != "" {
 					where = " on " + w
 				}
-				lines = append(lines, fmt.Sprintf("PR comment from %s%s: %s", c.Author, where, strings.TrimSpace(c.Body)))
+				lines = append(lines, fmt.Sprintf("PR comment from %s%s: %s", c.From(), where, c.Text()))
 			}
 		}
 		if len(s.Comments) > domain.MaxTrackedComments {

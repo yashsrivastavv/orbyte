@@ -351,7 +351,12 @@ function timeline(s) {
       case "turn": line = x.name + " finished a turn"; extra = ""; break;
       case "review":
         if (e.from === "ORBYTE") { dot = h("span", { class: "dot role-core" }, "O"); line = "ORBYTE → " + x.name; }
-        else { line = x.name + " replied on the PR"; extra = e.text.replace(/^Replied on the PR /, ""); }
+        else if (e.from && e.from !== x.name) {
+          const by = sessions.find((y) => y.name === e.from && !y.terminated);
+          dot = by ? personDot(by) : dot;
+          line = e.from + " → " + x.name + " (on the PR)";
+          extra = e.text.replace(/^Commented on the PR /, "");
+        } else { line = x.name + " replied on the PR"; extra = e.text.replace(/^Replied on the PR /, ""); }
         break;
       case "ci":
       case "conflict":

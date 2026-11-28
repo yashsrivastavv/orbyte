@@ -123,3 +123,8 @@ func (f *fakeHost) ReviewComments(context.Context, scm.Repo, int) ([]domain.Revi
 func (f *fakeHost) Reply(context.Context, scm.Repo, int, domain.ReviewComment, string) error {
 	return nil
 }
+
+func (f *fakeHost) Resolve(context.Context, scm.Repo, int, domain.ReviewComment) error { return nil }
+func (f *fakeHost) Comment(context.Context, scm.Repo, domain.PullRequest, string, int, string) error {
+	return nil
+}

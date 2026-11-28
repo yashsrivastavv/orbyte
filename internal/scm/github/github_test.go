@@ -74,9 +74,15 @@ func TestHostMapping(t *testing.T) {
 	}
 }
 
+const threadsJSON = `{"data":{"repository":{"pullRequest":{"reviewThreads":{"nodes":[
+ {"id":"T1","isResolved":false,"path":"a.go","line":3,"comments":{"nodes":[{"databaseId":5,"body":"rename this","author":{"login":"priya","__typename":"User"}}]}},
+ {"id":"T2","isResolved":true,"path":"b.go","line":9,"comments":{"nodes":[{"databaseId":8,"body":"done already","author":{"login":"priya","__typename":"User"}}]}}]}}}}}`
+
 func TestReviewComments(t *testing.T) {
 	ts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch {
+		case r.URL.Path == "/graphql":
+			io.WriteString(w, threadsJSON)
 		case strings.Contains(r.URL.Path, "/issues/"):
 			io.WriteString(w, `[{"id":6,"body":"Please also handle 0 legs","user":{"login":"yash","type":"User"}},{"id":7,"body":"Coverage 81%","user":{"login":"codecov[bot]","type":"Bot"}}]`)
 		case strings.HasSuffix(r.URL.Path, "/comments"):
@@ -88,7 +94,7 @@ func TestReviewComments(t *testing.T) {
 	defer ts.Close()
 	p, _ := New(Config{APIURL: ts.URL, Token: "t"}, ts.Client())
 	got, err := p.ReviewComments(context.Background(), scm.Repo{Path: "acme/api"}, 1)
-	if err != nil || len(got) != 3 || got[0].ID != "review-9" || got[1].ID != "issuecomment-6" || got[2].Path != "a.go" {
+	if err != nil || len(got) != 3 || got[0].ID != "review-9" || got[1].ID != "issuecomment-6" || got[2].Path != "a.go" || got[2].Thread != "T1" {
 		t.Fatalf("got %+v %v", got, err)
 	}
 }
@@ -96,6 +102,10 @@ func TestReviewComments(t *testing.T) {
 func TestReplyAndSkipOwnReplies(t *testing.T) {
 	var posted []string
 	ts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/graphql" {
+			io.WriteString(w, `{"data":{"repository":{"pullRequest":{"reviewThreads":{"nodes":[{"id":"T1","isResolved":false,"path":"a.py","line":18,"comments":{"nodes":[{"databaseId":5,"body":"what is this file?","author":{"login":"yash"}},{"databaseId":7,"body":"It renders.\n<!-- orbyte-reply -->","author":{"login":"yash"}}]}}]}}}}}`)
+			return
+		}
 		if r.Method == "POST" {
 			b, _ := io.ReadAll(r.Body)
 			posted = append(posted, r.URL.Path+" "+string(b))
@@ -123,5 +133,34 @@ func TestReplyAndSkipOwnReplies(t *testing.T) {
 	if len(posted) != 2 || !strings.HasPrefix(posted[0], "/repos/acme/api/pulls/1/comments/5/replies ") ||
 		!strings.HasPrefix(posted[1], "/repos/acme/api/issues/1/comments ") || !strings.Contains(posted[1], "@yash Done.") {
 		t.Fatalf("posted %v", posted)
+	}
+}
+
+func TestCommentFallsBackAndResolve(t *testing.T) {
+	var calls []string
+	ts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		b, _ := io.ReadAll(r.Body)
+		calls = append(calls, r.URL.Path+" "+string(b))
+		if strings.HasSuffix(r.URL.Path, "/pulls/3/comments") {
+			w.WriteHeader(422)
+			io.WriteString(w, `{"message":"line must be part of the diff"}`)
+			return
+		}
+		io.WriteString(w, `{}`)
+	}))
+	defer ts.Close()
+	p, _ := New(Config{APIURL: ts.URL, Token: "t"}, ts.Client())
+	repo := scm.Repo{Path: "acme/api"}
+	if err := p.Comment(context.Background(), repo, domain.PullRequest{Number: 3, HeadSHA: "abc"}, "a.go", 40, "guard zero"); err != nil {
+		t.Fatal(err)
+	}
+	if len(calls) != 2 || !strings.Contains(calls[1], "/issues/3/comments") || !strings.Contains(calls[1], "a.go:40") {
+		t.Fatalf("calls %v", calls)
+	}
+	if err := p.Resolve(context.Background(), repo, 3, domain.ReviewComment{Thread: "T1"}); err != nil {
+		t.Fatal(err)
+	}
+	if !strings.HasPrefix(calls[2], "/graphql ") || !strings.Contains(calls[2], "resolveReviewThread") || !strings.Contains(calls[2], `"T1"`) {
+		t.Fatalf("resolve call %s", calls[2])
 	}
 }

@@ -226,12 +226,21 @@ are done when they have reported to the Dev agent.
 orbyte review Forge "focus on retry limits"   # Lens reviews Forge's branch and messages Forge
 ```
 
-Comments from people on the PR or MR reach the agent that owns the branch: line comments, review
-summaries and Conversation comments on GitHub, threads and plain comments on GitLab, each sent
-once, within about 30 seconds (ORBYTE checks every 30s). An agent that is waiting on you gets them
-as soon as you answer it. The agent makes any change asked for, pushes, and answers each comment in
-its thread with `orbyte pr reply <id> "..."`, signed with its name. If the PR or MR has merge
-conflicts, the agent is asked to rebase.
+Review findings live on the PR or MR, like a person's review: the Review agent posts each one with
+`orbyte pr comment <dev> --file <path> --line <n> "..."` (an inline comment on that line of the
+diff) and closes with `orbyte pr comment <dev> --summary "..."`. Before the Dev agent has opened its
+PR, the same commands deliver to its terminal.
+
+Every comment on the PR or MR, from people or the Review agent, reaches the agent that owns the
+branch as soon as ORBYTE sees it (it checks every 30s), one message per comment, including
+mid-step (Claude Code queues it for the next turn). Only an agent that is waiting on you, or still
+starting, has comments held until it is free. This covers line comments, review summaries and
+Conversation comments on GitHub, threads and plain comments on GitLab. For each one the agent
+makes the change, pushes, then replies and resolves the thread with
+`orbyte pr reply <id> "Fixed in <commit>: ..." --resolve`, or just answers a question with
+`orbyte pr reply <id> "..."`. A resolved thread is done; a comment still without a reply after the
+agent's next turn gets one reminder. If the PR or MR has merge conflicts, the agent is asked to
+rebase.
 
 ## Pull requests, merge requests and CI
 

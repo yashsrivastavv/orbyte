@@ -168,17 +168,13 @@ func (p *Provider) LogTail(ctx context.Context, r scm.Repo, c domain.Check, line
 }
 
 // ReviewComments returns inline review comments and the bodies of reviews
-// that request changes or comment.
+// ReviewComments returns what still needs the agent: comments in unresolved
+// review threads (from GraphQL, which knows about resolution), review
+// summaries, and Conversation comments. Bots and ORBYTE's own replies and
+// summaries are left out.
 func (p *Provider) ReviewComments(ctx context.Context, r scm.Repo, number int) ([]domain.ReviewComment, error) {
-	var inline []struct {
-		ID      int64                        `json:"id"`
-		Body    string                       `json:"body"`
-		Path    string                       `json:"path"`
-		Line    int                          `json:"line"`
-		HTMLURL string                       `json:"html_url"`
-		User    struct{ Login, Type string } `json:"user"`
-	}
-	if err := p.c.JSON(ctx, "GET", p.repoURL(r, fmt.Sprintf("/pulls/%d/comments?per_page=100", number)), nil, &inline); err != nil {
+	threads, err := p.threads(ctx, r, number)
+	if err != nil {
 		return nil, err
 	}
 	var reviews []struct {
@@ -203,24 +199,128 @@ func (p *Provider) ReviewComments(ctx context.Context, r scm.Repo, number int) (
 	}
 	var out []domain.ReviewComment
 	for _, rv := range reviews {
-		if strings.TrimSpace(rv.Body) == "" || rv.User.Type == "Bot" || (rv.State != "CHANGES_REQUESTED" && rv.State != "COMMENTED") {
+		if !domain.Forwardable(rv.Body) || rv.User.Type == "Bot" || (rv.State != "CHANGES_REQUESTED" && rv.State != "COMMENTED") {
 			continue
 		}
 		out = append(out, domain.ReviewComment{ID: fmt.Sprintf("review-%d", rv.ID), Author: rv.User.Login, Body: rv.Body, URL: rv.HTMLURL})
 	}
 	for _, c := range talk {
-		if strings.TrimSpace(c.Body) == "" || c.User.Type == "Bot" || strings.Contains(c.Body, domain.ReplyMarker) {
+		if !domain.Forwardable(c.Body) || c.User.Type == "Bot" {
 			continue
 		}
 		out = append(out, domain.ReviewComment{ID: fmt.Sprintf("issuecomment-%d", c.ID), Author: c.User.Login, Body: c.Body, URL: c.HTMLURL})
 	}
-	for _, c := range inline {
-		if c.User.Type == "Bot" || strings.Contains(c.Body, domain.ReplyMarker) {
+	return append(out, threads...), nil
+}
+
+type gqlThreads struct {
+	Data struct {
+		Repository struct {
+			PullRequest struct {
+				ReviewThreads struct {
+					Nodes []struct {
+						ID         string `json:"id"`
+						IsResolved bool   `json:"isResolved"`
+						Path       string `json:"path"`
+						Line       int    `json:"line"`
+						Comments   struct {
+							Nodes []struct {
+								DatabaseID int64  `json:"databaseId"`
+								Body       string `json:"body"`
+								URL        string `json:"url"`
+								Author     struct {
+									Login    string `json:"login"`
+									Typename string `json:"__typename"`
+								} `json:"author"`
+							} `json:"nodes"`
+						} `json:"comments"`
+					} `json:"nodes"`
+				} `json:"reviewThreads"`
+			} `json:"pullRequest"`
+		} `json:"repository"`
+	} `json:"data"`
+	Errors []struct {
+		Message string `json:"message"`
+	} `json:"errors"`
+}
+
+const threadsQuery = `query($owner:String!,$name:String!,$number:Int!){repository(owner:$owner,name:$name){pullRequest(number:$number){reviewThreads(first:100){nodes{id isResolved path line comments(first:50){nodes{databaseId body url author{login __typename}}}}}}}}`
+
+func (p *Provider) threads(ctx context.Context, r scm.Repo, number int) ([]domain.ReviewComment, error) {
+	owner, name, ok := strings.Cut(r.Path, "/")
+	if !ok {
+		return nil, fmt.Errorf("github: bad repository path %q", r.Path)
+	}
+	var res gqlThreads
+	if err := p.graphql(ctx, threadsQuery, map[string]any{"owner": owner, "name": name, "number": number}, &res); err != nil {
+		return nil, err
+	}
+	if len(res.Errors) > 0 {
+		return nil, fmt.Errorf("github graphql: %s", res.Errors[0].Message)
+	}
+	var out []domain.ReviewComment
+	for _, t := range res.Data.Repository.PullRequest.ReviewThreads.Nodes {
+		if t.IsResolved {
 			continue
 		}
-		out = append(out, domain.ReviewComment{ID: fmt.Sprintf("comment-%d", c.ID), Author: c.User.Login, Body: c.Body, Path: c.Path, Line: c.Line, URL: c.HTMLURL})
+		for _, c := range t.Comments.Nodes {
+			if !domain.Forwardable(c.Body) || c.Author.Typename == "Bot" {
+				continue
+			}
+			out = append(out, domain.ReviewComment{ID: fmt.Sprintf("comment-%d", c.DatabaseID), Author: c.Author.Login, Body: c.Body,
+				Path: t.Path, Line: t.Line, URL: c.URL, Thread: t.ID})
+		}
 	}
 	return out, nil
+}
+
+// graphqlURL is api.github.com/graphql, or <host>/api/graphql on Enterprise.
+func (p *Provider) graphqlURL() string {
+	if strings.HasSuffix(p.api, "/api/v3") {
+		return strings.TrimSuffix(p.api, "/v3") + "/graphql"
+	}
+	return p.api + "/graphql"
+}
+
+func (p *Provider) graphql(ctx context.Context, query string, vars map[string]any, out any) error {
+	return p.c.JSON(ctx, "POST", p.graphqlURL(), map[string]any{"query": query, "variables": vars}, out)
+}
+
+// Resolve marks a review thread resolved.
+func (p *Provider) Resolve(ctx context.Context, r scm.Repo, number int, c domain.ReviewComment) error {
+	if c.Thread == "" {
+		return nil
+	}
+	var res struct {
+		Errors []struct {
+			Message string `json:"message"`
+		} `json:"errors"`
+	}
+	const m = `mutation($id:ID!){resolveReviewThread(input:{threadId:$id}){thread{isResolved}}}`
+	if err := p.graphql(ctx, m, map[string]any{"id": c.Thread}, &res); err != nil {
+		return err
+	}
+	if len(res.Errors) > 0 {
+		return fmt.Errorf("github: resolve thread: %s", res.Errors[0].Message)
+	}
+	return nil
+}
+
+// Comment posts on a line of the PR's diff, or on the PR as a whole.
+func (p *Provider) Comment(ctx context.Context, r scm.Repo, pr domain.PullRequest, path string, line int, body string) error {
+	if path != "" && line > 0 && pr.HeadSHA != "" {
+		err := p.c.JSON(ctx, "POST", p.repoURL(r, fmt.Sprintf("/pulls/%d/comments", pr.Number)),
+			map[string]any{"body": body, "commit_id": pr.HeadSHA, "path": path, "line": line, "side": "RIGHT"}, nil)
+		var he *scm.HTTPError
+		if err == nil || !errors.As(err, &he) || he.Status != 422 {
+			return err
+		}
+		// The line is not part of the diff: say where instead.
+		body = fmt.Sprintf("**%s:%d**\n\n%s", path, line, body)
+	} else if path != "" {
+		body = fmt.Sprintf("**%s**\n\n%s", path, body)
+	}
+	return p.c.JSON(ctx, "POST", p.repoURL(r, fmt.Sprintf("/issues/%d/comments", pr.Number)), map[string]string{"body": body}, nil)
 }
 
 // Reply answers a line comment in its thread; anything else gets a new

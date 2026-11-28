@@ -139,9 +139,23 @@ func (c Client) Send(ctx context.Context, ref, msg string) (daemon.SessionDTO, e
 }
 
 // ReplyPR answers a comment on the session's PR/MR.
-func (c Client) ReplyPR(ctx context.Context, ref, commentID, body string) (daemon.SessionDTO, error) {
+func (c Client) ReplyPR(ctx context.Context, ref, commentID, body string, resolve bool) (daemon.SessionDTO, error) {
 	var out daemon.SessionDTO
-	return out, c.do(ctx, "POST", "/api/v1/sessions/"+esc(ref)+"/pr/reply", map[string]string{"commentId": commentID, "body": body}, &out)
+	return out, c.do(ctx, "POST", "/api/v1/sessions/"+esc(ref)+"/pr/reply", map[string]any{"commentId": commentID, "body": body, "resolve": resolve}, &out)
+}
+
+// CommentResponse is the daemon's answer to a PR comment.
+type CommentResponse struct {
+	Session daemon.SessionDTO `json:"session"`
+	Note    string            `json:"note"`
+}
+
+// CommentPR leaves a comment on a Dev agent's PR/MR as the agent running
+// this command (ORBYTE_AGENT_NAME), or as the user.
+func (c Client) CommentPR(ctx context.Context, devRef, path string, line int, body string, summary bool) (CommentResponse, error) {
+	var out CommentResponse
+	req := map[string]any{"from": os.Getenv("ORBYTE_AGENT_NAME"), "path": path, "line": line, "body": body, "summary": summary}
+	return out, c.do(ctx, "POST", "/api/v1/sessions/"+esc(devRef)+"/pr/comment", req, &out)
 }
 
 // SetModel restarts an agent on another model, keeping its conversation.

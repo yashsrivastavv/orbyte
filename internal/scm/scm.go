@@ -49,6 +49,13 @@ type Provider interface {
 	// Reply answers a comment: in its thread when the host has threads,
 	// otherwise as a new comment on the PR/MR.
 	Reply(ctx context.Context, repo Repo, number int, to domain.ReviewComment, body string) error
+	// Resolve marks a comment's thread resolved (no-op for comments that
+	// have no thread, such as GitHub Conversation comments).
+	Resolve(ctx context.Context, repo Repo, number int, c domain.ReviewComment) error
+	// Comment posts a new comment: on a line of the diff when path and line
+	// are set (falling back to a general comment naming the line if the host
+	// refuses), otherwise on the PR/MR as a whole.
+	Comment(ctx context.Context, repo Repo, pr domain.PullRequest, path string, line int, body string) error
 }
 
 // ParseRemote turns a git remote URL into a Repo. It accepts

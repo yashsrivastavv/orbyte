@@ -426,8 +426,11 @@ func (m Manager) Handoff(ctx context.Context, devRef string, role domain.Role, n
 		fmt.Fprintf(&b, "\nWhen you are done, send the results to %s in one message with:\n  orbyte send %s \"<failing tests: name, command, the relevant output, and what you expected>\"\n", dev.Name, dev.Name)
 		fmt.Fprintf(&b, "If everything passes, send: orbyte send %s \"QA by $ORBYTE_AGENT_NAME: all tests pass.\"\n", dev.Name)
 	} else {
-		fmt.Fprintf(&b, "\nWhen you are done, send your findings to %s in one message with:\n  orbyte send %s \"<numbered findings, each with file:line and what to change>\"\n", dev.Name, dev.Name)
-		fmt.Fprintf(&b, "If nothing needs to change, send: orbyte send %s \"Review by $ORBYTE_AGENT_NAME: no changes needed.\"\n", dev.Name)
+		fmt.Fprintf(&b, "\nPost each finding on %s's pull request, as a reviewer would, so people see it and %s gets it to fix:\n", dev.Name, dev.Name)
+		fmt.Fprintf(&b, "  orbyte pr comment %s --file <path> --line <line in the new version> \"<the problem and what to change>\"\n", dev.Name)
+		fmt.Fprintf(&b, "Use one command per finding; leave out --file and --line for a finding about the change as a whole.\n")
+		fmt.Fprintf(&b, "When you are done, post your verdict once:\n  orbyte pr comment %s --summary \"Review by $ORBYTE_AGENT_NAME: <N findings | no changes needed>\"\n", dev.Name)
+		fmt.Fprintf(&b, "If %s has no PR yet, the same commands deliver to its terminal. Do not message %s in any other way.\n", dev.Name, dev.Name)
 	}
 	if e := strings.TrimSpace(extra); e != "" {
 		fmt.Fprintf(&b, "\nAdditional instructions:\n%s\n", e)
@@ -525,7 +528,7 @@ Your tools are these shell commands:
 - orbyte spawn --repo <absolute path> [--role dev|qa|review] [--issue KEY] [--mission KEY] "<task>"
 - orbyte send <name> "<message>"        instruct a worker (typed into its terminal)
 - orbyte qa <dev> ["focus"]             a QA agent tests that Dev agent's branch and reports to it
-- orbyte review <dev> ["focus"]         a Review agent reviews that branch and reports to it
+- orbyte review <dev> ["focus"]         a Review agent reviews that branch and posts its findings on the PR
 - orbyte pr open <name>                 push a Dev agent's branch and open its PR or MR
 - orbyte pr reply <name> <id> "text"    answer a comment on that agent's PR or MR
 - orbyte plan start --repo <path> [--issue KEY] [--skip qa,review] "<task>"   a planner proposes tasks
@@ -545,7 +548,7 @@ Reply "Ready." now and wait for the user's first instruction.`
 // ReplyPR answers a comment on the agent's PR/MR, in the comment's thread.
 // The reply is signed with the agent's name and carries a hidden marker so
 // ORBYTE never forwards it back as a new comment.
-func (m Manager) ReplyPR(ctx context.Context, ref, commentID, body string) (domain.Session, error) {
+func (m Manager) ReplyPR(ctx context.Context, ref, commentID, body string, resolve bool) (domain.Session, error) {
 	s, err := m.Resolve(ctx, ref)
 	if err != nil {
 		return domain.Session{}, err
@@ -583,12 +586,100 @@ func (m Manager) ReplyPR(ctx context.Context, ref, commentID, body string) (doma
 		return s, err
 	}
 	_ = m.Lifecycle.MarkReplied(ctx, s.ID, *to, body)
-	where := ""
+	where, done := "", ""
 	if w := to.Where(); w != "" {
 		where = " (" + w + ")"
 	}
-	m.Lifecycle.AddEvent(ctx, s.ID, "review", s.Name, "Replied on the PR to "+to.Author+where+": "+body)
+	if resolve && to.Thread != "" {
+		if err := prov.Resolve(ctx, repo, s.PR.Number, *to); err != nil {
+			return s, fmt.Errorf("replied, but could not resolve the thread: %w", err)
+		}
+		done = " and resolved the thread"
+	}
+	m.Lifecycle.AddEvent(ctx, s.ID, "review", s.Name, "Replied on the PR to "+to.Author+where+done+": "+body)
 	return m.Store.Get(ctx, s.ID)
+}
+
+// CommentRequest is a comment one agent (usually Review) leaves on another
+// agent's PR/MR.
+type CommentRequest struct {
+	From    string // the commenting agent's name
+	Path    string
+	Line    int
+	Body    string
+	Summary bool // the reviewer's closing verdict
+}
+
+// CommentPR posts a review comment on a Dev agent's PR/MR, where it reaches
+// the Dev agent like any other comment and stays visible to people. A
+// summary is posted for the record and sent to the Dev agent directly. If the
+// Dev agent has no PR yet, the comment goes to its terminal instead; the
+// returned note says so.
+func (m Manager) CommentPR(ctx context.Context, devRef string, req CommentRequest) (domain.Session, string, error) {
+	dev, err := m.Resolve(ctx, devRef)
+	if err != nil {
+		return domain.Session{}, "", err
+	}
+	body := strings.TrimSpace(req.Body)
+	if body == "" {
+		return dev, "", errors.New("the comment is empty")
+	}
+	from := strings.TrimSpace(req.From)
+	if from == "" {
+		from = "You"
+	}
+	label := from
+	if a, err := m.Resolve(ctx, from); err == nil {
+		label = fmt.Sprintf("%s (%s agent)", a.Name, a.Role.Label())
+	}
+	where := ""
+	if req.Path != "" {
+		where = req.Path
+		if req.Line > 0 {
+			where = fmt.Sprintf("%s:%d", req.Path, req.Line)
+		}
+	}
+	if dev.PR == nil || dev.PR.State != domain.PROpen {
+		msg := body
+		if req.Summary {
+			msg = "Review summary from " + from + ":\n" + body
+		} else if where != "" {
+			msg = from + " on " + where + ":\n" + body
+		} else {
+			msg = from + ":\n" + body
+		}
+		x, err := m.SendFrom(ctx, dev.Name, from, msg)
+		return x, dev.Name + " has no open PR yet, so this went to its terminal.", err
+	}
+	repo, err := scm.ParseRemote(dev.RemoteURL)
+	if err != nil {
+		return dev, "", err
+	}
+	prov, err := m.SCM.For(repo)
+	if err != nil {
+		return dev, "", err
+	}
+	signed := fmt.Sprintf("%s\n\n<sub>%s via ORBYTE</sub>", body, label)
+	if req.Summary {
+		signed += "\n" + domain.SummaryMarker
+		req.Path, req.Line = "", 0
+	}
+	if err := prov.Comment(ctx, repo, *dev.PR, req.Path, req.Line, signed); err != nil {
+		return dev, "", err
+	}
+	if req.Summary {
+		// The summary is not forwarded from the PR, so deliver it here, once
+		// the Dev agent is not waiting on the user.
+		if dev.Activity.NeedsInput() {
+			m.Lifecycle.AddEvent(ctx, dev.ID, "review", from, "Review summary (on the PR): "+body)
+			return dev, dev.Name + " is waiting on you; the summary is on the PR.", nil
+		}
+		x, err := m.SendFrom(ctx, dev.Name, from, "Review summary from "+from+" (also on the PR):\n"+body)
+		return x, "", err
+	}
+	m.Lifecycle.AddEvent(ctx, dev.ID, "review", from, "Commented on the PR"+map[bool]string{true: " on " + where, false: ""}[where != ""]+": "+body)
+	x, err := m.Store.Get(ctx, dev.ID)
+	return x, "", err
 }
 
 func (m Manager) modelFor(role domain.Role, requested string) string {

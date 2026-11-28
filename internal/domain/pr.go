@@ -92,6 +92,15 @@ type ReviewComment struct {
 // forwarded back to the agent as a new comment.
 const ReplyMarker = "<!-- orbyte-reply -->"
 
+// SummaryMarker is hidden in a reviewer's closing summary on the PR. The
+// summary goes to the Dev agent directly, so it is not forwarded again.
+const SummaryMarker = "<!-- orbyte-summary -->"
+
+// Forwardable reports whether a comment body should reach the agent.
+func Forwardable(body string) bool {
+	return strings.TrimSpace(body) != "" && !strings.Contains(body, ReplyMarker) && !strings.Contains(body, SummaryMarker)
+}
+
 // PRComment follows one comment on the agent's PR/MR.
 type PRComment struct {
 	ReviewComment
@@ -115,3 +124,29 @@ func (c ReviewComment) Where() string {
 
 // MaxTrackedComments bounds the comments kept per session.
 const MaxTrackedComments = 60
+
+// From names who wrote a comment: the agent that posted it through ORBYTE
+// (signed "<sub>Lens (Review agent) via ORBYTE</sub>"), otherwise the author.
+func (c ReviewComment) From() string {
+	const open, close = "<sub>", " via ORBYTE</sub>"
+	if j := strings.LastIndex(c.Body, close); j > 0 {
+		if i := strings.LastIndex(c.Body[:j], open); i >= 0 {
+			return c.Body[i+len(open) : j]
+		}
+	}
+	return c.Author
+}
+
+// Text is the comment without ORBYTE's signature and hidden markers.
+func (c ReviewComment) Text() string {
+	b := c.Body
+	if j := strings.LastIndex(b, " via ORBYTE</sub>"); j > 0 {
+		if i := strings.LastIndex(b[:j], "<sub>"); i >= 0 {
+			b = b[:i] + b[j+len(" via ORBYTE</sub>"):]
+		}
+	}
+	for _, m := range []string{ReplyMarker, SummaryMarker} {
+		b = strings.ReplaceAll(b, m, "")
+	}
+	return strings.TrimSpace(b)
+}

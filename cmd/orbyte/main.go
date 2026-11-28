@@ -66,6 +66,10 @@ Usage:
   orbyte pr open [name|id] [--draft] [--base B] [--title T]
                                        push the branch and open a PR (GitHub) or MR (GitLab);
                                        agents run it themselves with no name
+  orbyte pr reply [name] <id> "text" [--resolve]
+                                       answer a comment on the agent's PR/MR (agents run it)
+  orbyte pr comment <dev> [--file F --line N | --summary] "text"
+                                       leave a review comment on a Dev agent's PR/MR
   orbyte ls [--all] [--json]           list the crew (live members by default)
   orbyte rename <name|id> <new-name>   rename a crew member
   orbyte model <name|id> <model> [--force]
@@ -581,6 +585,9 @@ func runPR(ctx context.Context, c client.Client, args []string) error {
 	if len(args) > 0 && args[0] == "reply" {
 		return runPRReply(ctx, c, args[1:])
 	}
+	if len(args) > 0 && args[0] == "comment" {
+		return runPRComment(ctx, c, args[1:])
+	}
 	if len(args) == 0 || args[0] != "open" {
 		return usageError{"usage: orbyte pr open [name|id] [--draft] [--base B] [--title T] | orbyte pr reply [name] <comment-id> \"text\""}
 	}
@@ -613,18 +620,49 @@ func runPR(ctx context.Context, c client.Client, args []string) error {
 // runPRReply answers a PR/MR comment. Inside an agent's terminal the agent
 // is implied: orbyte pr reply comment-123 "Fixed in 4f2a1c0".
 func runPRReply(ctx context.Context, c client.Client, args []string) error {
+	fs := flag.NewFlagSet("pr reply", flag.ContinueOnError)
+	resolve := fs.Bool("resolve", false, "also resolve the comment's thread (after fixing what it asked)")
+	pos, err := parseInterspersed(fs, args)
+	if err != nil {
+		return err
+	}
 	ref := os.Getenv("ORBYTE_SESSION_ID")
-	if len(args) == 3 {
-		ref, args = args[0], args[1:]
+	if len(pos) == 3 {
+		ref, pos = pos[0], pos[1:]
 	}
-	if len(args) != 2 || ref == "" {
-		return usageError{`usage: orbyte pr reply [name] <comment-id> "text"`}
+	if len(pos) != 2 || ref == "" {
+		return usageError{`usage: orbyte pr reply [name] <comment-id> "text" [--resolve]`}
 	}
-	s, err := c.ReplyPR(ctx, ref, args[0], args[1])
+	s, err := c.ReplyPR(ctx, ref, pos[0], pos[1], *resolve)
 	if err != nil {
 		return err
 	}
 	fmt.Printf("%s replied on %s.\n", s.Name, s.PR.URL)
+	return nil
+}
+
+// runPRComment leaves a review comment on a Dev agent's PR/MR.
+func runPRComment(ctx context.Context, c client.Client, args []string) error {
+	fs := flag.NewFlagSet("pr comment", flag.ContinueOnError)
+	file := fs.String("file", "", "file the comment is about")
+	line := fs.Int("line", 0, "line in the new version of --file")
+	summary := fs.Bool("summary", false, "the reviewer's closing verdict")
+	pos, err := parseInterspersed(fs, args)
+	if err != nil {
+		return err
+	}
+	if len(pos) != 2 || (*line > 0 && *file == "") {
+		return usageError{`usage: orbyte pr comment <dev> [--file path --line N | --summary] "text"`}
+	}
+	res, err := c.CommentPR(ctx, pos[0], *file, *line, pos[1], *summary)
+	if err != nil {
+		return err
+	}
+	if res.Note != "" {
+		fmt.Println(res.Note)
+	} else if res.Session.PR != nil {
+		fmt.Printf("Commented on %s.\n", res.Session.PR.URL)
+	}
 	return nil
 }
 
