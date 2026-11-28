@@ -69,3 +69,47 @@ func TestSettingsAPI(t *testing.T) {
 		t.Fatal("not applied live")
 	}
 }
+
+func TestJiraConnectionTest(t *testing.T) {
+	ok := false
+	jiraSrv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if !ok {
+			w.WriteHeader(401)
+			io.WriteString(w, `{"errorMessages":["unauthorized"]}`)
+			return
+		}
+		io.WriteString(w, `{"displayName":"Yash Srivastava"}`)
+	}))
+	defer jiraSrv.Close()
+	dir := t.TempDir()
+	st, _ := store.OpenFile(filepath.Join(dir, "s.json"))
+	prefs, _ := settings.Open(filepath.Join(dir, "settings.json"))
+	prefs.WithEnv(func(string) (string, bool) { return "", false })
+	srv := &daemon.Server{Log: slog.New(slog.NewTextHandler(io.Discard, nil)),
+		Sessions: session.Manager{Store: st, Lifecycle: lifecycle.Manager{Store: st}, Settings: prefs}, JiraToken: "t"}
+	ts := httptest.NewServer(srv.Handler())
+	defer ts.Close()
+	try := func() map[string]any {
+		req, _ := http.NewRequest("POST", ts.URL+"/api/v1/settings/jira/test", strings.NewReader("{}"))
+		req.Header.Set("Content-Type", "application/json")
+		res, err := ts.Client().Do(req)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer res.Body.Close()
+		var out map[string]any
+		_ = json.NewDecoder(res.Body).Decode(&out)
+		return out
+	}
+	if out := try(); out["ok"] != false || !strings.Contains(out["error"].(string), "site, an email") {
+		t.Fatalf("missing details: %v", out)
+	}
+	_ = prefs.Save(settings.File{Jira: settings.Jira{URL: jiraSrv.URL, Email: "yash@acme.io"}})
+	if out := try(); out["ok"] != false || !strings.Contains(out["error"].(string), "rejected the email and token") {
+		t.Fatalf("401: %v", out)
+	}
+	ok = true
+	if out := try(); out["ok"] != true || out["user"] != "Yash Srivastava" {
+		t.Fatalf("ok: %v", out)
+	}
+}

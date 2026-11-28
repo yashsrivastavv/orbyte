@@ -207,6 +207,21 @@ func (c *Client) Get(ctx context.Context, key string) (domain.Issue, error) {
 	return c.normalize(r), nil
 }
 
+// Myself checks the site, email and token by asking Jira who they belong to.
+func (c *Client) Myself(ctx context.Context) (string, error) {
+	var me struct {
+		DisplayName  string `json:"displayName"`
+		EmailAddress string `json:"emailAddress"`
+	}
+	if err := c.do(ctx, "GET", "/rest/api/3/myself", nil, &me); err != nil {
+		return "", err
+	}
+	if me.DisplayName == "" {
+		return me.EmailAddress, nil
+	}
+	return me.DisplayName, nil
+}
+
 // Comment adds a plain-text comment to an issue.
 func (c *Client) Comment(ctx context.Context, key, text string) error {
 	return c.do(ctx, "POST", "/rest/api/3/issue/"+url.PathEscape(key)+"/comment", map[string]any{"body": TextToADF(text)}, nil)

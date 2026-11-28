@@ -910,6 +910,7 @@ func runStart(cfg config.Config) error {
 		log.Info("jira enabled", "site", cfg.Jira.URL, "jql", cfg.Jira.JQL, "startStatus", cfg.Jira.StartStatus)
 	}
 	srv.Connections = connections(cfg, srv, agent)
+	srv.JiraToken = cfg.Jira.Token
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
 	srv.Shutdown = stop
@@ -1034,7 +1035,7 @@ func connections(cfg config.Config, srv *daemon.Server, agent claudecode.Adapter
 	c.Jira.Connected = srv.Tracker != nil
 	c.Jira.Site = cfg.Jira.URL
 	c.Jira.TokenSet = cfg.Jira.Token != ""
-	if srv.TrackerErr != nil && cfg.Jira.URL != "" {
+	if srv.TrackerErr != nil && !errors.Is(srv.TrackerErr, jira.ErrNotConfigured) {
 		c.Jira.Error = srv.TrackerErr.Error()
 	}
 	c.Claude.Command = agent.Command[0]

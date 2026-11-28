@@ -1,6 +1,7 @@
 package daemon
 
 import (
+	"errors"
 	"net/http"
 	"path/filepath"
 	"sort"
@@ -8,6 +9,7 @@ import (
 
 	"github.com/yashsrivastavv/orbyte/internal/config"
 	"github.com/yashsrivastavv/orbyte/internal/settings"
+	"github.com/yashsrivastavv/orbyte/internal/tracker/jira"
 )
 
 // Connections is what the daemon found at startup for each outside service.
@@ -27,6 +29,9 @@ type Connections struct {
 		Site      string `json:"site,omitempty"`
 		TokenSet  bool   `json:"tokenSet"`
 		Error     string `json:"error,omitempty"`
+		// Missing lists what Jira still needs (site, email, token), from the
+		// values in force now, so a fix shows before a restart.
+		Missing []string `json:"missing,omitempty"`
 	} `json:"jira"`
 	Claude struct {
 		Command string `json:"command"`
@@ -63,7 +68,18 @@ type settingsView struct {
 
 func (s *Server) settingsView(r *http.Request) settingsView {
 	st := s.Sessions.Settings
-	v := settingsView{File: st.File(), Shell: map[string]string{}, Connections: s.Connections,
+	conns := s.Connections
+	conns.Jira.Missing = nil
+	if st.Value("jira.url", "") == "" {
+		conns.Jira.Missing = append(conns.Jira.Missing, "site")
+	}
+	if st.Value("jira.email", "") == "" {
+		conns.Jira.Missing = append(conns.Jira.Missing, "email")
+	}
+	if !conns.Jira.TokenSet {
+		conns.Jira.Missing = append(conns.Jira.Missing, "token")
+	}
+	v := settingsView{File: st.File(), Shell: map[string]string{}, Connections: conns,
 		Defaults: map[string]any{"maxAgents": settings.DefaultMaxAgents, "jira.jql": config.DefaultJQL}}
 	for k := range settings.Env {
 		if name, ok := st.FromShell(k); ok {
@@ -113,6 +129,26 @@ func (s *Server) settingsView(r *http.Request) settingsView {
 }
 
 func (s *Server) settingsRoutes(mux *http.ServeMux) {
+	// Test the Jira site and email in force now (saved or from the shell)
+	// with the token the daemon has, without a restart.
+	mux.HandleFunc("POST /api/v1/settings/jira/test", func(w http.ResponseWriter, r *http.Request) {
+		st := s.Sessions.Settings
+		if st == nil {
+			writeJSON(w, http.StatusNotFound, errorBody{Error: "settings are not available"})
+			return
+		}
+		c, err := jira.New(jira.Config{BaseURL: st.Value("jira.url", ""), Email: st.Value("jira.email", ""), Token: s.JiraToken}, nil)
+		if err != nil {
+			writeJSON(w, 200, map[string]any{"ok": false, "error": jiraHint(err)})
+			return
+		}
+		who, err := c.Myself(r.Context())
+		if err != nil {
+			writeJSON(w, 200, map[string]any{"ok": false, "error": jiraHint(err)})
+			return
+		}
+		writeJSON(w, 200, map[string]any{"ok": true, "user": who})
+	})
 	mux.HandleFunc("GET /api/v1/settings", func(w http.ResponseWriter, r *http.Request) {
 		if s.Sessions.Settings == nil {
 			writeJSON(w, http.StatusNotFound, errorBody{Error: "settings are not available"})
@@ -150,4 +186,18 @@ func (s *Server) settingsRoutes(mux *http.ServeMux) {
 		s.Log.Info("settings saved")
 		writeJSON(w, 200, s.settingsView(r))
 	})
+}
+
+// jiraHint turns a Jira failure into what to change.
+func jiraHint(err error) string {
+	var ae *jira.APIError
+	switch {
+	case errors.Is(err, jira.ErrNotConfigured):
+		return "Jira needs a site, an email and an API token."
+	case errors.As(err, &ae) && (ae.Status == 401 || ae.Status == 403):
+		return "Jira rejected the email and token (" + strconv.Itoa(ae.Status) + "). Check that the email is the one the API token was created with, and that the token is current."
+	case errors.As(err, &ae) && ae.Status == 404:
+		return "Nothing found at that site (404). Use your Atlassian address, like https://yourco.atlassian.net."
+	}
+	return err.Error()
 }

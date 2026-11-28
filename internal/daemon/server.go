@@ -60,6 +60,8 @@ type Server struct {
 	CodeHosts []string
 	// Shutdown, when set, stops the daemon (POST /api/v1/shutdown).
 	Shutdown func()
+	// JiraToken lets Settings test a Jira site and email without a restart.
+	JiraToken string
 	// Connections and StartedWith feed the Settings page.
 	Connections Connections
 	StartedWith map[string]string

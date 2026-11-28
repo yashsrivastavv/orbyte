@@ -1066,10 +1066,7 @@ function renderSettings(savedNote) {
   const gh = c.github || {}, gl = c.gitlab || {}, jr = c.jira || {}, cl = c.claude || {};
   const jira = h("section", { class: "set-sec", "aria-labelledby": "s-jira-h" },
     h("header", {}, h("h2", { id: "s-jira-h" }, "Jira"), h("span", { class: "meta" }, "Changes here take effect when ORBYTE restarts.")),
-    conn(jr.connected, jr.connected ? "Connected to " + jr.site : "Not connected",
-      [jr.tokenSet ? ["API token: set in your shell (", h("code", {}, "ORBYTE_JIRA_TOKEN"), ")"]
-        : ["API token: add ", h("code", {}, "export ORBYTE_JIRA_TOKEN=…"), " to ~/.zshrc. Tokens are never saved here."],
-       jr.error ? [jr.error] : []].filter((x) => x.length)),
+    jiraStatus(jr),
     row("s-jira-url", "Site", "Your Atlassian address.", text("s-jira-url", f.jira.url, "https://yourco.atlassian.net", (x) => { f.jira.url = x; }), "jira.url"),
     row("s-jira-email", "Email", "The account the API token belongs to.", text("s-jira-email", f.jira.email, "you@yourco.com", (x) => { f.jira.email = x; }), "jira.email"),
     row("s-jira-jql", "Which tickets", "A JQL search for Import from Jira.", text("s-jira-jql", f.jira.jql, v.defaults["jira.jql"], (x) => { f.jira.jql = x; }), "jira.jql"),
@@ -1125,6 +1122,40 @@ function renderSettings(savedNote) {
     h("h1", {}, "Settings"),
     restart, agents, repos, jira, hosts, look,
     h("div", { class: "set-bar" }, status, h("button", { class: "btn", type: "button", onclick: closeSettings }, "Done"), saveBtn)));
+}
+
+// What Jira still needs, in plain words, with a button to try the details
+// you have now (saved or from your shell) before restarting.
+function jiraStatus(jr) {
+  const missing = jr.missing || [];
+  const names = { site: "the site", email: "the email", token: "an API token" };
+  let title = jr.connected ? "Connected to " + jr.site : "Not connected";
+  const lines = [];
+  if (!jr.connected && missing.length) {
+    title = "Not connected: needs " + missing.map((m) => names[m]).join(" and ");
+    if (missing.includes("site") || missing.includes("email")) lines.push(["Fill in the missing details below, save, then restart ORBYTE."]);
+  } else if (!jr.connected) {
+    lines.push(["Everything is filled in. Test it, then restart ORBYTE to connect."]);
+  }
+  lines.push(jr.tokenSet ? ["API token: set in your shell (", h("code", {}, "ORBYTE_JIRA_TOKEN"), ")"]
+    : ["API token: add ", h("code", {}, "export ORBYTE_JIRA_TOKEN=…"), " to ~/.zshrc, then restart ORBYTE. Tokens are never saved here."]);
+  if (jr.error) lines.push([jr.error]);
+  const result = h("span", { class: "meta" });
+  const test = h("button", { class: "btn", type: "button" }, "Test connection");
+  test.addEventListener("click", async () => {
+    test.disabled = true;
+    result.className = "meta";
+    result.textContent = "Testing…";
+    try {
+      const r = await api("POST", "/api/v1/settings/jira/test", {});
+      result.className = "meta " + (r.ok ? "ok-tx" : "bad-tx");
+      result.textContent = r.ok ? "Works: signed in as " + r.user + (jr.connected ? "." : ". Restart ORBYTE to connect.") : r.error;
+    } catch (e) { result.className = "meta bad-tx"; result.textContent = e.message; }
+    test.disabled = false;
+  });
+  return h("div", { class: "conn" }, h("span", { class: "dot " + (jr.connected ? "up" : "down") }),
+    h("div", {}, h("span", {}, title), ...lines.map((l) => h("span", { class: "meta" }, ...l)),
+      h("span", { class: "row", style: "margin-top: 6px" }, test, result)));
 }
 
 function desktopApp() { return !!(window.webkit && window.webkit.messageHandlers && window.webkit.messageHandlers.orbyte); }
