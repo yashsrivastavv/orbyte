@@ -14,7 +14,7 @@
   --rev: #C9A2FF; --revs: rgba(201, 162, 255, .14);
   --ok: #3DDC97; --oks: rgba(61, 220, 151, .12);
   --bad: #FF7A6B; --bads: rgba(255, 122, 107, .13);
-  --term: #080B10; --sh: none; --focus: #A99EFF; --scrim: rgba(5, 7, 12, .62);
+  --term: #080B10; --sh: none; --focus: #A99EFF; --scrim: rgba(5, 7, 12, .62); --glass: rgba(11, 14, 20, .80);
   color-scheme: dark;
 }
 [data-theme="light"] {
@@ -27,7 +27,7 @@
   --rev: #7B4ED1; --revs: rgba(123, 78, 209, .10);
   --ok: #0B7A50; --oks: rgba(14, 133, 88, .10);
   --bad: #C4372B; --bads: rgba(196, 55, 43, .10);
-  --term: #FAFBFC; --sh: 0 1px 2px rgba(16, 19, 26, .06); --focus: #6D5BEF; --scrim: rgba(16, 19, 26, .35);
+  --term: #FAFBFC; --sh: 0 1px 2px rgba(16, 19, 26, .06); --focus: #6D5BEF; --scrim: rgba(16, 19, 26, .35); --glass: rgba(246, 247, 249, .80);
   color-scheme: light;
 }
 
@@ -261,3 +261,15 @@ input[type="checkbox"], input[type="radio"] { height: auto; accent-color: var(--
 .col.drop-over { outline: 2px solid var(--acct); background: var(--accs); }
 .drop-hint { display: none; padding: 14px 10px; border: 1.5px dashed var(--accb); border-radius: 9px; color: var(--acct); font-size: 12px; text-align: center; }
 .board.dragging .col.drop-ok .drop-hint { display: block; }
+
+/* Desktop app: the window is translucent (macOS sidebar material). The
+   sidebar lets it show through; the work area keeps most of its colour so
+   text stays readable. The top 30px sit under the title bar. */
+html.desktop, html.desktop body { background: transparent; }
+html.desktop .side { background: transparent; padding-top: 46px; }
+html.desktop .main, html.desktop .mission { background: var(--glass); }
+html.desktop .main, html.desktop .m-page { padding-top: 40px; }
+@media (prefers-reduced-transparency: reduce) {
+  html.desktop .side { background: var(--side); }
+  html.desktop .main, html.desktop .mission { background: var(--bg); }
+}

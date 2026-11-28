@@ -920,6 +920,8 @@ async function startCore() {
 function setTheme(t) {
   document.documentElement.setAttribute("data-theme", t);
   store.set("orbyte.theme", t);
+  const app = window.webkit && window.webkit.messageHandlers && window.webkit.messageHandlers.orbyte;
+  if (app) { try { app.postMessage({ theme: t }); } catch { /* older app */ } }
   $("theme-light").setAttribute("aria-pressed", String(t === "light"));
   $("theme-dark").setAttribute("aria-pressed", String(t === "dark"));
 }

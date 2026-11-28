@@ -5,23 +5,57 @@ import WebKit
 
 let boardURL = URL(string: ProcessInfo.processInfo.environment["ORBYTE_URL"] ?? "http://127.0.0.1:7733/")!
 
-final class AppDelegate: NSObject, NSApplicationDelegate, WKNavigationDelegate, WKUIDelegate {
+// The strip under the title bar: the page fills the whole window, so this
+// is what you drag the window by (and double-click to zoom).
+final class TitleBarStrip: NSView {
+    override var mouseDownCanMoveWindow: Bool { true }
+    override func mouseUp(with event: NSEvent) {
+        if event.clickCount == 2 { window?.performZoom(nil) }
+    }
+}
+
+final class AppDelegate: NSObject, NSApplicationDelegate, WKNavigationDelegate, WKUIDelegate, WKScriptMessageHandler {
     var window: NSWindow!
     var webView: WKWebView!
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         buildMenu()
-        webView = WKWebView(frame: .zero, configuration: WKWebViewConfiguration())
+        // The page tells the app its theme through this handler; its presence
+        // also tells the page it runs in the desktop app (translucent look).
+        let config = WKWebViewConfiguration()
+        config.userContentController.add(self, name: "orbyte")
+        webView = WKWebView(frame: .zero, configuration: config)
         webView.navigationDelegate = self
         webView.uiDelegate = self
+        // A transparent page background lets the window's vibrancy show
+        // through where the page leaves it see-through (the sidebar).
+        if webView.responds(to: NSSelectorFromString("setDrawsBackground:")) {
+            webView.setValue(false, forKey: "drawsBackground")
+        }
+        if #available(macOS 12.0, *) { webView.underPageBackgroundColor = .clear }
 
         window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 1440, height: 900),
-                          styleMask: [.titled, .closable, .miniaturizable, .resizable],
+                          styleMask: [.titled, .closable, .miniaturizable, .resizable, .fullSizeContentView],
                           backing: .buffered, defer: false)
         window.title = "ORBYTE"
+        window.titleVisibility = .hidden
+        window.titlebarAppearsTransparent = true
         window.minSize = NSSize(width: 720, height: 480)
-        window.backgroundColor = NSColor(red: 0.043, green: 0.055, blue: 0.078, alpha: 1)
-        window.contentView = webView
+
+        // Translucent window: macOS's sidebar material behind the page. It
+        // turns solid by itself when Reduce transparency is on.
+        let glass = NSVisualEffectView()
+        glass.material = .sidebar
+        glass.blendingMode = .behindWindow
+        glass.state = .followsWindowActiveState
+        window.contentView = glass
+        webView.frame = glass.bounds
+        webView.autoresizingMask = [.width, .height]
+        glass.addSubview(webView)
+        let strip = TitleBarStrip(frame: NSRect(x: 0, y: glass.bounds.height - 30, width: glass.bounds.width, height: 30))
+        strip.autoresizingMask = [.width, .minYMargin]
+        glass.addSubview(strip)
+
         window.center()
         window.setFrameAutosaveName("ORBYTE.main")
         window.makeKeyAndOrderFront(nil)
@@ -98,13 +132,21 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKNavigationDelegate, 
             .replacingOccurrences(of: ">", with: "&gt;")
         let html = """
         <html><body style="margin:0;height:100vh;display:flex;align-items:center;justify-content:center;
-        background:#0B0E14;color:#C9CFDB;font:15px -apple-system,sans-serif;white-space:pre-wrap;text-align:center">
+        background:transparent;color:#8590A3;font:15px -apple-system,sans-serif;white-space:pre-wrap;text-align:center">
         <div>\(escaped)</div></body></html>
         """
         webView.loadHTMLString(html, baseURL: nil)
     }
 
     @objc func reload(_ sender: Any?) { connect(attempt: 1) }
+
+    // The page's Light / Dark switch sets the window's appearance too, so the
+    // translucent material matches it.
+    func userContentController(_ controller: WKUserContentController, didReceive message: WKScriptMessage) {
+        guard message.name == "orbyte", let body = message.body as? [String: Any],
+              let theme = body["theme"] as? String else { return }
+        window.appearance = NSAppearance(named: theme == "light" ? .aqua : .darkAqua)
+    }
 
     // MARK: links: the board stays in the window, everything else opens in the browser
 

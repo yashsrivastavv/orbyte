@@ -193,8 +193,11 @@ cp -R desktop/macos/build/ORBYTE.app /Applications/
 ORBYTE.app is a native window around the board. If the daemon is not running, it starts it through
 a login shell, so your `~/.zshrc` settings (tokens, Jira, GitLab URL) apply; the daemon's log goes
 to `~/.orbyte/app-daemon.log`. Closing the window leaves the daemon and the agents running.
+The window is translucent, with macOS's sidebar material behind the sidebar, and follows the
+Light / Dark switch. With Reduce transparency on (System Settings › Accessibility › Display) it is
+solid. Drag the window by its top edge.
 
-The board updates live. Columns follow the work: Planning, Dev, QA, Review, PR & CI, Ready to merge, Done.
+The board updates live. Columns follow the work: Planning, Dev, QA, Review & CI, Ready to merge, Done.
 Click a card to see the agent's live terminal, message it, rename it, open its PR or MR, start a
 review, or stop it. The UI is served by the daemon on loopback only and refuses requests from other
 websites.
