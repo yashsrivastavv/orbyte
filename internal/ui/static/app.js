@@ -127,7 +127,8 @@ function render() {
   crew.replaceChildren(...live.filter((s) => !s.resident).map((s) =>
     h("li", { tabindex: "0", onclick: () => openDrawer(s.id), onkeydown: (e) => { if (e.key === "Enter") openDrawer(s.id); } },
       h("span", { class: "dot role-" + s.role }, roleLetter(s.role)),
-      h("span", { class: "who" }, h("span", {}, s.name), h("span", { class: "muted" }, s.roleLabel + " · " + (s.mission || title(s)))))));
+      h("span", { class: "who" }, h("span", {}, s.name), h("span", { class: "muted" }, s.roleLabel + " · " + (s.mission || title(s)))),
+      s.status === "needs_input" ? h("span", { class: "flag", title: s.attention || "Needs you" }) : null)));
   if (!live.length) crew.append(h("li", { class: "muted" }, "No agents yet"));
 
   const board = $("board");
@@ -227,17 +228,19 @@ function card(s) {
     h("span", { class: "key" }, (s.mission || s.id) + (s.pr ? " · " + prLabel(s.pr) : "")),
     h("span", { class: "ttl" }, title(s)),
     h("span", { class: "chip chip-" + s.role }, h("span", { class: "dot role-" + s.role }, roleLetter(s.role)), "In " + s.name + "'s hands"),
-    h("span", { class: "state " + tone }, label + (s.activityAt ? " · " + ago(s.activityAt) : "")));
+    s.status === "needs_input" && s.attention ? h("span", { class: "why" }, s.attention) : null,
+    h("span", { class: "state " + tone }, (s.status === "idle" ? statusLabel(s) : label) + (s.activityAt ? " · " + ago(s.activityAt) : "")));
 }
 
-// ----- drawer -----
+// ----- mission view -----
 
 function openDrawer(id) {
   openId = id;
+  lastScreen = null;
   $("drawer").hidden = false;
+  $("drawer").scrollTop = 0;
   fillDrawer();
   pollScreen();
-  $("d-msg").focus();
 }
 
 function closeDrawer() {
@@ -246,61 +249,269 @@ function closeDrawer() {
   clearTimeout(screenTimer);
 }
 
+function clock(iso) {
+  const d = new Date(iso);
+  if (isNaN(d)) return "";
+  const t = d.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
+  return d.toDateString() === new Date().toDateString() ? t : d.toLocaleDateString([], { month: "short", day: "numeric" }) + " " + t;
+}
+
+function statusLabel(s) {
+  if (s.status === "idle") return s.turns ? "Finished its turn" : "Idle, waiting for a task";
+  if (s.status === "needs_input") return "Needs you";
+  return (STATUS[s.status] || [s.status])[0];
+}
+
+// What the person has to do, if anything, and how to answer it.
+function needsOf(s) {
+  if (s.terminated) return null;
+  if (s.status === "needs_input") {
+    const why = s.attention || "Waiting for your input";
+    const permission = s.activity === "blocked" || /permission|wants to use/i.test(why);
+    return { why, permission };
+  }
+  if (s.status === "pr_ready" && s.pr) return { why: "CI is green on " + prLabel(s.pr) + ". Review it and merge when you are happy.", pr: true };
+  return null;
+}
+
+// The people and steps of the mission this agent belongs to.
+function missionGroup(s) {
+  if (s.mission) return sessions.filter((x) => x.mission === s.mission && x.role !== "core");
+  const ids = new Set([s.id, s.reviewOf].filter(Boolean));
+  return sessions.filter((x) => ids.has(x.id) || (x.reviewOf && ids.has(x.reviewOf)));
+}
+
+function finished(x) { return x.terminated || x.status === "merged" || (x.activity === "idle" && x.turns > 0); }
+
+function pipeline(s) {
+  const group = missionGroup(s);
+  const plan = s.mission ? plans.find((p) => p.key === s.mission) : null;
+  const skip = (plan && plan.skip) || [];
+  const last = (role) => group.filter((x) => x.role === role).slice(-1)[0];
+  const dev = last("dev"), qa = last("qa"), rv = last("review");
+  const pr = dev && dev.pr;
+  const step = (n, label, holder, sub, state, mine) => ({ n, label, holder, sub, state, mine });
+  const agentStep = (x, fallback) => x
+    ? [x, statusLabel(x), x.status === "needs_input" ? "attn" : x.status === "ci_failed" || x.status === "exited" ? "bad" : finished(x) ? "ok" : "active"]
+    : [null, fallback, "none"];
+  const steps = [];
+  if (plan) {
+    const ps = { drafting: ["Planning now", "active"], proposed: ["Needs your approval", "attn"], approved: ["Approved by you", "ok"], done: ["Done", "ok"], failed: ["Failed", "bad"], rejected: ["Cancelled", "bad"] }[plan.status] || [plan.status, "active"];
+    steps.push(step(1, "Plan", { name: "Core", role: "core" }, ps[0], ps[1]));
+  } else {
+    steps.push(step(1, "Plan", null, "Started directly", "skip"));
+  }
+  steps.push(step(2, "Dev", ...agentStep(dev, "Not started"), dev && dev.id === s.id));
+  if (skip.includes("qa") && !qa) steps.push(step(3, "QA", null, "Skipped", "skip"));
+  else steps.push(step(3, "QA", ...agentStep(qa, dev ? "Not started" : "After Dev"), qa && qa.id === s.id));
+  steps.push(step(4, "Pull request", pr ? { name: prLabel(pr), role: "ok", letter: "#" } : null,
+    pr ? (pr.state === "merged" ? "Merged" : pr.draft ? "Draft, open" : "Open") : "Opens after Dev", pr ? "ok" : "none"));
+  const ci = pr ? { passing: ["CI passing", "ok"], failing: ["CI failing, sent back", "bad"], pending: ["CI running", "active"], none: ["No CI checks", "none"] }[pr.ci] || [pr.ci, "active"] : null;
+  const rvSub = rv ? statusLabel(rv) : skip.includes("review") ? "Review skipped" : "";
+  steps.push(step(5, "CI + review", rv || null, [ci ? ci[0] : "After the PR", rvSub].filter(Boolean).join(" · "),
+    ci ? ci[1] : rv ? agentStep(rv)[2] : "none", rv && rv.id === s.id));
+  const merged = pr && pr.state === "merged";
+  steps.push(step(6, "Merge", merged ? { name: "Merged", role: "ok", letter: "✓" } : null, merged ? "Done" : "Your approval",
+    merged ? "ok" : dev && dev.status === "pr_ready" ? "attn" : "none"));
+  return steps;
+}
+
+function personDot(p, extra) {
+  return h("span", { class: "dot role-" + (p.role || "core") + (extra ? " " + extra : "") }, p.letter || roleLetter(p.role));
+}
+
+function timeline(s) {
+  const group = s.resident ? [s] : missionGroup(s);
+  const items = [];
+  for (const x of group) for (const e of x.events || []) items.push({ e, x });
+  items.sort((a, b) => new Date(a.e.at) - new Date(b.e.at));
+  const lastNeed = {};
+  for (const { e, x } of items) if (e.kind === "needs") lastNeed[x.id] = e;
+  return items.slice(-40).map(({ e, x }) => {
+    let dot = personDot(x), line, extra = e.text, meta = clock(e.at);
+    switch (e.kind) {
+      case "spawn":
+        line = x.resident ? e.text : x.name + " (" + x.roleLabel + ") picked up the work";
+        if (x.resident) extra = "";
+        if (e.from) meta = "Started by " + e.from + " · " + meta;
+        break;
+      case "message":
+        if (e.from === "ORBYTE") { dot = h("span", { class: "dot role-core" }, "O"); line = "ORBYTE → " + x.name; }
+        else if (e.from === "You") { dot = h("span", { class: "dot d-you" }, "Y"); line = "You → " + x.name; }
+        else { const from = sessions.find((y) => y.name === e.from && !y.terminated); dot = from ? personDot(from) : h("span", { class: "dot role-core" }, (e.from || "?")[0]); line = e.from + " → " + x.name; }
+        break;
+      case "needs":
+        dot = h("span", { class: "dot d-attn" }, "!");
+        line = x.name + (lastNeed[x.id] === e && x.status === "needs_input" ? " needs you" : " asked you");
+        break;
+      case "turn": line = x.name + " finished a turn"; extra = ""; break;
+      case "ci": if (/fail|Sent the failing/i.test(e.text)) dot = h("span", { class: "dot d-bad" }, "!"); line = x.name + ": " + e.text; extra = ""; break;
+      case "conflict": dot = h("span", { class: "dot d-bad" }, "!"); line = x.name + ": " + e.text; extra = ""; break;
+      case "merged": dot = h("span", { class: "dot d-ok" }, "✓"); line = e.text; extra = ""; break;
+      default: line = x.name + ": " + e.text; extra = "";
+    }
+    return h("li", {}, dot, h("div", { class: "ev" }, h("span", { class: "ev-t" }, line), extra ? h("span", { class: "ev-x" }, extra) : null, h("span", { class: "muted" }, meta)));
+  });
+}
+
 function fillDrawer() {
   const s = sessions.find((x) => x.id === openId);
   if (!s) return closeDrawer();
-  const [label, tone] = STATUS[s.status] || [s.status, ""];
-  $("d-key").textContent = (s.mission || s.id) + " · " + s.branch;
-  $("d-title").textContent = title(s);
-  $("d-hands").replaceChildren(h("span", { class: "dot role-" + s.role }, roleLetter(s.role)),
-    h("div", {}, h("b", {}, s.resident ? s.name + " is watching the crew" : "In " + s.roleLabel + " hands: " + s.name), h("div", { class: "state " + tone }, label)));
-  const facts = s.resident
-    ? [["Workers", String(sessions.filter((x) => !x.terminated && x.role !== "core").length) + " running"], ["Tokens", usageText(s.usage)]]
-    : [["Agent", s.name + " (" + s.roleLabel + ")"], ["Branch", s.branch], ["Worktree", s.worktree], ["Repository", s.remoteUrl || s.repoPath],
-      ["Tokens", usageText(s.usage)]];
-  if (s.mission) facts.push(["Mission " + s.mission, usageText(missionUsage(s.mission))]);
-  $("d-facts").replaceChildren(...facts.flatMap(([k, v]) => [h("dt", {}, k), h("dd", {}, h("code", {}, v || "-"))]));
+  const need = needsOf(s);
+  const workers = sessions.filter((x) => !x.terminated && x.role !== "core");
 
-  const prBox = $("d-pr");
-  prBox.replaceChildren();
-  if (s.pr) {
-    const failed = (s.pr.checks || []).filter((c) => c.failed);
-    prBox.append(h("div", {}, h("a", { href: s.pr.url, target: "_blank", rel: "noopener" }, (s.pr.provider === "gitlab" ? "Merge request " : "Pull request ") + prLabel(s.pr)),
-      " · " + s.pr.state + " · CI " + s.pr.ci + (s.pr.conflict ? " · conflicts" : "")));
-    if (failed.length) prBox.append(h("ul", { class: "checks" }, failed.map((c) => h("li", {}, "✗ ", c.url ? h("a", { href: c.url, target: "_blank", rel: "noopener" }, c.name) : c.name))));
+  $("d-crumb").textContent = s.resident ? "Core" : s.mission || s.name;
+  $("d-key").textContent = s.resident ? "Orchestrator · tell Core what you want; it assigns and watches the crew"
+    : [s.mission ? s.mission + " · Jira" : s.roleLabel + " agent", s.branch ? "branch " + s.branch : ""].filter(Boolean).join(" · ");
+  $("d-title").textContent = s.resident ? "Core, your orchestrator" : title(s);
+
+  const hands = $("d-hands");
+  hands.className = "hands " + (need && !need.pr ? "h-attn" : "h-" + s.role);
+  hands.replaceChildren(personDot(s),
+    h("div", { class: "row-col" },
+      h("b", {}, s.resident ? "Core is watching " + workers.length + (workers.length === 1 ? " agent" : " agents")
+        : s.terminated ? s.name + " has stopped" : "In " + s.roleLabel + " hands: " + s.name),
+      h("div", { class: "muted" }, [statusLabel(s), s.activityAt ? "since " + ago(s.activityAt) : ""].filter(Boolean).join(" · "))));
+
+  const nb = $("d-needs");
+  nb.hidden = !need;
+  if (need) {
+    const answer = (key, label, cls) => h("button", { class: "btn small " + (cls || ""), type: "button",
+      onclick: () => act(async () => { await api("POST", `/api/v1/sessions/${s.id}/keys`, { key }); pollScreen(); }, label + " sent to " + s.name) }, label);
+    const buttons = need.pr
+      ? [h("a", { class: "btn small warn", href: s.pr.url, target: "_blank", rel: "noopener" }, "Open " + prLabel(s.pr)),
+         !missionGroup(s).some((x) => x.role === "review" && !x.terminated) ? h("button", { class: "btn small", type: "button", onclick: () => act(() => api("POST", `/api/v1/sessions/${s.id}/handoff`, { role: "review" }), "Review started") }, "Start a review first") : null]
+      : need.permission
+        ? [answer("1", "Yes, allow", "warn"), answer("2", "Yes, and don't ask again"), answer("Escape", "No")]
+        : [h("button", { class: "btn small warn", type: "button", onclick: () => $("d-msg").focus() }, "Reply below")];
+    nb.replaceChildren(
+      h("div", { class: "n-h" }, h("span", { class: "dot d-attn" }, "!"), need.pr ? "Ready for you to merge" : s.name + " needs you"),
+      h("div", { class: "n-why" }, need.why),
+      need.permission ? h("div", { class: "muted" }, "The full question is in the terminal on the right. The buttons press 1, 2 or Esc in " + s.name + "'s menu.") : null,
+      h("div", { class: "actions" }, buttons));
+  }
+
+  const pipe = $("d-pipe");
+  if (s.resident) {
+    pipe.replaceChildren(...(workers.length ? workers.map((x) => h("li", { class: "step s-" + (x.status === "needs_input" ? "attn" : "active") },
+      h("span", { class: "muted" }, x.roleLabel + (x.mission ? " · " + x.mission : "")),
+      h("button", { class: "who link-plain", type: "button", onclick: () => openDrawer(x.id) }, personDot(x), h("span", {}, x.name)),
+      h("span", { class: "sub" }, x.status === "needs_input" && x.attention ? "Needs you: " + x.attention : statusLabel(x))))
+      : [h("li", { class: "step s-none" }, h("span", { class: "muted" }, "Crew"), h("span", { class: "sub" }, "No workers yet. Ask Core to plan a ticket."))]));
+  } else {
+    pipe.replaceChildren(...pipeline(s).map((st) => {
+      const li = h("li", { class: "step s-" + st.state + (st.mine ? " current" : "") },
+        h("span", { class: "muted" }, st.n + " · " + st.label),
+        st.holder ? h("span", { class: "who" }, personDot(st.holder), h("span", {}, st.holder.name)) : null,
+        h("span", { class: "sub" }, st.sub));
+      if (st.mine) li.style.setProperty("--accent", "var(--" + (s.role === "core" ? "core" : s.role) + ")");
+      return li;
+    }));
   }
 
   const acts = [];
-  if (s.resident) {
-    $("d-title").textContent = "Core, your orchestrator";
-    $("d-key").textContent = "Tell Core what you want; it assigns and watches the crew";
-  }
-  if (!s.terminated && s.role === "dev" && !s.pr) acts.push(h("button", { class: "btn", type: "button", onclick: () => act(() => api("POST", `/api/v1/sessions/${s.id}/pr`, {}), "PR opened") }, "Open PR / MR"));
+  if (!s.terminated && s.role === "dev" && !s.pr) acts.push(h("button", { class: "btn small", type: "button", onclick: () => act(() => api("POST", `/api/v1/sessions/${s.id}/pr`, {}), "PR opened") }, "Open PR / MR"));
   if (!s.terminated && s.role === "dev") {
-    acts.push(h("button", { class: "btn", type: "button", onclick: () => act(() => api("POST", `/api/v1/sessions/${s.id}/handoff`, { role: "qa" }), "QA started") }, "Hand to QA"));
-    acts.push(h("button", { class: "btn", type: "button", onclick: () => act(() => api("POST", `/api/v1/sessions/${s.id}/handoff`, { role: "review" }), "Review started") }, "Start review"));
+    acts.push(h("button", { class: "btn small", type: "button", onclick: () => act(() => api("POST", `/api/v1/sessions/${s.id}/handoff`, { role: "qa" }), "QA started") }, "Hand to QA"));
+    acts.push(h("button", { class: "btn small", type: "button", onclick: () => act(() => api("POST", `/api/v1/sessions/${s.id}/handoff`, { role: "review" }), "Review started") }, "Start review"));
   }
-  if (!s.resident) acts.push(h("button", { class: "btn", type: "button", onclick: () => renameDialog(s) }, "Rename"));
-  if (!s.terminated) acts.push(h("button", { class: "btn danger", type: "button", onclick: () => stopDialog(s) }, "Stop agent"));
+  if (s.pr) acts.push(h("a", { class: "btn small", href: s.pr.url, target: "_blank", rel: "noopener" }, (s.pr.provider === "gitlab" ? "Merge request " : "Pull request ") + prLabel(s.pr)));
+  if (!s.resident) acts.push(h("button", { class: "btn small", type: "button", onclick: () => renameDialog(s) }, "Rename"));
+  if (!s.terminated) acts.push(h("button", { class: "btn small danger", type: "button", onclick: () => stopDialog(s) }, s.resident ? "Stop Core" : "Stop agent"));
   $("d-actions").replaceChildren(...acts);
 
-  $("d-attach").textContent = s.terminated ? "" : "orbyte attach " + s.name;
+  $("d-hist-h").textContent = s.resident ? "Conversation" : s.mission ? "Hand-offs on " + s.mission : "Hand-offs";
+  const hist = $("d-hist");
+  const wasBottom = hist.scrollHeight - hist.scrollTop - hist.clientHeight < 40;
+  const items = timeline(s);
+  hist.replaceChildren(...(items.length ? items : [h("li", { class: "muted" }, "Nothing has happened yet.")]));
+  if (wasBottom) hist.scrollTop = hist.scrollHeight;
+
+  const facts = s.resident
+    ? [["Workers", workers.length + " running"], ["Tokens", usageText(s.usage)]]
+    : [["Agent", s.name + " (" + s.roleLabel + ")"], ["Branch", s.branch], ["Worktree", s.worktree], ["Repository", s.remoteUrl || s.repoPath], ["Tokens", usageText(s.usage)]];
+  if (s.mission) facts.push(["Mission " + s.mission, usageText(missionUsage(s.mission))]);
+  if (s.pr) for (const c of (s.pr.checks || []).filter((c) => c.failed)) facts.push(["Failed check", c.name]);
+  $("d-facts").replaceChildren(...facts.flatMap(([k, v]) => [h("dt", {}, k), h("dd", {}, h("code", {}, v || "-"))]));
+
+  $("d-term-label").textContent = s.name + " · live terminal";
+  $("d-term-meta").textContent = "Claude Code" + (s.worktree ? " · " + s.worktree.split("/").slice(-1)[0] : "");
+  $("d-attach").hidden = s.terminated;
   $("d-msg-label").textContent = "Message " + s.name;
-  $("d-msg").placeholder = s.resident ? "e.g. Plan PAY-151 in ~/code/payments-api, skip QA" : "Type a message for this agent";
+  $("d-msg").placeholder = s.resident ? "e.g. Plan PAY-151 in ~/code/payments-api, skip QA" : need && !need.pr ? "Answer " + s.name : "e.g. Also cover a 5-leg refund";
   $("d-msg").disabled = s.terminated || s.activity === "exited";
+
+  const u = s.usage || {};
+  const tok = (u.input || 0) + (u.cacheWrite || 0) + (u.cacheRead || 0) + (u.output || 0);
+  const back = (s.events || []).filter((e) => (e.from === "ORBYTE" && /ci|review|conflict/.test(e.kind)) || (e.kind === "message" && e.from && e.from !== "You" && e.from !== "ORBYTE")).length;
+  const tiles = [["Tokens", fmtTok(tok)], ["Turns", String(s.turns || 0)]];
+  if (s.resident) tiles.push(["Crew", workers.length + " running"]);
+  else {
+    tiles.push([s.pr ? (s.pr.provider === "gitlab" ? "MR " : "PR ") + prLabel(s.pr) : "PR", s.pr ? (s.pr.state === "open" ? "CI " + s.pr.ci : s.pr.state) : "Not open"]);
+    tiles.push(["Sent back", back === 1 ? "1 time" : back + " times"]);
+  }
+  $("d-tiles").replaceChildren(...tiles.map(([k, v]) => h("div", { class: "tile" }, h("span", { class: "muted" }, k), h("b", {}, v))));
 }
 
+// Claude Code draws its input box between two horizontal rules, then a footer
+// of mode hints. Show the conversation, and the box contents separately.
+const RULE = /^[─━═╌┄\-╭╮╰╯┌┐└┘]{10,}$/;
+const CHROME = /(shift\+tab to cycle|\? for shortcuts|auto mode on|accept edits on|bypass permissions on|plan mode on|esc to interrupt|ctrl\+[a-z] to)/i;
+function cleanScreen(raw) {
+  const lines = (raw || "").replace(/\s+$/, "").split("\n");
+  const rules = [];
+  lines.forEach((l, i) => { if (RULE.test(l.trim())) rules.push(i); });
+  let body = lines, draft = "";
+  if (rules.length >= 2) {
+    const a = rules[rules.length - 2], b = rules[rules.length - 1];
+    const box = lines.slice(a + 1, b).map((l) => l.trim()).filter(Boolean);
+    const isComposer = box.length <= 8 && (!box.length || /^[❯>]/.test(box[0])) && !box.some((l) => /^[❯>]?\s*\d+\.\s/.test(l));
+    if (isComposer) {
+      draft = box.map((l) => l.replace(/^[❯>]\s?/, "").trim()).filter(Boolean).join(" ");
+      body = lines.slice(0, a);
+    }
+  }
+  const out = [];
+  for (let l of body) {
+    if (RULE.test(l.trim()) || CHROME.test(l)) continue;
+    l = l.replace(/^\s*│\s?/, "").replace(/\s*│\s*$/, "").replace(/\s+$/, "");
+    if (l === "" && (out.length === 0 || out[out.length - 1] === "")) continue;
+    out.push(l);
+  }
+  while (out.length && out[out.length - 1] === "") out.pop();
+  return { lines: out, draft };
+}
+
+function lineClass(l) {
+  const t = l.trimStart();
+  if (/^[⏺●]/.test(t)) return "t-claude";
+  if (/^>\s/.test(t)) return "t-you";
+  if (/^(✓|✔|PASS\b|ok\s)/.test(t)) return "t-ok";
+  if (/^(✗|✘|×|FAIL\b|Error\b|error:)/.test(t)) return "t-bad";
+  if (/^[⎿└]/.test(t)) return "t-dim";
+  return "";
+}
+
+let lastScreen = null;
 async function pollScreen() {
   clearTimeout(screenTimer);
   if (!openId) return;
+  const id = openId;
   try {
-    const { screen } = await api("GET", `/api/v1/sessions/${openId}/screen`);
-    const term = $("d-term");
-    const atBottom = term.scrollHeight - term.scrollTop - term.clientHeight < 40;
-    const text = (screen || "").replace(/\s+$/, "") || "(no output)";
-    if (term.textContent !== text) {
-      term.textContent = text;
+    const { screen } = await api("GET", `/api/v1/sessions/${id}/screen`);
+    if (id !== openId) return;
+    if (screen !== lastScreen) {
+      lastScreen = screen;
+      const { lines, draft } = cleanScreen(screen);
+      const term = $("d-term");
+      const atBottom = term.scrollHeight - term.scrollTop - term.clientHeight < 40;
+      term.replaceChildren(...(lines.length ? lines.map((l) => h("span", { class: lineClass(l) }, l + "\n")) : [h("span", { class: "t-dim" }, "(no output yet)")]));
       if (atBottom) term.scrollTop = term.scrollHeight;
+      const s = sessions.find((x) => x.id === id);
+      const d = $("d-draft");
+      d.hidden = !draft;
+      if (draft) d.replaceChildren(h("span", { class: "muted" }, "Typed in " + (s ? s.name : "the agent") + "'s box, not sent yet:"), h("code", {}, draft),
+        h("button", { class: "btn small primary", type: "button", onclick: () => act(async () => { await api("POST", `/api/v1/sessions/${id}/keys`, { key: "Enter" }); pollScreen(); }, "Sent") }, "Send it"));
     }
   } catch { /* the board shows connection errors */ }
   screenTimer = setTimeout(pollScreen, 1500);
@@ -433,8 +644,23 @@ $("d-send").addEventListener("submit", async (e) => {
   e.preventDefault();
   const msg = $("d-msg").value.trim();
   if (!msg || !openId) return;
-  try { await api("POST", `/api/v1/sessions/${openId}/send`, { message: msg }); $("d-msg").value = ""; pollScreen(); }
-  catch (err) { flash(err.message, true); }
+  const btn = $("d-send").querySelector("button");
+  btn.disabled = true;
+  try {
+    const x = await api("POST", `/api/v1/sessions/${openId}/send`, { message: msg });
+    $("d-msg").value = "";
+    const i = sessions.findIndex((y) => y.id === x.id);
+    if (i >= 0) { sessions[i] = x; fillDrawer(); }
+    pollScreen();
+  } catch (err) { flash(err.message, true); }
+  btn.disabled = false;
+});
+$("d-attach").addEventListener("click", async () => {
+  const s = sessions.find((x) => x.id === openId);
+  if (!s) return;
+  const cmd = "orbyte attach " + s.name;
+  try { await navigator.clipboard.writeText(cmd); flash("Copied \"" + cmd + "\". Paste it in a terminal to take over; detach with Ctrl-b then d."); }
+  catch { flash("Run \"" + cmd + "\" in a terminal to take over; detach with Ctrl-b then d."); }
 });
 
 function connect() {

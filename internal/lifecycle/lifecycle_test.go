@@ -68,6 +68,10 @@ func TestApplyHookAttention(t *testing.T) {
 	if s.Attention != "Wants to use Bash: make" || s.Status() != domain.StatusNeedsInput {
 		t.Fatalf("got %+v", s)
 	}
+	s, _ = m.ApplyHook(ctx, "a", domain.ActivityWaiting, "Claude needs your permission to use Bash")
+	if s.Attention != "Wants to use Bash: make" || len(s.Events) != 1 {
+		t.Fatalf("the specific reason should win: %q %d", s.Attention, len(s.Events))
+	}
 	s, _ = m.ApplyHook(ctx, "a", domain.ActivityActive, "")
 	if s.Attention != "" {
 		t.Fatalf("attention should clear: %q", s.Attention)

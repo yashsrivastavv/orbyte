@@ -153,7 +153,13 @@ orbyte ui          # opens http://127.0.0.1:7733 in your browser
 <p align="center">
   <img src="assets/ui-board.png" alt="ORBYTE mission board with five agents across Dev, QA, Review, PR and CI, and Ready to merge" width="100%">
 </p>
-<p align="center"><sub>The running mission board (stand-in agents for the screenshot). Click a card for its live terminal and actions.</sub></p>
+<p align="center"><sub>The running mission board (stand-in agents for the screenshot).</sub></p>
+
+Click a card to open its mission: whose hands it is in, the pipeline from plan to merge, every hand-off and message (and who sent it), and the agent's terminal with Claude Code's chrome stripped out. When an agent needs you, the page says exactly what for, such as `Wants to use Bash: make migrate-up`, with buttons that answer Claude's permission menu. Claude finishing a turn and sitting at its prompt does not count as needing you.
+
+<p align="center">
+  <img src="assets/ui-mission.png" alt="Mission view for PAY-142: Forge needs permission to run make migrate-up, with answer buttons, the six-step pipeline, hand-offs from QA and Review, and the cleaned terminal" width="100%">
+</p>
 
 ### macOS app
 

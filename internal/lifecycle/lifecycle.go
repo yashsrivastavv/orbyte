@@ -43,6 +43,12 @@ func (m Manager) ApplyHook(ctx context.Context, id domain.SessionID, a domain.Ac
 			s.Turns++
 			s.AddEvent("turn", "", "Finished its turn")
 		}
+		if s.Activity == domain.ActivityBlocked && a == domain.ActivityWaiting && s.Attention != "" {
+			// Claude Code sends a generic "needs your permission" notification
+			// right after the permission request that already named the tool.
+			s.ActivityAt, s.UpdatedAt = now, now
+			return nil
+		}
 		if a.NeedsInput() {
 			if attention == "" {
 				attention = "Waiting for your input"

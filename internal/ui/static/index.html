@@ -41,26 +41,41 @@
   </main>
 </div>
 
-<div class="drawer" id="drawer" hidden>
-  <div class="drawer-in" role="dialog" aria-modal="true" aria-labelledby="d-title">
-    <div class="d-head">
-      <div>
-        <div class="key" id="d-key"></div>
+<div class="mission" id="drawer" hidden>
+  <div class="m-page" role="dialog" aria-modal="true" aria-labelledby="d-title">
+    <nav class="crumbs muted" aria-label="Breadcrumb"><button class="link" id="d-close" type="button">Mission board</button><span>/</span><span id="d-crumb"></span></nav>
+    <header class="m-head">
+      <div class="m-title">
+        <span class="key" id="d-key"></span>
         <h2 id="d-title"></h2>
       </div>
-      <button class="icon" id="d-close" aria-label="Close">×</button>
-    </div>
-    <div class="hands" id="d-hands"></div>
-    <dl class="facts" id="d-facts"></dl>
-    <div id="d-pr"></div>
+      <div class="hands" id="d-hands"></div>
+    </header>
+    <section class="needs" id="d-needs" hidden aria-live="polite"></section>
+    <ol class="pipeline" id="d-pipe" aria-label="Pipeline"></ol>
     <div class="actions" id="d-actions"></div>
-    <div class="term-h"><span id="d-term-label">Live terminal</span><code id="d-attach"></code></div>
-    <pre class="term" id="d-term"></pre>
-    <form class="send" id="d-send">
-      <label for="d-msg" id="d-msg-label">Message</label>
-      <input id="d-msg" autocomplete="off" placeholder="Type a message for this agent">
-      <button class="btn primary" type="submit">Send</button>
-    </form>
+    <div class="m-cols">
+      <section class="panel m-left" aria-labelledby="d-hist-h">
+        <h3 id="d-hist-h">Hand-offs</h3>
+        <ol class="timeline" id="d-hist"></ol>
+        <form class="send" id="d-send">
+          <label for="d-msg" id="d-msg-label">Message</label>
+          <input id="d-msg" autocomplete="off" placeholder="Type a message for this agent">
+          <button class="btn primary" type="submit">Send</button>
+        </form>
+        <details class="details"><summary>Details</summary><dl class="facts" id="d-facts"></dl></details>
+      </section>
+      <section class="panel m-right" aria-labelledby="d-term-label">
+        <div class="term-h">
+          <h3 id="d-term-label">Live terminal</h3>
+          <span class="muted" id="d-term-meta"></span>
+          <button class="btn small push" id="d-attach" type="button">Take over</button>
+        </div>
+        <pre class="term" id="d-term"></pre>
+        <div class="draft" id="d-draft" hidden></div>
+        <div class="tiles" id="d-tiles"></div>
+      </section>
+    </div>
   </div>
 </div>
 
