@@ -56,6 +56,8 @@ type Server struct {
 
 	// CodeHosts lists enabled code hosts for the UI ("github", "gitlab").
 	CodeHosts []string
+	// Shutdown, when set, stops the daemon (POST /api/v1/shutdown).
+	Shutdown func()
 	// UI serves the desktop interface at "/"; nil serves nothing.
 	UI http.Handler
 
@@ -306,6 +308,14 @@ func (s *Server) Handler() http.Handler {
 		writeJSON(w, 200, map[string]string{"screen": text})
 	})
 	mux.HandleFunc("GET /api/v1/events", s.events)
+	mux.HandleFunc("POST /api/v1/shutdown", func(w http.ResponseWriter, r *http.Request) {
+		if s.Shutdown == nil {
+			writeErr(w, errors.New("shutdown is not available"))
+			return
+		}
+		writeJSON(w, 200, map[string]string{"status": "stopping"})
+		go s.Shutdown()
+	})
 	s.planRoutes(mux)
 	if s.UI != nil {
 		mux.Handle("GET /", s.UI)

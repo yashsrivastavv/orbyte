@@ -212,3 +212,8 @@ func (c Client) PlanAction(ctx context.Context, key, action, feedback string) (d
 	}
 	return out, c.do(ctx, "POST", "/api/v1/plans/"+esc(key)+"/"+action, body, &out)
 }
+
+// Shutdown asks the daemon to stop.
+func (c Client) Shutdown(ctx context.Context, out any) error {
+	return c.do(ctx, "POST", "/api/v1/shutdown", map[string]string{}, out)
+}

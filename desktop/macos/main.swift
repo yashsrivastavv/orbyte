@@ -38,7 +38,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKNavigationDelegate, 
     func connect(attempt: Int) {
         checkHealth { ok in
             if ok {
-                self.webView.load(URLRequest(url: boardURL))
+                self.checkBoard()
                 return
             }
             if attempt == 0 { self.startDaemon() }
@@ -48,6 +48,23 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKNavigationDelegate, 
             }
             DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) { self.connect(attempt: attempt + 1) }
         }
+    }
+
+    // An older daemon answers /api/v1/health but has no board page: say so
+    // instead of showing a bare 404.
+    func checkBoard() {
+        var req = URLRequest(url: boardURL)
+        req.timeoutInterval = 2
+        URLSession.shared.dataTask(with: req) { _, response, _ in
+            let code = (response as? HTTPURLResponse)?.statusCode ?? 0
+            DispatchQueue.main.async {
+                if code == 404 {
+                    self.showMessage("An older ORBYTE daemon is running, without the board.\n\nRestart it: in Terminal run  orbyte stop  (or press Control-c where it runs),\nthen press ⌘R here and ORBYTE starts the new one.")
+                } else {
+                    self.webView.load(URLRequest(url: boardURL))
+                }
+            }
+        }.resume()
     }
 
     func checkHealth(_ done: @escaping (Bool) -> Void) {

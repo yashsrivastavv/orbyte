@@ -45,6 +45,7 @@ Usage:
   orbyte setup [--force]               one-time: check tools, trust the worktree folder in Claude
   orbyte start                         run the daemon (foreground)
   orbyte ui                            open the mission board (http://127.0.0.1:7733)
+  orbyte stop                          stop the daemon (agents keep running in tmux)
   orbyte spawn [flags] "<task>"        start a crew member on a task
       --repo <path>   repository (default: current directory)
       --role <role>   dev | qa | review | core (default: dev)
@@ -107,6 +108,13 @@ func run(args []string) error {
 	c := client.New(cfg.Addr, 30*time.Second)
 	ctx := context.Background()
 	switch cmd {
+	case "stop":
+		var out map[string]string
+		if err := c.Shutdown(ctx, &out); err != nil {
+			return err
+		}
+		fmt.Println("ORBYTE daemon stopped. Agents keep running; start it again with: orbyte start")
+		return nil
 	case "ui":
 		url := "http://" + cfg.Addr + "/"
 		if _, err := c.Health(ctx); err != nil {
@@ -637,6 +645,7 @@ func runStart(cfg config.Config) error {
 	}
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
+	srv.Shutdown = stop
 	log.Info("state", "dir", cfg.DataDir, "crew", crewSummary(ctx, st))
 	return srv.Run(ctx, cfg.Addr)
 }
