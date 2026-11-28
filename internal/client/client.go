@@ -14,6 +14,7 @@ import (
 
 	"github.com/yashsrivastavv/orbyte/internal/daemon"
 	"github.com/yashsrivastavv/orbyte/internal/domain"
+	"github.com/yashsrivastavv/orbyte/internal/session"
 )
 
 // Client talks to a running ORBYTE daemon.
@@ -185,6 +186,18 @@ type KillResponse struct {
 func (c Client) Kill(ctx context.Context, ref string, removeWorktree bool) (KillResponse, error) {
 	var out KillResponse
 	return out, c.do(ctx, "POST", "/api/v1/sessions/"+esc(ref)+"/kill", map[string]bool{"removeWorktree": removeWorktree}, &out)
+}
+
+// Archive hides (true) or restores (false) an agent; a running one is stopped.
+func (c Client) Archive(ctx context.Context, ref string, archived bool) (daemon.SessionDTO, error) {
+	var out daemon.SessionDTO
+	return out, c.do(ctx, "POST", "/api/v1/sessions/"+esc(ref)+"/archive", map[string]bool{"archived": archived}, &out)
+}
+
+// Delete removes an agent and its history for good.
+func (c Client) Delete(ctx context.Context, ref string, removeWorktree bool) (session.DeleteResult, error) {
+	var out session.DeleteResult
+	return out, c.do(ctx, "DELETE", "/api/v1/sessions/"+esc(ref), map[string]bool{"removeWorktree": removeWorktree}, &out)
 }
 
 // OpenPR pushes the session's branch and opens a PR/MR.

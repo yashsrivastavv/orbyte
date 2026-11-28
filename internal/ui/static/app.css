@@ -244,3 +244,20 @@ input[type="checkbox"], input[type="radio"] { height: auto; accent-color: var(--
   .pipeline { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .stats { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 }
+
+/* archive */
+.archived-link { display: flex; align-items: center; gap: 10px; height: 30px; margin-top: 4px; padding: 0 8px; border: 0; border-radius: 7px; background: transparent; color: var(--mu); cursor: pointer; font-size: 12.5px; text-align: left; }
+.archived-link:hover { background: var(--raised); color: var(--tx); }
+.col-h .col-act { margin-left: auto; height: 22px; padding: 0 7px; border: 0; border-radius: 5px; background: transparent; color: var(--mu); font-size: 11.5px; cursor: pointer; }
+.col-h .col-act:hover { background: var(--raised); color: var(--tx); }
+.arch-list li .acts { display: flex; gap: 6px; flex: none; }
+
+/* drag a Dev card onto QA or Review & CI */
+.card[draggable="true"] { cursor: grab; }
+.card.dragging { opacity: .45; }
+.board.dragging .col { transition: opacity .12s; }
+.board.dragging .col:not(.drop-ok) { opacity: .45; }
+.col.drop-ok { border-radius: 10px; outline: 1.5px dashed var(--accb); outline-offset: 6px; }
+.col.drop-over { outline: 2px solid var(--acct); background: var(--accs); }
+.drop-hint { display: none; padding: 14px 10px; border: 1.5px dashed var(--accb); border-radius: 9px; color: var(--acct); font-size: 12px; text-align: center; }
+.board.dragging .col.drop-ok .drop-hint { display: block; }

@@ -191,4 +191,25 @@ func TestCrewFlowEndToEnd(t *testing.T) {
 	if s, _ := c.Get(ctx, string(sentry.ID)); s.Status != domain.StatusExited {
 		t.Fatalf("reaper should mark exited, got %s", s.Status)
 	}
+
+	// Archiving a running agent stops it and hides it; it can be restored.
+	again, _ := c.Get(ctx, "Forge")
+	arch, err := c.Archive(ctx, string(again.ID), true)
+	if err != nil || !arch.Archived || !arch.Terminated {
+		t.Fatalf("archive: %v %+v", err, arch.Session)
+	}
+	if back, err := c.Archive(ctx, string(again.ID), false); err != nil || back.Archived {
+		t.Fatalf("unarchive: %v", err)
+	}
+	// Deleting removes the record for good; a dirty worktree stays.
+	del, err := c.Delete(ctx, string(forge.ID), true)
+	if err != nil || del.WorktreeRemoved || !strings.Contains(del.WorktreeNote, "uncommitted") {
+		t.Fatalf("delete: %v %+v", err, del)
+	}
+	if _, err := c.Get(ctx, string(forge.ID)); err == nil {
+		t.Fatal("deleted agent still listed")
+	}
+	if _, err := os.Stat(forge.Worktree); err != nil {
+		t.Fatal("dirty worktree was deleted")
+	}
 }

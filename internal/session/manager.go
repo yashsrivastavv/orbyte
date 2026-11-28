@@ -84,6 +84,14 @@ func (m Manager) Resolve(ctx context.Context, ref string) (domain.Session, error
 			hits = append(hits, s)
 		}
 	}
+	if len(hits) == 0 {
+		// No running agent has that name: a stopped one may, if only one does.
+		for _, s := range all {
+			if s.Terminated && strings.EqualFold(s.Name, ref) {
+				hits = append(hits, s)
+			}
+		}
+	}
 	switch len(hits) {
 	case 0:
 		return domain.Session{}, store.ErrNotFound
@@ -722,4 +730,72 @@ func (m Manager) PRComments(ctx context.Context, ref string) (domain.Session, []
 		out = append(out, pc)
 	}
 	return s, out, nil
+}
+
+// Archive stops an agent if it is still running (its worktree and branch
+// stay) and hides it from the board and crew. Archive(false) restores it.
+func (m Manager) Archive(ctx context.Context, ref string, archived bool) (domain.Session, error) {
+	s, err := m.Resolve(ctx, ref)
+	if err != nil {
+		return domain.Session{}, err
+	}
+	if archived && s.Resident && !s.Terminated {
+		return s, errors.New("stop Core before archiving it")
+	}
+	if archived && !s.Terminated {
+		if _, err := m.Kill(ctx, string(s.ID), false); err != nil {
+			return s, err
+		}
+	}
+	return m.Store.Update(ctx, s.ID, func(x *domain.Session) error {
+		if x.Archived == archived {
+			return nil
+		}
+		x.Archived, x.UpdatedAt = archived, time.Now()
+		if archived {
+			x.AddEvent("archived", "You", "Archived")
+		} else {
+			x.AddEvent("archived", "You", "Restored from the archive")
+		}
+		return nil
+	})
+}
+
+// DeleteResult says what Delete did beyond removing the agent's record.
+type DeleteResult struct {
+	Name            string `json:"name"`
+	WorktreeRemoved bool   `json:"worktreeRemoved"`
+	WorktreeNote    string `json:"worktreeNote,omitempty"`
+}
+
+// Delete stops an agent if it is running and removes it and its history from
+// ORBYTE for good. Its git branch stays. With removeWorktree its folder goes
+// too, unless it has uncommitted changes.
+func (m Manager) Delete(ctx context.Context, ref string, removeWorktree bool) (DeleteResult, error) {
+	s, err := m.Resolve(ctx, ref)
+	if err != nil {
+		return DeleteResult{}, err
+	}
+	if s.Resident && !s.Terminated {
+		return DeleteResult{}, errors.New("stop Core before deleting it")
+	}
+	res := DeleteResult{Name: s.Name}
+	if !s.Terminated {
+		k, err := m.Kill(ctx, string(s.ID), removeWorktree)
+		if err != nil {
+			return res, err
+		}
+		res.WorktreeRemoved, res.WorktreeNote = k.WorktreeRemoved, k.WorktreeNote
+	} else if removeWorktree && s.Worktree != "" && !s.Resident {
+		err := m.Worktrees.Remove(ctx, workspace.Worktree{RepoTop: s.RepoPath, Path: s.Worktree, Branch: s.Branch})
+		switch {
+		case err == nil:
+			res.WorktreeRemoved = true
+		case errors.Is(err, workspace.ErrDirty):
+			res.WorktreeNote = "worktree kept: it has uncommitted changes (" + s.Worktree + ")"
+		default:
+			res.WorktreeNote = "worktree kept: " + err.Error()
+		}
+	}
+	return res, m.Store.Delete(ctx, s.ID)
 }

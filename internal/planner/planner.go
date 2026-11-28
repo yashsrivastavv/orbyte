@@ -296,6 +296,10 @@ func (m Manager) advance(ctx context.Context, key string) error {
 			continue
 		}
 		s, err := m.Store.Get(ctx, t.Session)
+		if errors.Is(err, store.ErrNotFound) {
+			t.Status, t.Note = domain.TaskFailed, "its agent was deleted"
+			continue
+		}
 		if err != nil {
 			continue
 		}

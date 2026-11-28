@@ -77,6 +77,9 @@ Usage:
   orbyte send <name|id> <message...>   type a message into their terminal
   orbyte attach <name|id>              open their terminal (detach: Ctrl-b d)
   orbyte kill <name|id> [--rm-worktree]
+  orbyte archive <name|id>             stop an agent if running and hide it (ls --archived lists them)
+  orbyte unarchive <name|id>           bring an archived agent back to the board
+  orbyte rm <name|id> [--rm-worktree]  delete an agent and its history for good (its branch stays)
   orbyte version
 `
 
@@ -248,6 +251,41 @@ func run(args []string) error {
 		a := exec.Command(s.Attach[0], s.Attach[1:]...)
 		a.Stdin, a.Stdout, a.Stderr = os.Stdin, os.Stdout, os.Stderr
 		return a.Run()
+	case "archive", "unarchive":
+		if len(rest) != 1 {
+			return usageError{"usage: orbyte " + cmd + " <name|id>"}
+		}
+		s, err := c.Archive(ctx, rest[0], cmd == "archive")
+		if err != nil {
+			return err
+		}
+		if cmd == "archive" {
+			fmt.Printf("archived %s (%s); its branch %s and worktree stay\n", s.Name, s.ID, s.Branch)
+		} else {
+			fmt.Printf("restored %s (%s)\n", s.Name, s.ID)
+		}
+		return nil
+	case "rm", "delete":
+		fs := flag.NewFlagSet("rm", flag.ContinueOnError)
+		rmWT := fs.Bool("rm-worktree", false, "also remove its worktree if it has no uncommitted changes")
+		ref, err := parseInterspersed(fs, rest)
+		if err != nil {
+			return err
+		}
+		if len(ref) != 1 {
+			return usageError{"usage: orbyte rm <name|id> [--rm-worktree]"}
+		}
+		res, err := c.Delete(ctx, ref[0], *rmWT)
+		if err != nil {
+			return err
+		}
+		fmt.Printf("deleted %s; its git branch stays\n", res.Name)
+		if res.WorktreeRemoved {
+			fmt.Println("worktree removed")
+		} else if res.WorktreeNote != "" {
+			fmt.Println(res.WorktreeNote)
+		}
+		return nil
 	case "kill":
 		fs := flag.NewFlagSet("kill", flag.ContinueOnError)
 		rm := fs.Bool("rm-worktree", false, "remove the worktree if it has no uncommitted changes")
@@ -325,7 +363,8 @@ func runSpawn(ctx context.Context, c client.Client, args []string) error {
 
 func runList(ctx context.Context, c client.Client, args []string) error {
 	fs := flag.NewFlagSet("ls", flag.ContinueOnError)
-	all := fs.Bool("all", false, "include finished sessions")
+	all := fs.Bool("all", false, "include stopped agents (not archived ones)")
+	archived := fs.Bool("archived", false, "show archived agents only")
 	asJSON := fs.Bool("json", false, "machine-readable output")
 	if _, err := parseInterspersed(fs, args); err != nil {
 		return err
@@ -336,7 +375,12 @@ func runList(ctx context.Context, c client.Client, args []string) error {
 	}
 	var shown []daemon.SessionDTO
 	for _, s := range list {
-		if *all || !s.Terminated {
+		switch {
+		case *archived:
+			if s.Archived {
+				shown = append(shown, s)
+			}
+		case !s.Archived && (*all || !s.Terminated):
 			shown = append(shown, s)
 		}
 	}

@@ -280,6 +280,32 @@ func (s *Server) Handler() http.Handler {
 		}
 		writeJSON(w, 200, s.dto(x))
 	})
+	mux.HandleFunc("POST /api/v1/sessions/{ref}/archive", func(w http.ResponseWriter, r *http.Request) {
+		var req struct{ Archived bool }
+		if err := decode(r, &req); err != nil {
+			writeErr(w, err)
+			return
+		}
+		x, err := s.Sessions.Archive(r.Context(), r.PathValue("ref"), req.Archived)
+		if err != nil {
+			writeErr(w, err)
+			return
+		}
+		writeJSON(w, 200, s.dto(x))
+	})
+	mux.HandleFunc("DELETE /api/v1/sessions/{ref}", func(w http.ResponseWriter, r *http.Request) {
+		var req struct{ RemoveWorktree bool }
+		if err := decode(r, &req); err != nil {
+			writeErr(w, err)
+			return
+		}
+		res, err := s.Sessions.Delete(r.Context(), r.PathValue("ref"), req.RemoveWorktree)
+		if err != nil {
+			writeErr(w, err)
+			return
+		}
+		writeJSON(w, 200, res)
+	})
 	mux.HandleFunc("POST /api/v1/sessions/{ref}/keys", func(w http.ResponseWriter, r *http.Request) {
 		var req struct{ Key string }
 		if err := decode(r, &req); err != nil {

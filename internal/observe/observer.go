@@ -112,7 +112,7 @@ func (o *Observer) observe(ctx context.Context, s domain.Session) error {
 		return nil
 	}
 	settled := s.PR != nil && s.PR.State != domain.PROpen
-	if settled || (s.Terminated && s.PR == nil) {
+	if settled || s.Archived || (s.Terminated && s.PR == nil) {
 		return nil // merged/closed PRs and finished sessions without a PR need no polling
 	}
 	repo, err := scm.ParseRemote(s.RemoteURL)

@@ -117,6 +117,9 @@ type Session struct {
 	Attention string `json:"attention,omitempty"`
 	// Events is the agent's recent history: messages, hand-offs, PRs, CI.
 	Events []Event `json:"events,omitempty"`
+	// Archived hides a stopped agent from the board and crew; it can be
+	// restored.
+	Archived bool `json:"archived,omitempty"`
 	// Resident marks the permanent Core orchestrator the user talks to.
 	Resident bool `json:"resident,omitempty"`
 	// Turns counts finished agent turns (active → idle), so a plan knows when

@@ -141,7 +141,7 @@ function doing(s) {
 function needItems() {
   const items = [];
   for (const p of plans) if (p.status === "proposed") items.push({ kind: "plan", p, at: p.updatedAt || p.createdAt });
-  for (const s of sessions) {
+  for (const s of visible()) {
     if (s.terminated) continue;
     if (s.status === "needs_input") items.push({ kind: "agent", s, at: s.activityAt });
     else if (s.status === "pr_ready" && s.pr) items.push({ kind: "merge", s, at: s.activityAt });
@@ -149,8 +149,16 @@ function needItems() {
   return items.sort((a, b) => new Date(a.at) - new Date(b.at));
 }
 
+// Archived agents stay in sessions (their history is still readable) but
+// leave the board, the crew and the Needs you list.
+function visible() { return sessions.filter((s) => !s.archived); }
+
+let dragId = null, renderPending = false;
+
 function render() {
-  const live = sessions.filter((s) => !s.terminated);
+  // Re-rendering mid-drag would drop the card being dragged.
+  if (dragId) { renderPending = true; return; }
+  const live = visible().filter((s) => !s.terminated);
   const core = live.find((s) => s.resident);
   const workers = live.filter((s) => s.role !== "core");
 
@@ -186,21 +194,31 @@ function render() {
   $("needs-oldest").textContent = needs.length ? "Oldest waiting " + ago(needs[0].at) : "";
   $("needs-rows").replaceChildren(...needs.map(needRow));
 
+  const archived = sessions.filter((s) => s.archived).length;
+  $("archived-btn").hidden = !archived;
+  $("archived-label").textContent = "Archived · " + archived;
+
   // Board.
-  const hasDone = sessions.some((x) => column(x) === "done" && x.role !== "core");
+  const shown = visible();
+  const hasDone = shown.some((x) => column(x) === "done" && x.role !== "core");
   $("board").classList.toggle("with-done", hasDone);
   $("board").replaceChildren(...COLUMNS.filter(([key]) => key !== "done" || hasDone).map(([key, label, color]) => {
     let items;
     if (key === "plan") {
       items = plans.filter((p) => p.status === "drafting" || p.status === "proposed" || p.status === "approved").reverse().map(planCard);
     } else {
-      let ss = sessions.filter((s) => column(s) === key && s.role !== "core");
-      if (key === "done") ss = ss.slice(-8).reverse();
+      let ss = shown.filter((s) => column(s) === key && s.role !== "core");
+      if (key === "done") ss = ss.slice(-12).reverse();
       items = ss.map(card);
     }
-    return h("section", { class: "col", "aria-label": label },
-      h("div", { class: "col-h" }, h("span", { class: "dot", style: "background: var(--" + color + ")" }), label, h("span", { class: "n" }, String(items.length))),
+    const drop = DROP[key];
+    const col = h("section", { class: "col", "aria-label": label, "data-col": key },
+      h("div", { class: "col-h" }, h("span", { class: "dot", style: "background: var(--" + color + ")" }), label, h("span", { class: "n" }, String(items.length)),
+        key === "done" && items.length ? h("button", { class: "col-act", type: "button", onclick: archiveDone }, "Archive all") : null),
+      drop ? h("div", { class: "drop-hint" }, drop.hint) : null,
       items.length ? items : h("div", { class: "empty" }, key === "plan" ? "No plans yet" : "Nothing here"));
+    if (drop) wireDrop(col, drop.role);
+    return col;
   }));
   if (openId) fillDrawer();
 }
@@ -324,7 +342,8 @@ function card(s) {
   else if (s.status === "merge_conflict") tag = h("span", { class: "tag tag-bad" }, "Merge conflict · rebase asked");
   else if (s.status === "merged") tag = h("span", { class: "tag tag-ok" }, "Merged");
   const pr = s.pr;
-  return h("button", { class: "card" + (d.you ? " attn" : ""), type: "button", onclick: () => openDrawer(s.id) },
+  const el = h("button", { class: "card" + (d.you ? " attn" : ""), type: "button", onclick: () => openDrawer(s.id),
+    draggable: s.role === "dev" && !s.terminated ? "true" : null, title: s.role === "dev" && !s.terminated ? "Drag onto QA or Review & CI to hand it over" : null },
     h("span", { class: "key" }, (s.mission || s.name) + (pr ? " · " + (pr.provider === "gitlab" ? "MR " : "PR ") + prLabel(pr) : "")),
     h("span", { class: "ttl" }, title(s)),
     tag,
@@ -335,6 +354,117 @@ function card(s) {
       h("span", { class: pr.ci === "passing" ? "ok-tx" : pr.ci === "failing" ? "bad-tx" : "" }, (pr.ci === "passing" ? "✓ " : pr.ci === "failing" ? "✕ " : "") + "CI " + (pr.ci === "none" ? "none" : pr.ci)),
       back ? h("span", { class: "meta" }, "Sent back " + back + "×") : null) : null,
     h("span", { class: "foot" }, av(s), h("span", {}, s.name + " · " + d.text.toLowerCase() + (s.activityAt ? " · " + ago(s.activityAt) : ""))));
+  if (el.draggable) {
+    el.addEventListener("dragstart", (e) => {
+      dragId = s.id;
+      e.dataTransfer.effectAllowed = "copy";
+      e.dataTransfer.setData("text/plain", s.name);
+      el.classList.add("dragging");
+      $("board").classList.add("dragging");
+      for (const c of $("board").querySelectorAll(".col")) c.classList.toggle("drop-ok", !!DROP[c.dataset.col]);
+    });
+    el.addEventListener("dragend", endDrag);
+  }
+  return el;
+}
+
+// Dropping a Dev card on QA or Review & CI hands its work over, like
+// "Hand to QA" and "Start review" in the mission's menu.
+const DROP = {
+  qa: { role: "qa", hint: "Drop to hand to QA" },
+  review: { role: "review", hint: "Drop to start a review" },
+};
+
+function endDrag() {
+  dragId = null;
+  const b = $("board");
+  b.classList.remove("dragging");
+  for (const c of b.querySelectorAll(".col")) c.classList.remove("drop-ok", "drop-over");
+  for (const c of b.querySelectorAll(".card.dragging")) c.classList.remove("dragging");
+  if (renderPending) { renderPending = false; render(); }
+}
+
+function wireDrop(col, role) {
+  col.addEventListener("dragover", (e) => {
+    if (!dragId) return;
+    e.preventDefault();
+    e.dataTransfer.dropEffect = "copy";
+    col.classList.add("drop-over");
+  });
+  col.addEventListener("dragleave", (e) => { if (!col.contains(e.relatedTarget)) col.classList.remove("drop-over"); });
+  col.addEventListener("drop", (e) => {
+    e.preventDefault();
+    const id = dragId;
+    endDrag();
+    if (id) handOver(id, role);
+  });
+}
+
+function handOver(id, role) {
+  const s = sessions.find((x) => x.id === id);
+  if (!s) return;
+  const what = role === "qa" ? "QA" : "a review";
+  const go = async () => {
+    const x = await api("POST", `/api/v1/sessions/${s.id}/handoff`, { role });
+    flash(x.name + " (" + x.roleLabel + ") picked up " + (s.mission || s.name + "'s work"));
+  };
+  if (s.status === "working" || s.status === "starting") {
+    modal("Hand " + s.name + "'s work to " + what + "?", [
+      h("p", {}, s.name + " is still working. " + (role === "qa" ? "QA" : "The reviewer") + " starts from what " + s.name + " has committed so far, on branch " + s.branch + "."),
+    ], role === "qa" ? "Hand to QA" : "Start review", go);
+    return;
+  }
+  act(go, "");
+}
+
+async function archiveDone() {
+  const done = visible().filter((x) => column(x) === "done" && x.role !== "core");
+  for (const x of done) {
+    try { await api("POST", `/api/v1/sessions/${x.id}/archive`, { archived: true }); } catch (e) { return flash(e.message, true); }
+  }
+  flash(done.length + (done.length === 1 ? " agent archived" : " agents archived"));
+}
+
+function archivedDialog() {
+  const list = sessions.filter((s) => s.archived).reverse();
+  if (!list.length) return modal("Archived", [h("p", { class: "meta" }, "Nothing archived.")], "", null);
+  modal("Archived agents", [
+    h("p", { class: "meta" }, "Archived agents are stopped and hidden. Restore one to put it back on the board, or delete it for good."),
+    h("ul", { class: "issues arch-list" }, list.map((s) => h("li", {},
+      av(s),
+      h("div", {},
+        h("span", {}, h("b", {}, s.name), " ", h("span", { class: "meta" }, s.roleLabel + (s.mission ? " · " + s.mission : ""))),
+        h("span", { class: "meta" }, title(s))),
+      h("span", { class: "acts" },
+        h("button", { class: "btn", type: "button", onclick: () => { closeModal(); openDrawer(s.id); } }, "Open"),
+        h("button", { class: "btn", type: "button", onclick: () => act(async () => { await api("POST", `/api/v1/sessions/${s.id}/archive`, { archived: false }); closeModal(); }, s.name + " restored") }, "Restore"),
+        h("button", { class: "btn btn-danger", type: "button", onclick: () => deleteDialog(s) }, "Delete"))))),
+  ], "", null);
+}
+
+function archiveAgent(s) {
+  const go = async () => {
+    await api("POST", `/api/v1/sessions/${s.id}/archive`, { archived: true });
+    flash(s.name + " archived");
+    closeDrawer();
+  };
+  if (!s.terminated) {
+    modal("Archive " + s.name + "?", [h("p", {}, s.name + " is still running. Archiving stops it and hides it from the board. Its branch " + s.branch + " and its worktree stay, and you can restore it from Archived.")], "Stop and archive", go);
+    return;
+  }
+  act(go, "");
+}
+
+function deleteDialog(s) {
+  const rm = h("input", { id: "f-delwt", type: "checkbox" });
+  modal("Delete " + s.name + "?", [
+    h("p", {}, (s.terminated ? "" : s.name + " is stopped first. ") + "Its history, messages and hand-offs are removed from ORBYTE and can't be brought back. Its git branch " + s.branch + " stays."),
+    s.resident ? null : h("label", { class: "row", for: "f-delwt" }, rm, "Also remove its worktree folder (kept if it has uncommitted changes)"),
+  ], "Delete for good", async () => {
+    const res = await api("DELETE", `/api/v1/sessions/${s.id}`, { removeWorktree: rm.checked });
+    if (openId === s.id) closeDrawer();
+    flash("Deleted " + res.name + (res.worktreeRemoved ? ". Worktree removed." : res.worktreeNote ? ". " + res.worktreeNote : ""));
+  });
 }
 
 // ----- mission view -----
@@ -483,7 +613,7 @@ function fillDrawer() {
   const need = needsOf(s);
   const workers = sessions.filter((x) => !x.terminated && x.role !== "core");
 
-  $("d-crumb").textContent = s.resident ? "Core" : s.mission || s.name;
+  $("d-crumb").textContent = (s.resident ? "Core" : s.mission || s.name) + (s.archived ? " (archived)" : "");
   $("d-title").textContent = s.resident ? "Core, your orchestrator" : title(s);
   const meta = [];
   if (s.resident) meta.push(h("span", {}, "Tell Core what you want; it assigns the work and watches the crew"));
@@ -548,7 +678,10 @@ function fillDrawer() {
   }
   if (s.pr) acts.push(h("a", { href: s.pr.url, target: "_blank", rel: "noopener" }, "Open " + (s.pr.provider === "gitlab" ? "MR " : "PR ") + prLabel(s.pr)));
   if (!s.resident) acts.push(h("button", { type: "button", onclick: () => renameDialog(s) }, "Rename"));
-  if (!s.terminated) acts.push(h("button", { class: "btn-danger", type: "button", onclick: () => stopDialog(s) }, s.resident ? "Stop Core" : "Stop agent"));
+  if (!s.terminated) acts.push(h("button", { type: "button", onclick: () => stopDialog(s) }, s.resident ? "Stop Core" : "Stop agent"));
+  if (s.archived) acts.push(h("button", { type: "button", onclick: () => act(() => api("POST", `/api/v1/sessions/${s.id}/archive`, { archived: false }), s.name + " restored") }, "Restore from archive"));
+  else if (!(s.resident && !s.terminated)) acts.push(h("button", { type: "button", onclick: () => archiveAgent(s) }, s.terminated ? "Archive" : "Stop and archive"));
+  if (!(s.resident && !s.terminated)) acts.push(h("button", { class: "btn-danger", type: "button", onclick: () => deleteDialog(s) }, "Delete…"));
   for (const a of acts) a.addEventListener("click", () => { $("d-more").open = false; });
   $("d-actions").replaceChildren(...acts);
 
@@ -669,7 +802,7 @@ async function pollScreen() {
 }
 
 async function act(fn, done) {
-  try { await fn(); flash(done); } catch (e) { flash(e.message, true); }
+  try { await fn(); if (done) flash(done); } catch (e) { flash(e.message, true); }
 }
 
 function flash(msg, bad) {
@@ -790,6 +923,7 @@ function setTheme(t) {
   $("theme-light").setAttribute("aria-pressed", String(t === "light"));
   $("theme-dark").setAttribute("aria-pressed", String(t === "dark"));
 }
+$("archived-btn").addEventListener("click", archivedDialog);
 $("theme-light").addEventListener("click", () => setTheme("light"));
 $("theme-dark").addEventListener("click", () => setTheme("dark"));
 setTheme(document.documentElement.getAttribute("data-theme") === "light" ? "light" : "dark");

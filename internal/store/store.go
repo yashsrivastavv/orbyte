@@ -27,6 +27,7 @@ type Store interface {
 	Get(ctx context.Context, id domain.SessionID) (domain.Session, error)
 	List(ctx context.Context) ([]domain.Session, error)
 	Update(ctx context.Context, id domain.SessionID, fn func(*domain.Session) error) (domain.Session, error)
+	Delete(ctx context.Context, id domain.SessionID) error
 
 	CreatePlan(ctx context.Context, p domain.Plan) error
 	GetPlan(ctx context.Context, key string) (domain.Plan, error)
@@ -153,6 +154,22 @@ func (f *FileStore) Update(_ context.Context, id domain.SessionID, fn func(*doma
 		return old, err
 	}
 	return next, nil
+}
+
+// Delete removes a session for good.
+func (f *FileStore) Delete(_ context.Context, id domain.SessionID) error {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	old, ok := f.data.Sessions[id]
+	if !ok {
+		return ErrNotFound
+	}
+	delete(f.data.Sessions, id)
+	if err := f.flushLocked(); err != nil {
+		f.data.Sessions[id] = old
+		return err
+	}
+	return nil
 }
 
 func (f *FileStore) CreatePlan(_ context.Context, p domain.Plan) error {

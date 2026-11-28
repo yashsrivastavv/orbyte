@@ -159,6 +159,13 @@ Everything waiting on you sits in one **Needs you** list at the top: permission 
 in place, plans to review, and PRs ready to merge. The **Light / Dark** switch at the bottom of the sidebar
 changes the theme; ORBYTE follows your system setting until you pick one.
 
+Drag a Dev card onto **QA** to hand its work to a QA agent, or onto **Review & CI** to start a review
+(the same as Hand to QA and Start review in the mission's menu). Finished agents can be archived, one
+at a time from the mission's menu or all at once with **Archive all** on the Done column; **Archived**
+in the sidebar lists them to restore or delete. Deleting removes an agent's history from ORBYTE for
+good; its git branch stays. From the CLI: `orbyte archive`, `orbyte unarchive`, `orbyte rm
+[--rm-worktree]` and `orbyte ls --archived`.
+
 Click a card to open its mission: whose hands it is in, the pipeline from plan to merge, every hand-off and message (and who sent it), and the agent's terminal with Claude Code's chrome stripped out. When an agent needs you, the page says exactly what for, such as `Wants to use Bash: make migrate-up`, with buttons that answer Claude's permission menu. Claude finishing a turn and sitting at its prompt does not count as needing you.
 
 <p align="center">
