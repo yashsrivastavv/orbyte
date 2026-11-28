@@ -81,3 +81,17 @@ func TestApplyHookAttention(t *testing.T) {
 		t.Fatalf("events %+v turns %d", s.Events, s.Turns)
 	}
 }
+
+func TestClearStaleWaiting(t *testing.T) {
+	ctx := context.Background()
+	st, _ := store.OpenFile(filepath.Join(t.TempDir(), "s.json"))
+	m := Manager{Store: st}
+	_ = st.Create(ctx, domain.Session{ID: "old", Activity: domain.ActivityWaiting})
+	_ = st.Create(ctx, domain.Session{ID: "real", Activity: domain.ActivityWaiting, Attention: "Pick one"})
+	if n := m.ClearStaleWaiting(ctx); n != 1 {
+		t.Fatalf("fixed %d", n)
+	}
+	if s, _ := st.Get(ctx, "real"); s.Activity != domain.ActivityWaiting {
+		t.Fatal("a real request must stay")
+	}
+}

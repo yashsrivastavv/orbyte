@@ -33,6 +33,8 @@ type SessionDTO struct {
 	RoleLabel string        `json:"roleLabel"`
 	Hands     string        `json:"hands"`
 	Attach    []string      `json:"attach,omitempty"`
+	// Watch: why the PR cannot be watched, or what feedback is held back.
+	Watch observe.Watch `json:"watch"`
 }
 
 // Tracker is the issue-tracker port (Jira today).
@@ -138,6 +140,9 @@ func (s *Server) dto(x domain.Session) SessionDTO {
 	d := SessionDTO{Session: x, Status: x.Status(), RoleLabel: x.Role.Label(), Hands: x.Hands(), Usage: x.TotalUsage()}
 	if !x.Terminated && x.Runtime != "" {
 		d.Attach = s.Sessions.Runtime.AttachArgv(x.Runtime)
+	}
+	if s.Observer != nil {
+		d.Watch = s.Observer.Watch(x.ID)
 	}
 	return d
 }

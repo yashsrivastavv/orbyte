@@ -218,3 +218,26 @@ func checkNames(cs []domain.Check) []string {
 	}
 	return out
 }
+
+// ClearStaleWaiting fixes sessions marked "needs you" by ORBYTE versions that
+// counted Claude's idle prompt as a request. Those carry no reason; a real
+// request always records one. Returns how many were fixed.
+func (m Manager) ClearStaleWaiting(ctx context.Context) int {
+	all, err := m.Store.List(ctx)
+	if err != nil {
+		return 0
+	}
+	n := 0
+	for _, x := range all {
+		if x.Terminated || x.Activity != domain.ActivityWaiting || x.Attention != "" {
+			continue
+		}
+		if _, err := m.Store.Update(ctx, x.ID, func(s *domain.Session) error {
+			s.Activity = domain.ActivityIdle
+			return nil
+		}); err == nil {
+			n++
+		}
+	}
+	return n
+}

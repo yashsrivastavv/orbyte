@@ -173,8 +173,9 @@ func (p *Provider) LogTail(ctx context.Context, r scm.Repo, c domain.Check, line
 // (review threads). System notes and resolved threads are skipped.
 func (p *Provider) ReviewComments(ctx context.Context, r scm.Repo, iid int) ([]domain.ReviewComment, error) {
 	var discussions []struct {
-		ID    string `json:"id"`
-		Notes []struct {
+		ID         string `json:"id"`
+		Individual bool   `json:"individual_note"`
+		Notes      []struct {
 			ID         int64  `json:"id"`
 			Body       string `json:"body"`
 			System     bool   `json:"system"`
@@ -195,7 +196,9 @@ func (p *Provider) ReviewComments(ctx context.Context, r scm.Repo, iid int) ([]d
 	var out []domain.ReviewComment
 	for _, d := range discussions {
 		for _, n := range d.Notes {
-			if n.System || !n.Resolvable || n.Resolved || strings.TrimSpace(n.Body) == "" {
+			// Threads count until resolved; a plain comment on the MR
+			// (individual_note) counts once, like a GitHub conversation comment.
+			if n.System || n.Resolved || strings.TrimSpace(n.Body) == "" || (!n.Resolvable && !d.Individual) {
 				continue
 			}
 			c := domain.ReviewComment{ID: fmt.Sprintf("note-%d", n.ID), Author: n.Author.Username, Body: n.Body}

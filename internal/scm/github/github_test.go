@@ -77,6 +77,8 @@ func TestHostMapping(t *testing.T) {
 func TestReviewComments(t *testing.T) {
 	ts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch {
+		case strings.Contains(r.URL.Path, "/issues/"):
+			io.WriteString(w, `[{"id":6,"body":"Please also handle 0 legs","user":{"login":"yash","type":"User"}},{"id":7,"body":"Coverage 81%","user":{"login":"codecov[bot]","type":"Bot"}}]`)
 		case strings.HasSuffix(r.URL.Path, "/comments"):
 			io.WriteString(w, `[{"id":5,"body":"rename this","path":"a.go","line":3,"user":{"login":"priya"}}]`)
 		case strings.HasSuffix(r.URL.Path, "/reviews"):
@@ -86,7 +88,7 @@ func TestReviewComments(t *testing.T) {
 	defer ts.Close()
 	p, _ := New(Config{APIURL: ts.URL, Token: "t"}, ts.Client())
 	got, err := p.ReviewComments(context.Background(), scm.Repo{Path: "acme/api"}, 1)
-	if err != nil || len(got) != 2 || got[0].ID != "review-9" || got[1].Path != "a.go" {
+	if err != nil || len(got) != 3 || got[0].ID != "review-9" || got[1].ID != "issuecomment-6" || got[2].Path != "a.go" {
 		t.Fatalf("got %+v %v", got, err)
 	}
 }

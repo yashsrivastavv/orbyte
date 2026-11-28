@@ -229,6 +229,8 @@ function card(s) {
     h("span", { class: "ttl" }, title(s)),
     h("span", { class: "chip chip-" + s.role }, h("span", { class: "dot role-" + s.role }, roleLetter(s.role)), "In " + s.name + "'s hands"),
     s.status === "needs_input" && s.attention ? h("span", { class: "why" }, s.attention) : null,
+    s.watch && s.watch.held ? h("span", { class: "why" }, s.watch.held) : null,
+    s.watch && s.watch.problem ? h("span", { class: "warn-line" }, "Not watching PR: " + s.watch.problem) : null,
     h("span", { class: "state " + tone }, (s.status === "idle" ? statusLabel(s) : label) + (s.activityAt ? " · " + ago(s.activityAt) : "")));
 }
 
@@ -408,6 +410,12 @@ function fillDrawer() {
       return li;
     }));
   }
+
+  const w = s.watch || {};
+  const strip = $("d-watch");
+  strip.hidden = !(w.problem || w.held);
+  strip.className = "strip" + (w.problem ? "" : " held");
+  strip.textContent = w.problem ? "ORBYTE can't watch this PR: " + w.problem : w.held || "";
 
   const acts = [];
   if (!s.terminated && s.role === "dev" && !s.pr) acts.push(h("button", { class: "btn small", type: "button", onclick: () => act(() => api("POST", `/api/v1/sessions/${s.id}/pr`, {}), "PR opened") }, "Open PR / MR"));

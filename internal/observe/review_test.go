@@ -66,3 +66,36 @@ func TestReviewCommentsAndConflicts(t *testing.T) {
 		t.Fatal("a new head that still conflicts should be reported again")
 	}
 }
+
+func TestReviewHeldWhileAgentNeedsYou(t *testing.T) {
+	ctx := context.Background()
+	st, _ := store.OpenFile(filepath.Join(t.TempDir(), "s.json"))
+	lc := lifecycle.Manager{Store: st}
+	pr := domain.PullRequest{Provider: "github", Number: 7, State: domain.PROpen, HeadSHA: "a1", CI: domain.CIPassing}
+	_ = st.Create(ctx, domain.Session{ID: "m-1", Name: "Anvil", Branch: "orbyte/m-1", Runtime: "orbyte-m-1",
+		RemoteURL: "git@gitlab.acme.io:acme/api.git", Activity: domain.ActivityBlocked, Attention: "Wants to use Bash: make", PR: &pr})
+	host := &reviewHost{comments: []domain.ReviewComment{{ID: "issuecomment-1", Author: "yash", Body: "Handle 0 legs"}}}
+	host.pr = &pr
+	sender := &fakeSender{}
+	o := &Observer{Store: st, Lifecycle: lc, Router: scm.Router{Providers: []scm.Provider{host}}, Sender: sender,
+		Log: slog.New(slog.NewTextHandler(io.Discard, nil))}
+	o.Tick(ctx)
+	if len(sender.sent) != 0 || !strings.Contains(o.Watch("m-1").Held, "1 new comment(s) on PR #7") {
+		t.Fatalf("should hold, not send: %v %+v", sender.sent, o.Watch("m-1"))
+	}
+	_, _ = lc.ApplyHook(ctx, "m-1", domain.ActivityIdle, "")
+	o.Tick(ctx)
+	if len(sender.sent) != 1 || o.Watch("m-1").Held != "" {
+		t.Fatalf("should send once free: %d %+v", len(sender.sent), o.Watch("m-1"))
+	}
+}
+
+func TestProblemSentences(t *testing.T) {
+	if p := Problem(&scm.HTTPError{Host: "github", Status: 401}); !strings.Contains(p, "rejected") {
+		t.Error(p)
+	}
+	_, err := scm.Router{}.For(scm.Repo{Host: "github.com"})
+	if p := Problem(err); !strings.Contains(p, "gh auth login") {
+		t.Error(p)
+	}
+}

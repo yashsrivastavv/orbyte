@@ -343,7 +343,21 @@ func runList(ctx context.Context, c client.Client, args []string) error {
 		}
 		fmt.Fprintf(tw, "%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\n", s.Name, s.RoleLabel, s.Status, mission, pr, tokens(s.Usage), s.Branch, ago(s.ActivityAt), s.ID)
 	}
-	return tw.Flush()
+	if err := tw.Flush(); err != nil {
+		return err
+	}
+	for _, s := range shown {
+		if s.Attention != "" && s.Status == domain.StatusNeedsInput {
+			fmt.Printf("%s needs you: %s\n", s.Name, s.Attention)
+		}
+		if s.Watch.Problem != "" {
+			fmt.Printf("%s: can't watch its PR: %s\n", s.Name, s.Watch.Problem)
+		}
+		if s.Watch.Held != "" {
+			fmt.Printf("%s: %s\n", s.Name, s.Watch.Held)
+		}
+	}
+	return nil
 }
 
 func runCore(ctx context.Context, c client.Client, args []string) error {
@@ -704,10 +718,13 @@ func runStart(cfg config.Config) error {
 		bin = resolved
 	}
 	lc := lifecycle.Manager{Store: st}
+	if n := lc.ClearStaleWaiting(context.Background()); n > 0 {
+		log.Info("cleared stale needs-you flags", "sessions", n)
+	}
 	router := scm.Router{}
 	if gh, err := github.New(github.Config{APIURL: cfg.SCM.GitHubAPIURL, Token: cfg.SCM.GitHubToken}, nil); err == nil {
 		router.Providers = append(router.Providers, gh)
-		log.Info("github enabled", "api", firstNonEmpty(cfg.SCM.GitHubAPIURL, "https://api.github.com"))
+		log.Info("github enabled", "api", firstNonEmpty(cfg.SCM.GitHubAPIURL, "https://api.github.com"), "token", firstNonEmpty(cfg.SCM.GitHubTokenFrom, "environment"))
 	} else {
 		log.Info("github disabled", "reason", err.Error())
 	}

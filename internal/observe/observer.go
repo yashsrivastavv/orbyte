@@ -7,7 +7,9 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"strconv"
 	"strings"
+	"sync"
 
 	"github.com/yashsrivastavv/orbyte/internal/domain"
 	"github.com/yashsrivastavv/orbyte/internal/lifecycle"
@@ -33,6 +35,59 @@ type Observer struct {
 	MaxChecks int
 	// OnNewPR runs once when a session's PR is first seen (e.g. comment on Jira).
 	OnNewPR func(ctx context.Context, s domain.Session, pr domain.PullRequest)
+
+	mu    sync.Mutex
+	watch map[domain.SessionID]Watch
+}
+
+// Watch is what the observer knows about one session beyond its stored facts.
+type Watch struct {
+	// Problem says why ORBYTE cannot watch the PR, e.g. no GitHub login.
+	Problem string `json:"problem,omitempty"`
+	// Held says what feedback is waiting because the agent is busy with you.
+	Held string `json:"held,omitempty"`
+}
+
+// Watch returns the observer's notes on a session.
+func (o *Observer) Watch(id domain.SessionID) Watch {
+	o.mu.Lock()
+	defer o.mu.Unlock()
+	return o.watch[id]
+}
+
+func (o *Observer) note(id domain.SessionID, f func(*Watch)) Watch {
+	o.mu.Lock()
+	defer o.mu.Unlock()
+	if o.watch == nil {
+		o.watch = map[domain.SessionID]Watch{}
+	}
+	w := o.watch[id]
+	old := w
+	f(&w)
+	if w == (Watch{}) {
+		delete(o.watch, id)
+	} else {
+		o.watch[id] = w
+	}
+	return old
+}
+
+// Problem turns an observe error into a sentence a person can act on.
+func Problem(err error) string {
+	var he *scm.HTTPError
+	switch {
+	case err == nil:
+		return ""
+	case strings.Contains(err.Error(), "no code host configured"):
+		return "No code host login: run `gh auth login` (or set GH_TOKEN / ORBYTE_GITLAB_TOKEN), then restart ORBYTE"
+	case errors.As(err, &he) && (he.Status == 401):
+		return "The " + he.Host + " token was rejected (401): log in again, then restart ORBYTE"
+	case errors.As(err, &he) && (he.Status == 403 || he.Status == 429):
+		return "The " + he.Host + " API refused or rate-limited ORBYTE (" + strconv.Itoa(he.Status) + "); it will retry"
+	case errors.As(err, &he) && he.Status == 404:
+		return "The " + he.Host + " token cannot see this repository (404): check its scopes"
+	}
+	return err.Error()
 }
 
 // Tick observes every session that has a branch on a known code host.
@@ -43,8 +98,10 @@ func (o *Observer) Tick(ctx context.Context) {
 		return
 	}
 	for _, s := range all {
-		if err := o.observe(ctx, s); err != nil {
-			o.Log.Debug("observe", "session", s.ID, "err", err)
+		err := o.observe(ctx, s)
+		problem := Problem(err)
+		if old := o.note(s.ID, func(w *Watch) { w.Problem = problem }); problem != "" && old.Problem != problem {
+			o.Log.Warn("cannot watch PR", "session", s.ID, "name", s.Name, "problem", problem, "err", err)
 		}
 	}
 }
@@ -115,7 +172,8 @@ func (o *Observer) reactConflict(ctx context.Context, s domain.Session, pr domai
 
 // reactReviews forwards review comments the agent has not seen yet.
 func (o *Observer) reactReviews(ctx context.Context, s domain.Session, prov scm.Provider, repo scm.Repo, pr domain.PullRequest) error {
-	if pr.State != domain.PROpen || !free(s) {
+	if pr.State != domain.PROpen || s.Terminated {
+		o.note(s.ID, func(w *Watch) { w.Held = "" })
 		return nil
 	}
 	comments, err := prov.ReviewComments(ctx, repo, pr.Number)
@@ -135,8 +193,18 @@ func (o *Observer) reactReviews(ctx context.Context, s domain.Session, prov scm.
 		}
 	}
 	if len(fresh) == 0 {
+		o.note(s.ID, func(w *Watch) { w.Held = "" })
 		return nil
 	}
+	if !free(s) {
+		// Never type into an agent that is waiting on you; say so instead.
+		held := fmt.Sprintf("%d new comment(s) on %s #%d are waiting. ORBYTE sends them once %s is free.", len(fresh), kindOf(pr), pr.Number, s.Name)
+		if old := o.note(s.ID, func(w *Watch) { w.Held = held }); old.Held != held {
+			o.Log.Info("review comments held", "session", s.ID, "name", s.Name, "count", len(fresh), "activity", s.Activity)
+		}
+		return nil
+	}
+	o.note(s.ID, func(w *Watch) { w.Held = "" })
 	if err := o.Sender.Send(ctx, s.Runtime, FormatReview(pr, fresh)); err != nil {
 		return fmt.Errorf("send review to %s: %w", s.Name, err)
 	}
@@ -237,6 +305,6 @@ func FormatReview(pr domain.PullRequest, comments []domain.ReviewComment) string
 		}
 		fmt.Fprintf(&b, "\n%d. %s%s:\n%s\n", i+1, c.Author, where, body)
 	}
-	b.WriteString("\nAddress each comment: change the code where the reviewer is right, and if you disagree, say why in your reply. Run the tests, then commit and push.")
+	b.WriteString("\nAddress each comment: change the code where the reviewer is right, and if you disagree, say why here in your reply (do not post replies on the PR yourself). Run the tests, then commit and push.")
 	return b.String()
 }

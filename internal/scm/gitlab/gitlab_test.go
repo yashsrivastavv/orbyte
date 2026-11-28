@@ -102,12 +102,13 @@ func TestReviewDiscussions(t *testing.T) {
 		 {"id":"d1","notes":[{"id":1,"body":"assigned to @yash","system":true}]},
 		 {"id":"d2","notes":[{"id":2,"body":"Off by one here","resolvable":true,"resolved":false,"author":{"username":"priya"},"position":{"new_path":"refund.go","new_line":42}}]},
 		 {"id":"d3","notes":[{"id":3,"body":"fixed already","resolvable":true,"resolved":true}]},
-		 {"id":"d4","notes":[{"id":4,"body":"thanks!","resolvable":false}]}]`)
+		 {"id":"d4","notes":[{"id":4,"body":"thanks!","resolvable":false}]},
+		 {"id":"d5","individual_note":true,"notes":[{"id":5,"body":"Please also handle 0 legs","resolvable":false,"author":{"username":"yash"}}]}]`)
 	}))
 	defer ts.Close()
 	p, _ := New(Config{BaseURL: ts.URL, Token: "t"}, ts.Client())
 	got, err := p.ReviewComments(context.Background(), scm.Repo{Host: "x", Path: "a/b"}, 7)
-	if err != nil || len(got) != 1 || got[0].Path != "refund.go" || got[0].Line != 42 || got[0].Author != "priya" {
+	if err != nil || len(got) != 2 || got[0].Path != "refund.go" || got[0].Line != 42 || got[0].Author != "priya" || got[1].Body != "Please also handle 0 legs" {
 		t.Fatalf("got %+v %v", got, err)
 	}
 }

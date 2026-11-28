@@ -2,10 +2,15 @@
 package config
 
 import (
+	"context"
 	"fmt"
+	"net/url"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"strconv"
+	"strings"
+	"time"
 )
 
 // DefaultAddr is the loopback address the daemon listens on.
@@ -27,7 +32,9 @@ type Config struct {
 // SCM holds code-host settings. GitLab can be self-hosted via GitLabURL.
 type SCM struct {
 	GitHubToken, GitHubAPIURL string
-	GitLabURL, GitLabToken    string
+	// GitHubTokenFrom says where the token came from when not from env.
+	GitHubTokenFrom        string
+	GitLabURL, GitLabToken string
 }
 
 func firstEnv(keys ...string) string {
@@ -80,6 +87,12 @@ func Load() (Config, error) {
 		GitLabURL:    os.Getenv("ORBYTE_GITLAB_URL"),
 		GitLabToken:  firstEnv("ORBYTE_GITLAB_TOKEN", "GITLAB_TOKEN"),
 	}
+	if scm.GitHubToken == "" {
+		scm.GitHubToken, scm.GitHubTokenFrom = ghToken(scm.GitHubAPIURL), "gh auth token"
+		if scm.GitHubToken == "" {
+			scm.GitHubTokenFrom = ""
+		}
+	}
 	return Config{DataDir: dir, Addr: addr, SCM: scm, MaxAgents: maxAgents, Jira: Jira{
 		URL: os.Getenv("ORBYTE_JIRA_URL"), Email: os.Getenv("ORBYTE_JIRA_EMAIL"), Token: os.Getenv("ORBYTE_JIRA_TOKEN"),
 		JQL: jql, StartStatus: os.Getenv("ORBYTE_JIRA_START_STATUS"),
@@ -97,3 +110,26 @@ func (c Config) SetupMarkerPath() string { return filepath.Join(c.DataDir, "setu
 
 // LogPath is the daemon log file.
 func (c Config) LogPath() string { return filepath.Join(c.DataDir, "daemon.log") }
+
+// ghToken asks the GitHub CLI for its login token, so people who use
+// `gh auth login` need no extra setup. Empty when gh is missing or logged out.
+func ghToken(apiURL string) string {
+	if os.Getenv("ORBYTE_NO_GH") != "" {
+		return ""
+	}
+	path, err := exec.LookPath("gh")
+	if err != nil {
+		return ""
+	}
+	args := []string{"auth", "token"}
+	if u, err := url.Parse(apiURL); err == nil && u.Hostname() != "" && u.Hostname() != "api.github.com" {
+		args = append(args, "--hostname", u.Hostname())
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	out, err := exec.CommandContext(ctx, path, args...).Output()
+	if err != nil {
+		return ""
+	}
+	return strings.TrimSpace(string(out))
+}

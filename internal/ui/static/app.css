@@ -154,3 +154,6 @@ textarea { min-height: 110px; resize: vertical; }
 .row-col { display: flex; flex-direction: column; gap: 2px; }
 .link-plain { background: none; border: 0; padding: 0; color: inherit; cursor: pointer; text-align: left; }
 .link-plain:hover span:last-child { text-decoration: underline; }
+.strip { border-radius: 10px; padding: 10px 14px; font-size: 13px; background: #2A1515; border: 1px solid #5A2A2A; color: #FFB4AA; }
+.strip.held { background: #241C0C; border-color: #8A6A20; color: #FFD38A; }
+.card .warn-line { font-size: 12px; color: #FFB4AA; }

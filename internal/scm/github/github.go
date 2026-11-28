@@ -171,34 +171,53 @@ func (p *Provider) LogTail(ctx context.Context, r scm.Repo, c domain.Check, line
 // that request changes or comment.
 func (p *Provider) ReviewComments(ctx context.Context, r scm.Repo, number int) ([]domain.ReviewComment, error) {
 	var inline []struct {
-		ID      int64                  `json:"id"`
-		Body    string                 `json:"body"`
-		Path    string                 `json:"path"`
-		Line    int                    `json:"line"`
-		HTMLURL string                 `json:"html_url"`
-		User    struct{ Login string } `json:"user"`
+		ID      int64                        `json:"id"`
+		Body    string                       `json:"body"`
+		Path    string                       `json:"path"`
+		Line    int                          `json:"line"`
+		HTMLURL string                       `json:"html_url"`
+		User    struct{ Login, Type string } `json:"user"`
 	}
 	if err := p.c.JSON(ctx, "GET", p.repoURL(r, fmt.Sprintf("/pulls/%d/comments?per_page=100", number)), nil, &inline); err != nil {
 		return nil, err
 	}
 	var reviews []struct {
-		ID      int64                  `json:"id"`
-		Body    string                 `json:"body"`
-		State   string                 `json:"state"`
-		HTMLURL string                 `json:"html_url"`
-		User    struct{ Login string } `json:"user"`
+		ID      int64                        `json:"id"`
+		Body    string                       `json:"body"`
+		State   string                       `json:"state"`
+		HTMLURL string                       `json:"html_url"`
+		User    struct{ Login, Type string } `json:"user"`
 	}
 	if err := p.c.JSON(ctx, "GET", p.repoURL(r, fmt.Sprintf("/pulls/%d/reviews?per_page=100", number)), nil, &reviews); err != nil {
 		return nil, err
 	}
+	// Comments in the PR's Conversation tab are issue comments on GitHub.
+	var talk []struct {
+		ID      int64                        `json:"id"`
+		Body    string                       `json:"body"`
+		HTMLURL string                       `json:"html_url"`
+		User    struct{ Login, Type string } `json:"user"`
+	}
+	if err := p.c.JSON(ctx, "GET", p.repoURL(r, fmt.Sprintf("/issues/%d/comments?per_page=100", number)), nil, &talk); err != nil {
+		return nil, err
+	}
 	var out []domain.ReviewComment
 	for _, rv := range reviews {
-		if strings.TrimSpace(rv.Body) == "" || (rv.State != "CHANGES_REQUESTED" && rv.State != "COMMENTED") {
+		if strings.TrimSpace(rv.Body) == "" || rv.User.Type == "Bot" || (rv.State != "CHANGES_REQUESTED" && rv.State != "COMMENTED") {
 			continue
 		}
 		out = append(out, domain.ReviewComment{ID: fmt.Sprintf("review-%d", rv.ID), Author: rv.User.Login, Body: rv.Body, URL: rv.HTMLURL})
 	}
+	for _, c := range talk {
+		if strings.TrimSpace(c.Body) == "" || c.User.Type == "Bot" {
+			continue
+		}
+		out = append(out, domain.ReviewComment{ID: fmt.Sprintf("issuecomment-%d", c.ID), Author: c.User.Login, Body: c.Body, URL: c.HTMLURL})
+	}
 	for _, c := range inline {
+		if c.User.Type == "Bot" {
+			continue
+		}
 		out = append(out, domain.ReviewComment{ID: fmt.Sprintf("comment-%d", c.ID), Author: c.User.Login, Body: c.Body, Path: c.Path, Line: c.Line, URL: c.HTMLURL})
 	}
 	return out, nil
