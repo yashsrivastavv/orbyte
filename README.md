@@ -31,7 +31,7 @@
 <p align="center">
   <img src="assets/hero.png" alt="ORBYTE mission board: Jira tickets moving through Planning, Dev, QA, Review and Ready to merge, each in a named agent's hands" width="100%">
 </p>
-<p align="center"><sub>Design preview of the desktop app (planned for Phase 2). Today ORBYTE runs from the CLI.</sub></p>
+<p align="center"><sub>Design preview. The working mission board is in <code>orbyte ui</code>; see <a href="#desktop-ui">Desktop UI</a>.</sub></p>
 
 ## Why ORBYTE
 
@@ -72,6 +72,9 @@ worktree with uncommitted changes and never types into an agent that is waiting 
 | Jira | List tickets by JQL, start an agent from a ticket, optionally move the ticket and comment |
 | PRs and MRs | GitHub and GitLab (gitlab.com or self-hosted): the agent runs `orbyte pr open`, ORBYTE pushes and opens it, links it on the Jira ticket |
 | CI feedback | Every 30 s ORBYTE checks CI; a failure goes to the agent that wrote the code, with the job's log tail, once per failure |
+| Review feedback | New PR review comments and unresolved MR threads go to the agent that wrote the code; merge conflicts trigger a rebase request |
+| Review agent | `orbyte review Forge` starts Lens on Forge's branch; Lens sends its findings to Forge (`ORBYTE_AUTO_REVIEW=1` does it on every new PR) |
+| Desktop UI | `orbyte ui` opens the mission board: every agent by column, whose hands each task is in, live terminal, message, rename, stop, open PR, start review |
 | Control | `send` a message, `attach` to watch or take over, `kill` to stop |
 
 ## Quick start
@@ -137,6 +140,32 @@ orbyte spawn --issue PAY-142 --role qa
 The agent's task is built from the ticket's summary, link and description, plus your note.
 Set `ORBYTE_JIRA_START_STATUS="In Progress"` to have ORBYTE move the ticket and add a comment when a
 Dev agent starts. It is off by default.
+
+## Desktop UI
+
+```sh
+orbyte ui          # opens http://127.0.0.1:7733 in your browser
+```
+
+<p align="center">
+  <img src="assets/ui-board.png" alt="ORBYTE mission board with five agents across Dev, QA, Review, PR and CI, and Ready to merge" width="100%">
+</p>
+<p align="center"><sub>The running mission board (stand-in agents for the screenshot). Click a card for its live terminal and actions.</sub></p>
+
+The board updates live. Columns follow the work: Dev, QA, Review, PR & CI, Ready to merge, Done.
+Click a card to see the agent's live terminal, message it, rename it, open its PR or MR, start a
+review, or stop it. The UI is served by the daemon on loopback only and refuses requests from other
+websites. A native macOS window around it is the next Phase 2 step.
+
+## Review agent and review feedback
+
+```sh
+orbyte review Forge "focus on retry limits"   # Lens reviews Forge's branch and messages Forge
+```
+
+Comments from people on the PR or MR reach the agent too: new GitHub review comments and review
+summaries, and unresolved GitLab MR threads, each sent once. If the PR or MR has merge conflicts,
+the agent is asked to rebase.
 
 ## Pull requests, merge requests and CI
 
@@ -214,6 +243,7 @@ marked `allow_failure` or cancelled checks do not count as failures.
 | `ORBYTE_GITHUB_TOKEN` | `GH_TOKEN`, `GITHUB_TOKEN` | GitHub token |
 | `ORBYTE_GITHUB_API_URL` | `https://api.github.com` | GitHub Enterprise: `https://ghe.example.com/api/v3` |
 | `ORBYTE_MAX_AGENTS` | `6` | how many agents may run at once (`0` = no limit) |
+| `ORBYTE_AUTO_REVIEW` | off | `1`: start a Review agent whenever a Dev agent's PR/MR opens |
 
 ## Roadmap
 
@@ -221,7 +251,7 @@ marked `allow_failure` or cancelled checks do not count as failures.
 | --- | --- | --- |
 | 0 · Foundations | Daemon, CLI, worktree per agent, Claude Code in tmux, hooks | Done |
 | 1 · Jira to PR | Jira intake, PRs/MRs on GitHub and GitLab, CI failures routed back to the agent, Core planner you approve, SQLite | In progress (Jira, PRs/MRs and CI loop done) |
-| 2 · Crew + review | Parallel missions, Review agent, PR comments routed back, desktop app | Planned |
+| 2 · Crew + review | Review agent, PR comments and conflicts routed back, desktop UI, native macOS window, cost per mission | In progress (review, feedback, UI done) |
 | 3 · Phone | Approve plans and merges from your phone, push notifications | Planned |
 | 4 · QA hands | Preview environment per mission, QA agent writes and runs e2e tests, multi-repo missions | Planned |
 | 5 · Launch | Installer, docs, demo | Planned |

@@ -2,6 +2,7 @@
 package daemon
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
@@ -49,6 +50,11 @@ type Server struct {
 	// Observer polls PRs/MRs and CI; nil disables it. ObserveEvery defaults to 30s.
 	Observer     *observe.Observer
 	ObserveEvery time.Duration
+
+	// CodeHosts lists enabled code hosts for the UI ("github", "gitlab").
+	CodeHosts []string
+	// UI serves the desktop interface at "/"; nil serves nothing.
+	UI http.Handler
 
 	// AutoReview starts a Review agent when a Dev agent's PR/MR first appears.
 	AutoReview bool
@@ -277,6 +283,22 @@ func (s *Server) Handler() http.Handler {
 		s.Log.Info("pr opened", "session", x.ID, "name", x.Name, "url", x.PR.URL)
 		writeJSON(w, 200, s.dto(x))
 	})
+	mux.HandleFunc("GET /api/v1/info", func(w http.ResponseWriter, r *http.Request) {
+		writeJSON(w, 200, map[string]any{"version": Version, "jira": s.Tracker != nil, "codeHosts": s.CodeHosts,
+			"autoReview": s.AutoReview, "maxAgents": s.Sessions.MaxLive})
+	})
+	mux.HandleFunc("GET /api/v1/sessions/{ref}/screen", func(w http.ResponseWriter, r *http.Request) {
+		text, err := s.Sessions.Screen(r.Context(), r.PathValue("ref"))
+		if err != nil {
+			writeErr(w, err)
+			return
+		}
+		writeJSON(w, 200, map[string]string{"screen": text})
+	})
+	mux.HandleFunc("GET /api/v1/events", s.events)
+	if s.UI != nil {
+		mux.Handle("GET /", s.UI)
+	}
 	mux.HandleFunc("POST /api/v1/sessions/{ref}/review", func(w http.ResponseWriter, r *http.Request) {
 		var req struct{ Name, Instructions string }
 		if r.ContentLength != 0 {
@@ -355,7 +377,7 @@ func (s *Server) Run(ctx context.Context, addr string) error {
 	if err != nil {
 		return err
 	}
-	srv := &http.Server{Handler: s.Handler(), ReadHeaderTimeout: 5 * time.Second}
+	srv := &http.Server{Handler: guard(s.Handler()), ReadHeaderTimeout: 5 * time.Second}
 	every := s.ReapEvery
 	if every <= 0 {
 		every = 5 * time.Second
@@ -402,4 +424,38 @@ func (s *Server) Run(ctx context.Context, addr string) error {
 		return err
 	}
 	return nil
+}
+
+// events streams the session list as server-sent events whenever it changes.
+func (s *Server) events(w http.ResponseWriter, r *http.Request) {
+	fl, ok := w.(http.Flusher)
+	if !ok {
+		http.Error(w, "streaming unsupported", http.StatusInternalServerError)
+		return
+	}
+	w.Header().Set("Content-Type", "text/event-stream")
+	w.Header().Set("Cache-Control", "no-cache")
+	var last []byte
+	tick := time.NewTicker(time.Second)
+	defer tick.Stop()
+	for {
+		all, err := s.Sessions.Store.List(r.Context())
+		if err == nil {
+			out := make([]SessionDTO, 0, len(all))
+			for _, x := range all {
+				out = append(out, s.dto(x))
+			}
+			raw, _ := json.Marshal(out)
+			if !bytes.Equal(raw, last) {
+				last = raw
+				fmt.Fprintf(w, "event: sessions\ndata: %s\n\n", raw)
+				fl.Flush()
+			}
+		}
+		select {
+		case <-r.Context().Done():
+			return
+		case <-tick.C:
+		}
+	}
 }

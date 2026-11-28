@@ -44,7 +44,7 @@ func (c Client) do(ctx context.Context, method, path string, in, out any) error 
 	if err != nil {
 		return err
 	}
-	if in != nil {
+	if in != nil || method != "GET" {
 		req.Header.Set("Content-Type", "application/json")
 	}
 	resp, err := c.HTTP.Do(req)

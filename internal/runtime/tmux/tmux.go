@@ -119,7 +119,7 @@ func (r Runtime) Send(ctx context.Context, name, text string) error {
 
 // Capture returns the visible pane text, for previews and tests.
 func (r Runtime) Capture(ctx context.Context, name string) (string, error) {
-	return r.run(ctx, "capture-pane", "-p", "-t", "="+name+":")
+	return r.run(ctx, "capture-pane", "-p", "-J", "-S", "-200", "-t", "="+name+":")
 }
 
 // Kill ends the session. Killing a session that is already gone is not an error.

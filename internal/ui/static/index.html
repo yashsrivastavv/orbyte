@@ -1,0 +1,78 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>ORBYTE</title>
+<link rel="icon" href="logo.svg">
+<link rel="stylesheet" href="app.css">
+</head>
+<body>
+<div class="app">
+  <aside class="side">
+    <div class="brand"><img src="logo.svg" alt="" width="28" height="28"><span>ORBYTE</span></div>
+    <div class="core">
+      <div class="row"><span class="dot role-core">C</span><b>Core</b><span class="muted push">orchestrator</span></div>
+      <div class="muted" id="core-line">Connecting to the daemon…</div>
+    </div>
+    <section aria-labelledby="crew-h">
+      <div class="side-h"><span id="crew-h">CREW</span><button class="icon" id="add-agent" aria-label="Start an agent" title="Start an agent">+</button></div>
+      <ul class="crew" id="crew"></ul>
+    </section>
+    <div class="side-foot muted" id="foot"></div>
+  </aside>
+
+  <main class="main">
+    <header class="top">
+      <div>
+        <div class="muted">Local crew</div>
+        <h1>Mission board</h1>
+      </div>
+      <div class="top-actions">
+        <button class="btn" id="needs-you" type="button">0 need you</button>
+        <button class="btn" id="jira-btn" type="button" hidden>Jira tickets</button>
+        <button class="btn primary" id="new-btn" type="button">New agent</button>
+      </div>
+    </header>
+    <div class="banner" id="banner" hidden></div>
+    <div class="board" id="board"></div>
+  </main>
+</div>
+
+<div class="drawer" id="drawer" hidden>
+  <div class="drawer-in" role="dialog" aria-modal="true" aria-labelledby="d-title">
+    <div class="d-head">
+      <div>
+        <div class="key" id="d-key"></div>
+        <h2 id="d-title"></h2>
+      </div>
+      <button class="icon" id="d-close" aria-label="Close">×</button>
+    </div>
+    <div class="hands" id="d-hands"></div>
+    <dl class="facts" id="d-facts"></dl>
+    <div id="d-pr"></div>
+    <div class="actions" id="d-actions"></div>
+    <div class="term-h"><span id="d-term-label">Live terminal</span><code id="d-attach"></code></div>
+    <pre class="term" id="d-term"></pre>
+    <form class="send" id="d-send">
+      <label for="d-msg" id="d-msg-label">Message</label>
+      <input id="d-msg" autocomplete="off" placeholder="Type a message for this agent">
+      <button class="btn primary" type="submit">Send</button>
+    </form>
+  </div>
+</div>
+
+<div class="modal" id="modal" hidden>
+  <form class="modal-in" id="modal-form" role="dialog" aria-modal="true" aria-labelledby="m-title">
+    <h2 id="m-title"></h2>
+    <div id="m-body"></div>
+    <div class="m-err" id="m-err" role="alert"></div>
+    <div class="m-foot">
+      <button class="btn" type="button" id="m-cancel">Cancel</button>
+      <button class="btn primary" type="submit" id="m-ok">OK</button>
+    </div>
+  </form>
+</div>
+<script src="app.js"></script>
+</body>
+</html>

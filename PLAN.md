@@ -95,3 +95,15 @@ internal/daemon/       HTTP API + reaper
 internal/client/       HTTP client used by the CLI
 internal/config/       data dir, address
 ```
+
+## Phase 2 checklist
+
+- [x] Review comments (GitHub) and unresolved MR threads (GitLab) → the owning agent, once each
+- [x] Merge conflicts → rebase request once per head commit; status `merge_conflict`
+- [x] Review agent: `orbyte review <dev>` on a copy of the Dev branch, findings sent with `orbyte send`
+- [x] Optional auto-review when a Dev agent's PR/MR opens (`ORBYTE_AUTO_REVIEW=1`)
+- [x] Desktop UI served by the daemon (`orbyte ui`): board, crew, live terminal, actions
+- [x] Loopback API hardening: Host and Origin checks, JSON-only writes, CSP on the UI
+- [ ] Native macOS window (wrapper around the UI, starts the daemon if needed)
+- [ ] Cost and tokens per mission
+- [ ] QA findings routed to the Dev agent automatically (today QA uses `orbyte send`)

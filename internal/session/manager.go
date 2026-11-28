@@ -24,6 +24,7 @@ type Runtime interface {
 	Send(ctx context.Context, name, text string) error
 	Kill(ctx context.Context, name string) error
 	AttachArgv(name string) []string
+	Capture(ctx context.Context, name string) (string, error)
 }
 
 // Manager owns session commands. Activity facts go through Lifecycle.
@@ -346,4 +347,20 @@ func (m Manager) Review(ctx context.Context, devRef, name, extra string) (domain
 	}
 	return m.Spawn(ctx, SpawnRequest{RepoPath: dev.RepoPath, Prompt: b.String(), Role: string(domain.RoleReview),
 		Name: name, Mission: dev.Mission, BaseRef: dev.Branch, ReviewOf: dev.ID})
+}
+
+// Screen returns the recent text of the agent's terminal.
+func (m Manager) Screen(ctx context.Context, ref string) (string, error) {
+	s, err := m.Resolve(ctx, ref)
+	if err != nil {
+		return "", err
+	}
+	if s.Terminated || s.Runtime == "" {
+		return "", nil
+	}
+	alive, err := m.Runtime.Alive(ctx, s.Runtime)
+	if err != nil || !alive {
+		return "", nil
+	}
+	return m.Runtime.Capture(ctx, s.Runtime)
 }

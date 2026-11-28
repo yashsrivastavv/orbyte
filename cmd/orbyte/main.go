@@ -14,6 +14,7 @@ import (
 	"os/exec"
 	"os/signal"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"syscall"
 	"text/tabwriter"
@@ -33,6 +34,7 @@ import (
 	"github.com/yashsrivastavv/orbyte/internal/session"
 	"github.com/yashsrivastavv/orbyte/internal/store"
 	"github.com/yashsrivastavv/orbyte/internal/tracker/jira"
+	"github.com/yashsrivastavv/orbyte/internal/ui"
 	"github.com/yashsrivastavv/orbyte/internal/workspace"
 )
 
@@ -41,6 +43,7 @@ const usage = `ORBYTE: a crew of Claude Code agents, each in its own worktree.
 Usage:
   orbyte setup [--force]               one-time: check tools, trust the worktree folder in Claude
   orbyte start                         run the daemon (foreground)
+  orbyte ui                            open the mission board (http://127.0.0.1:7733)
   orbyte spawn [flags] "<task>"        start a crew member on a task
       --repo <path>   repository (default: current directory)
       --role <role>   dev | qa | review | core (default: dev)
@@ -100,6 +103,21 @@ func run(args []string) error {
 	c := client.New(cfg.Addr, 30*time.Second)
 	ctx := context.Background()
 	switch cmd {
+	case "ui":
+		url := "http://" + cfg.Addr + "/"
+		if _, err := c.Health(ctx); err != nil {
+			return err
+		}
+		opener := "xdg-open"
+		if runtime.GOOS == "darwin" {
+			opener = "open"
+		}
+		if err := exec.Command(opener, url).Start(); err != nil {
+			fmt.Println("Open", url, "in your browser")
+			return nil
+		}
+		fmt.Println("Opened", url)
+		return nil
 	case "version":
 		fmt.Println("orbyte", daemon.Version)
 		if h, err := c.Health(ctx); err == nil {
@@ -435,6 +453,11 @@ func runStart(cfg config.Config) error {
 	}
 	srv.Observer = &observe.Observer{Store: st, Lifecycle: lc, Router: router, Sender: rt, Log: log, OnNewPR: srv.OnNewPR}
 	srv.AutoReview = os.Getenv("ORBYTE_AUTO_REVIEW") == "1"
+	srv.UI = ui.Handler()
+	for _, p := range router.Providers {
+		srv.CodeHosts = append(srv.CodeHosts, p.Name())
+	}
+	log.Info("desktop UI", "url", "http://"+cfg.Addr+"/", "open", "orbyte ui")
 	srv.DefaultJQL, srv.StartStatus = cfg.Jira.JQL, cfg.Jira.StartStatus
 	if jc, err := jira.New(jira.Config{BaseURL: cfg.Jira.URL, Email: cfg.Jira.Email, Token: cfg.Jira.Token}, nil); err != nil {
 		srv.TrackerErr = err
