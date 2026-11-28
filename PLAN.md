@@ -105,6 +105,7 @@ internal/config/       data dir, address
 - [x] Optional auto-review when a Dev agent's PR/MR opens (`ORBYTE_AUTO_REVIEW=1`)
 - [x] Desktop UI served by the daemon (`orbyte ui`): board, crew, live terminal, actions
 - [x] Loopback API hardening: Host and Origin checks, JSON-only writes, CSP on the UI
-- [ ] Native macOS window (wrapper around the UI, starts the daemon if needed)
+- [x] Native macOS window: `desktop/macos` (Swift, WebKit), starts the daemon through a login shell
+- [ ] Verify the macOS app build on a Mac (written without a Swift compiler available)
 - [x] Tokens per agent and per mission, read from Claude Code transcripts (`ls`, UI)
 - [x] QA hand-off: `orbyte qa <dev>` (and plan QA tasks) test the Dev branch and send failures to the Dev agent

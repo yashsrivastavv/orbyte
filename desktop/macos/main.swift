@@ -1,0 +1,161 @@
+// ORBYTE for macOS: a native window around the mission board that the
+// ORBYTE daemon serves on 127.0.0.1. It starts the daemon if it is not running.
+import Cocoa
+import WebKit
+
+let boardURL = URL(string: ProcessInfo.processInfo.environment["ORBYTE_URL"] ?? "http://127.0.0.1:7733/")!
+
+final class AppDelegate: NSObject, NSApplicationDelegate, WKNavigationDelegate, WKUIDelegate {
+    var window: NSWindow!
+    var webView: WKWebView!
+
+    func applicationDidFinishLaunching(_ notification: Notification) {
+        buildMenu()
+        webView = WKWebView(frame: .zero, configuration: WKWebViewConfiguration())
+        webView.navigationDelegate = self
+        webView.uiDelegate = self
+
+        window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 1440, height: 900),
+                          styleMask: [.titled, .closable, .miniaturizable, .resizable],
+                          backing: .buffered, defer: false)
+        window.title = "ORBYTE"
+        window.minSize = NSSize(width: 720, height: 480)
+        window.backgroundColor = NSColor(red: 0.043, green: 0.055, blue: 0.078, alpha: 1)
+        window.contentView = webView
+        window.center()
+        window.setFrameAutosaveName("ORBYTE.main")
+        window.makeKeyAndOrderFront(nil)
+        NSApp.activate(ignoringOtherApps: true)
+
+        showMessage("Connecting to the ORBYTE daemon…")
+        connect(attempt: 0)
+    }
+
+    func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool { true }
+
+    // MARK: daemon
+
+    func connect(attempt: Int) {
+        checkHealth { ok in
+            if ok {
+                self.webView.load(URLRequest(url: boardURL))
+                return
+            }
+            if attempt == 0 { self.startDaemon() }
+            if attempt >= 40 {
+                self.showMessage("The ORBYTE daemon did not start.\n\nOpen Terminal and run: orbyte start\nIts log is in ~/.orbyte/app-daemon.log. Then press ⌘R.")
+                return
+            }
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) { self.connect(attempt: attempt + 1) }
+        }
+    }
+
+    func checkHealth(_ done: @escaping (Bool) -> Void) {
+        var req = URLRequest(url: boardURL.appendingPathComponent("api/v1/health"))
+        req.timeoutInterval = 1
+        URLSession.shared.dataTask(with: req) { _, response, _ in
+            let ok = (response as? HTTPURLResponse)?.statusCode == 200
+            DispatchQueue.main.async { done(ok) }
+        }.resume()
+    }
+
+    // A login shell loads ~/.zshrc, so the daemon gets the same PATH and
+    // ORBYTE_* / token settings as in Terminal. The daemon keeps running after
+    // the window closes, and so do the agents.
+    func startDaemon() {
+        let p = Process()
+        p.executableURL = URL(fileURLWithPath: "/bin/zsh")
+        p.arguments = ["-lic", "mkdir -p \"$HOME/.orbyte\" && exec orbyte start >> \"$HOME/.orbyte/app-daemon.log\" 2>&1"]
+        p.standardInput = FileHandle.nullDevice
+        p.standardOutput = FileHandle.nullDevice
+        p.standardError = FileHandle.nullDevice
+        do { try p.run() } catch {
+            showMessage("Could not run orbyte: \(error.localizedDescription)")
+        }
+    }
+
+    func showMessage(_ text: String) {
+        let escaped = text
+            .replacingOccurrences(of: "&", with: "&amp;")
+            .replacingOccurrences(of: "<", with: "&lt;")
+            .replacingOccurrences(of: ">", with: "&gt;")
+        let html = """
+        <html><body style="margin:0;height:100vh;display:flex;align-items:center;justify-content:center;
+        background:#0B0E14;color:#C9CFDB;font:15px -apple-system,sans-serif;white-space:pre-wrap;text-align:center">
+        <div>\(escaped)</div></body></html>
+        """
+        webView.loadHTMLString(html, baseURL: nil)
+    }
+
+    @objc func reload(_ sender: Any?) { connect(attempt: 1) }
+
+    // MARK: links: the board stays in the window, everything else opens in the browser
+
+    func webView(_ webView: WKWebView, decidePolicyFor action: WKNavigationAction,
+                 decisionHandler: @escaping (WKNavigationActionPolicy) -> Void) {
+        if let url = action.request.url, action.navigationType == .linkActivated,
+           url.host != boardURL.host || url.port != boardURL.port {
+            NSWorkspace.shared.open(url)
+            decisionHandler(.cancel)
+            return
+        }
+        decisionHandler(.allow)
+    }
+
+    func webView(_ webView: WKWebView, createWebViewWith configuration: WKWebViewConfiguration,
+                 for action: WKNavigationAction, windowFeatures: WKWindowFeatures) -> WKWebView? {
+        if let url = action.request.url { NSWorkspace.shared.open(url) }
+        return nil
+    }
+
+    // MARK: menus (the Edit menu is what makes copy and paste work in text fields)
+
+    func buildMenu() {
+        let main = NSMenu()
+
+        let appItem = NSMenuItem()
+        let appMenu = NSMenu()
+        appMenu.addItem(withTitle: "About ORBYTE", action: #selector(NSApplication.orderFrontStandardAboutPanel(_:)), keyEquivalent: "")
+        appMenu.addItem(.separator())
+        appMenu.addItem(withTitle: "Hide ORBYTE", action: #selector(NSApplication.hide(_:)), keyEquivalent: "h")
+        appMenu.addItem(withTitle: "Quit ORBYTE", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q")
+        appItem.submenu = appMenu
+        main.addItem(appItem)
+
+        let editItem = NSMenuItem()
+        let edit = NSMenu(title: "Edit")
+        edit.addItem(withTitle: "Undo", action: Selector(("undo:")), keyEquivalent: "z")
+        edit.addItem(withTitle: "Redo", action: Selector(("redo:")), keyEquivalent: "Z")
+        edit.addItem(.separator())
+        edit.addItem(withTitle: "Cut", action: #selector(NSText.cut(_:)), keyEquivalent: "x")
+        edit.addItem(withTitle: "Copy", action: #selector(NSText.copy(_:)), keyEquivalent: "c")
+        edit.addItem(withTitle: "Paste", action: #selector(NSText.paste(_:)), keyEquivalent: "v")
+        edit.addItem(withTitle: "Select All", action: #selector(NSText.selectAll(_:)), keyEquivalent: "a")
+        editItem.submenu = edit
+        main.addItem(editItem)
+
+        let viewItem = NSMenuItem()
+        let view = NSMenu(title: "View")
+        let reloadItem = NSMenuItem(title: "Reload", action: #selector(reload(_:)), keyEquivalent: "r")
+        reloadItem.target = self
+        view.addItem(reloadItem)
+        viewItem.submenu = view
+        main.addItem(viewItem)
+
+        let windowItem = NSMenuItem()
+        let windowMenu = NSMenu(title: "Window")
+        windowMenu.addItem(withTitle: "Minimize", action: #selector(NSWindow.performMiniaturize(_:)), keyEquivalent: "m")
+        windowMenu.addItem(withTitle: "Close", action: #selector(NSWindow.performClose(_:)), keyEquivalent: "w")
+        windowItem.submenu = windowMenu
+        main.addItem(windowItem)
+        NSApp.windowsMenu = windowMenu
+
+        NSApp.mainMenu = main
+    }
+}
+
+let app = NSApplication.shared
+let delegate = AppDelegate()
+app.delegate = delegate
+app.setActivationPolicy(.regular)
+app.run()

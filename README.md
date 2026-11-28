@@ -154,10 +154,21 @@ orbyte ui          # opens http://127.0.0.1:7733 in your browser
 </p>
 <p align="center"><sub>The running mission board (stand-in agents for the screenshot). Click a card for its live terminal and actions.</sub></p>
 
-The board updates live. Columns follow the work: Dev, QA, Review, PR & CI, Ready to merge, Done.
+### macOS app
+
+```sh
+desktop/macos/build.sh                          # needs Xcode or its Command Line Tools
+cp -R desktop/macos/build/ORBYTE.app /Applications/
+```
+
+ORBYTE.app is a native window around the board. If the daemon is not running, it starts it through
+a login shell, so your `~/.zshrc` settings (tokens, Jira, GitLab URL) apply; the daemon's log goes
+to `~/.orbyte/app-daemon.log`. Closing the window leaves the daemon and the agents running.
+
+The board updates live. Columns follow the work: Planning, Dev, QA, Review, PR & CI, Ready to merge, Done.
 Click a card to see the agent's live terminal, message it, rename it, open its PR or MR, start a
 review, or stop it. The UI is served by the daemon on loopback only and refuses requests from other
-websites. A native macOS window around it is the next Phase 2 step.
+websites.
 
 ## Planning with Core
 
