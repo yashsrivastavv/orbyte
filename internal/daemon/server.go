@@ -319,10 +319,19 @@ func (s *Server) Handler() http.Handler {
 		}
 		x, err := s.Sessions.ReplyPR(r.Context(), r.PathValue("ref"), req.CommentID, req.Body, req.Resolve)
 		if err != nil {
+			s.Log.Warn("pr reply failed", "session", r.PathValue("ref"), "comment", req.CommentID, "err", err)
 			writeErr(w, err)
 			return
 		}
 		writeJSON(w, 200, s.dto(x))
+	})
+	mux.HandleFunc("GET /api/v1/sessions/{ref}/pr/comments", func(w http.ResponseWriter, r *http.Request) {
+		x, cs, err := s.Sessions.PRComments(r.Context(), r.PathValue("ref"))
+		if err != nil {
+			writeErr(w, err)
+			return
+		}
+		writeJSON(w, 200, map[string]any{"session": s.dto(x), "comments": cs})
 	})
 	mux.HandleFunc("POST /api/v1/sessions/{ref}/pr/comment", func(w http.ResponseWriter, r *http.Request) {
 		var req struct {

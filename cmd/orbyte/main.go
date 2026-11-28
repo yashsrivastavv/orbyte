@@ -68,6 +68,7 @@ Usage:
                                        agents run it themselves with no name
   orbyte pr reply [name] <id> "text" [--resolve]
                                        answer a comment on the agent's PR/MR (agents run it)
+  orbyte pr comments [name]            list open comments on an agent's PR/MR with their ids
   orbyte pr comment <dev> [--file F --line N | --summary] "text"
                                        leave a review comment on a Dev agent's PR/MR
   orbyte ls [--all] [--json]           list the crew (live members by default)
@@ -587,6 +588,42 @@ func runPR(ctx context.Context, c client.Client, args []string) error {
 	}
 	if len(args) > 0 && args[0] == "comment" {
 		return runPRComment(ctx, c, args[1:])
+	}
+	if len(args) > 0 && args[0] == "comments" {
+		ref := os.Getenv("ORBYTE_SESSION_ID")
+		if len(args) == 2 {
+			ref = args[1]
+		}
+		if ref == "" || len(args) > 2 {
+			return usageError{"usage: orbyte pr comments [name]"}
+		}
+		s, cs, err := c.PRComments(ctx, ref)
+		if err != nil {
+			return err
+		}
+		if len(cs) == 0 {
+			fmt.Printf("No open comments on %s.\n", s.PR.URL)
+			return nil
+		}
+		for _, x := range cs {
+			state := "not sent yet"
+			switch {
+			case x.RepliedAt != nil:
+				state = "answered"
+			case !x.SentAt.IsZero():
+				state = "sent, no reply yet"
+			}
+			where := ""
+			if w := x.Where(); w != "" {
+				where = " on " + w
+			}
+			text := strings.Join(strings.Fields(x.Text()), " ")
+			if len(text) > 100 {
+				text = text[:100] + "…"
+			}
+			fmt.Printf("%s  %s%s  [%s]\n    %s\n", x.ID, x.From(), where, state, text)
+		}
+		return nil
 	}
 	if len(args) == 0 || args[0] != "open" {
 		return usageError{"usage: orbyte pr open [name|id] [--draft] [--base B] [--title T] | orbyte pr reply [name] <comment-id> \"text\""}

@@ -144,6 +144,16 @@ func (c Client) ReplyPR(ctx context.Context, ref, commentID, body string, resolv
 	return out, c.do(ctx, "POST", "/api/v1/sessions/"+esc(ref)+"/pr/reply", map[string]any{"commentId": commentID, "body": body, "resolve": resolve}, &out)
 }
 
+// PRComments lists the open comments on an agent's PR/MR.
+func (c Client) PRComments(ctx context.Context, ref string) (daemon.SessionDTO, []domain.PRComment, error) {
+	var out struct {
+		Session  daemon.SessionDTO  `json:"session"`
+		Comments []domain.PRComment `json:"comments"`
+	}
+	err := c.do(ctx, "GET", "/api/v1/sessions/"+esc(ref)+"/pr/comments", nil, &out)
+	return out.Session, out.Comments, err
+}
+
 // CommentResponse is the daemon's answer to a PR comment.
 type CommentResponse struct {
 	Session daemon.SessionDTO `json:"session"`

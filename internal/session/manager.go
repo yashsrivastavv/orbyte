@@ -572,15 +572,28 @@ func (m Manager) ReplyPR(ctx context.Context, ref, commentID, body string, resol
 	if err != nil {
 		return s, err
 	}
-	var to *domain.ReviewComment
-	for i := range comments {
-		if comments[i].ID == strings.Trim(commentID, "[] ") {
-			to = &comments[i]
+	found, ok := domain.MatchComment(comments, commentID)
+	if !ok {
+		// Not in the host's current list (paging, an outdated line): fall
+		// back to the comment as ORBYTE delivered it, which is enough to reply.
+		var tracked []domain.ReviewComment
+		for _, c := range s.Comments {
+			tracked = append(tracked, c.ReviewComment)
 		}
+		found, ok = domain.MatchComment(tracked, commentID)
 	}
-	if to == nil {
-		return s, fmt.Errorf("no open comment %q on %s's PR (resolved, deleted, or a typo)", commentID, s.Name)
+	if !ok {
+		var ids []string
+		for _, c := range comments {
+			ids = append(ids, c.ID+" ("+c.From()+")")
+		}
+		open := "none"
+		if len(ids) > 0 {
+			open = strings.Join(ids, ", ")
+		}
+		return s, fmt.Errorf("no comment %q on %s's %s #%d. Open comments: %s", commentID, s.Name, kindLabel(s.PR), s.PR.Number, open)
 	}
+	to := &found
 	signed := fmt.Sprintf("%s\n\n<sub>%s (%s agent) via ORBYTE</sub>\n%s", body, s.Name, s.Role.Label(), domain.ReplyMarker)
 	if err := prov.Reply(ctx, repo, s.PR.Number, *to, signed); err != nil {
 		return s, err
@@ -740,4 +753,47 @@ func (m Manager) SetModel(ctx context.Context, ref, model string, force bool) (d
 		x.AddEvent("model", "You", "Switched to "+label+" (restarted with its conversation kept)")
 		return nil
 	})
+}
+
+func kindLabel(pr *domain.PullRequest) string {
+	if pr != nil && pr.Provider == "gitlab" {
+		return "MR"
+	}
+	return "PR"
+}
+
+// PRComments lists the open comments on an agent's PR/MR with what ORBYTE
+// knows about each: sent, answered.
+func (m Manager) PRComments(ctx context.Context, ref string) (domain.Session, []domain.PRComment, error) {
+	s, err := m.Resolve(ctx, ref)
+	if err != nil {
+		return domain.Session{}, nil, err
+	}
+	if s.PR == nil {
+		return s, nil, fmt.Errorf("%s has no pull request yet", s.Name)
+	}
+	repo, err := scm.ParseRemote(s.RemoteURL)
+	if err != nil {
+		return s, nil, err
+	}
+	prov, err := m.SCM.For(repo)
+	if err != nil {
+		return s, nil, err
+	}
+	comments, err := prov.ReviewComments(ctx, repo, s.PR.Number)
+	if err != nil {
+		return s, nil, err
+	}
+	out := make([]domain.PRComment, 0, len(comments))
+	for _, c := range comments {
+		pc := domain.PRComment{ReviewComment: c}
+		for _, t := range s.Comments {
+			if t.ID == c.ID {
+				pc = t
+				pc.ReviewComment = c
+			}
+		}
+		out = append(out, pc)
+	}
+	return s, out, nil
 }

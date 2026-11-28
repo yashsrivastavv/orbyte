@@ -2,6 +2,7 @@ package domain
 
 import (
 	"fmt"
+	"regexp"
 	"sort"
 	"strings"
 	"time"
@@ -149,4 +150,42 @@ func (c ReviewComment) Text() string {
 		b = strings.ReplaceAll(b, m, "")
 	}
 	return strings.TrimSpace(b)
+}
+
+var commentRefPatterns = []struct {
+	re     *regexp.Regexp
+	prefix string
+}{
+	{regexp.MustCompile(`#discussion_r(\d+)`), "comment-"},
+	{regexp.MustCompile(`#issuecomment-(\d+)`), "issuecomment-"},
+	{regexp.MustCompile(`#pullrequestreview-(\d+)`), "review-"},
+	{regexp.MustCompile(`#note_(\d+)`), "note-"},
+}
+
+// MatchComment finds the comment a person or agent meant: its id as ORBYTE
+// shows it ("comment-123", "[comment-123]"), the bare number ("123",
+// "#123"), or the comment's link on GitHub or GitLab.
+func MatchComment(cs []ReviewComment, ref string) (ReviewComment, bool) {
+	ref = strings.TrimSpace(ref)
+	for _, p := range commentRefPatterns {
+		if m := p.re.FindStringSubmatch(ref); m != nil {
+			ref = p.prefix + m[1]
+			break
+		}
+	}
+	ref = strings.Trim(ref, "[]#() ")
+	for _, c := range cs {
+		if c.ID == ref {
+			return c, true
+		}
+	}
+	if ref == "" || strings.Trim(ref, "0123456789") != "" {
+		return ReviewComment{}, false
+	}
+	for _, c := range cs {
+		if i := strings.LastIndexByte(c.ID, '-'); i >= 0 && c.ID[i+1:] == ref {
+			return c, true
+		}
+	}
+	return ReviewComment{}, false
 }

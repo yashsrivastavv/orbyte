@@ -283,7 +283,9 @@ func FormatReminder(pr domain.PullRequest, cs []domain.PRComment) string {
 		}
 		fmt.Fprintf(&b, "\n%d. [%s] %s%s:\n%s\n", i+1, c.ID, c.From(), where, body)
 	}
-	b.WriteString("\nIf a comment asks for a change you have not made, make it, run the tests, commit and push. Then answer each one, including questions, with:\n  orbyte pr reply <id> \"<your answer, or what you changed>\"\nusing the id in [brackets]. If you already handled one, reply saying how.")
+	b.WriteString("\nIf a comment asks for a change you have not made, make it, run the tests, commit and push, then reply and resolve with:\n  orbyte pr reply <id> \"Fixed in <commit>: <what changed>\" --resolve\n" +
+		"Answer a question with orbyte pr reply <id> \"...\" and leave it open. If you already handled one, reply saying how. Use the id in [brackets] exactly; orbyte pr comments lists them. " +
+		"If orbyte pr reply fails, show the error to the user; do not post with gh or glab.")
 	return b.String()
 }
 
