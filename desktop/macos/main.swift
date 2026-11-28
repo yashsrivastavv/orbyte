@@ -40,7 +40,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKNavigationDelegate, 
         window.title = "ORBYTE"
         window.titleVisibility = .hidden
         window.titlebarAppearsTransparent = true
-        window.minSize = NSSize(width: 720, height: 480)
+        window.minSize = NSSize(width: 960, height: 600)
 
         // Translucent window: macOS's sidebar material behind the page. It
         // turns solid by itself when Reduce transparency is on.

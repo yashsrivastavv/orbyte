@@ -201,6 +201,9 @@ function render() {
   // Board.
   const shown = visible();
   const hasDone = shown.some((x) => column(x) === "done" && x.role !== "core");
+  // Each column scrolls on its own; keep where you were across live updates.
+  const scrolled = {};
+  for (const b of $("board").querySelectorAll(".col-body")) scrolled[b.parentElement.dataset.col] = b.scrollTop;
   $("board").classList.toggle("with-done", hasDone);
   $("board").replaceChildren(...COLUMNS.filter(([key]) => key !== "done" || hasDone).map(([key, label, color]) => {
     let items;
@@ -216,10 +219,14 @@ function render() {
       h("div", { class: "col-h" }, h("span", { class: "dot", style: "background: var(--" + color + ")" }), label, h("span", { class: "n" }, String(items.length)),
         key === "done" && items.length ? h("button", { class: "col-act", type: "button", onclick: archiveDone }, "Archive all") : null),
       drop ? h("div", { class: "drop-hint" }, drop.hint) : null,
-      items.length ? items : h("div", { class: "empty" }, key === "plan" ? "No plans yet" : "Nothing here"));
+      h("div", { class: "col-body" }, items.length ? items : h("div", { class: "empty" }, key === "plan" ? "No plans yet" : "Nothing here")));
     if (drop) wireDrop(col, drop.role);
     return col;
   }));
+  for (const b of $("board").querySelectorAll(".col-body")) {
+    const top = scrolled[b.parentElement.dataset.col];
+    if (top) b.scrollTop = top;
+  }
   if (openId) fillDrawer();
 }
 
