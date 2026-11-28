@@ -4,6 +4,7 @@
 
 const $ = (id) => document.getElementById(id);
 let sessions = [];
+let plans = [];
 let info = {};
 let openId = null;
 let screenTimer = null;
@@ -61,7 +62,7 @@ function column(s) {
 }
 
 const COLUMNS = [
-  ["dev", "Dev", "dev", "D"], ["qa", "QA", "qa", "Q"], ["review", "Review", "review", "R"],
+  ["plan", "Planning", "core", "C"], ["dev", "Dev", "dev", "D"], ["qa", "QA", "qa", "Q"], ["review", "Review", "review", "R"],
   ["ci", "PR & CI", "core", "#"], ["ready", "Ready to merge", "ok", "✓"], ["done", "Done", "core", "·"],
 ];
 
@@ -87,7 +88,8 @@ function ago(iso) {
 
 function render() {
   const live = sessions.filter((s) => !s.terminated);
-  const needs = live.filter((s) => s.status === "needs_input" || s.status === "pr_ready").length;
+  const needs = live.filter((s) => s.status === "needs_input" || s.status === "pr_ready").length +
+    plans.filter((p) => p.status === "proposed").length;
   $("needs-you").textContent = needs + (needs === 1 ? " needs you" : " need you");
   $("core-line").textContent = live.length + (live.length === 1 ? " agent" : " agents") + " in orbit" +
     (info.maxAgents ? " · limit " + info.maxAgents : "");
@@ -101,7 +103,13 @@ function render() {
 
   const board = $("board");
   board.replaceChildren(...COLUMNS.map(([key, label, color, letter]) => {
-    let items = sessions.filter((s) => column(s) === key);
+    if (key === "plan") {
+      const open = plans.filter((p) => p.status === "drafting" || p.status === "proposed" || p.status === "approved").reverse();
+      return h("section", { class: "col", "aria-label": label },
+        h("div", { class: "col-h" }, h("span", { class: "row" }, h("span", { class: "dot role-core" }, letter), label), h("span", { class: "muted" }, String(open.length))),
+        open.length ? open.map(planCard) : h("div", { class: "empty" }, "No plans. Use Plan with Core."));
+    }
+    let items = sessions.filter((s) => column(s) === key && s.role !== "core");
     if (key === "done") items = items.slice(-8).reverse();
     return h("section", { class: "col", "aria-label": label },
       h("div", { class: "col-h" },
@@ -110,6 +118,70 @@ function render() {
       items.length ? items.map(card) : h("div", { class: "empty" }, "Nothing here"));
   }));
   if (openId) fillDrawer();
+}
+
+const PLAN_STATE = {
+  drafting: ["Core is planning", ""], proposed: ["Plan ready, needs your approval", "attn"],
+  approved: ["Running", ""], done: ["Done", "good"], failed: ["Failed", "bad"], rejected: ["Cancelled", ""],
+};
+
+function planCard(p) {
+  const [label, tone] = PLAN_STATE[p.status] || [p.status, ""];
+  const done = (p.tasks || []).filter((t) => t.status === "done").length;
+  return h("button", { class: "card" + (tone ? " " + tone : ""), type: "button", onclick: () => planDialog(p.key) },
+    h("span", { class: "key" }, p.key + (p.tasks && p.tasks.length ? " · " + done + "/" + p.tasks.length + " tasks" : "")),
+    h("span", { class: "ttl" }, p.summary || p.ticket.split("\n")[0].replace(/^Jira ticket [A-Z][A-Z0-9]+-\d+:\s*/, "")),
+    h("span", { class: "chip chip-core" }, h("span", { class: "dot role-core" }, "C"), p.status === "approved" ? "Crew at work" : "In Core's hands"),
+    h("span", { class: "state " + tone }, label));
+}
+
+function planDialog(key) {
+  const p = plans.find((x) => x.key === key);
+  if (!p) return;
+  const [label] = PLAN_STATE[p.status] || [p.status];
+  const rows = (p.tasks || []).map((t) => {
+    const agent = t.session ? sessions.find((s) => s.id === t.session) : null;
+    return h("li", {},
+      h("span", { class: "dot role-" + t.role }, roleLetter(t.role)),
+      h("div", {},
+        h("div", { class: "key" }, t.id + " · " + t.role + " · " + t.status + (t.dependsOn && t.dependsOn.length ? " · after " + t.dependsOn.join(", ") : "") + (agent ? " · " + agent.name : "")),
+        h("div", {}, h("b", {}, t.title)),
+        h("div", { class: "muted" }, t.prompt),
+        t.note ? h("div", { class: "state bad" }, t.note) : null));
+  });
+  const body = [
+    h("p", { class: "muted" }, label + (p.revisions ? " · revision " + p.revisions : "")),
+    p.summary ? h("p", {}, p.summary) : h("p", { class: "muted" }, "Core is reading the ticket and the code. The plan appears here when it is ready."),
+    rows.length ? h("ul", { class: "issues" }, rows) : null,
+  ];
+  if (p.status === "proposed" || p.status === "drafting") {
+    const fb = h("textarea", { id: "f-feedback", placeholder: "Optional: what Core should change" });
+    body.push(field("f-feedback", "Ask Core for changes", fb));
+    body.push(h("div", { class: "actions" },
+      h("button", { class: "btn", type: "button", onclick: () => act(async () => { await api("POST", `/api/v1/plans/${p.key}/revise`, { feedback: fb.value }); closeModal(); }, "Feedback sent to Core") }, "Send feedback"),
+      h("button", { class: "btn danger", type: "button", onclick: () => act(async () => { await api("POST", `/api/v1/plans/${p.key}/cancel`, {}); closeModal(); }, "Plan cancelled") }, "Cancel plan")));
+  }
+  modal("Plan " + p.key, body, p.status === "proposed" ? "Approve and start" : "", p.status === "proposed" ? async () => {
+    await api("POST", `/api/v1/plans/${p.key}/approve`, {});
+    flash("Plan " + p.key + " approved. The crew is starting.");
+  } : null);
+}
+
+function planStartDialog(issueKey) {
+  const repo = h("input", { id: "p-repo", value: store.get("orbyte.repo", ""), placeholder: "/Users/you/code/payments-api", required: true });
+  const issue = h("input", { id: "p-issue", value: issueKey || "", placeholder: info.jira ? "PAY-142" : "Jira not configured", disabled: !info.jira });
+  const task = h("textarea", { id: "p-task", placeholder: "Describe the work, or add notes for a Jira ticket" });
+  modal("Plan with Core", [
+    h("p", { class: "muted" }, "Core reads the ticket and the code, then proposes tasks for Dev, QA and Review. Nothing starts until you approve."),
+    field("p-repo", "Repository path", repo), field("p-issue", "Jira ticket", issue), field("p-task", "Task or notes", task),
+  ], "Start planning", async () => {
+    const body = { repo: repo.value.trim(), issue: issue.value.trim(), prompt: task.value.trim() };
+    if (!body.repo) throw new Error("Enter the repository path.");
+    if (!body.issue && !body.prompt) throw new Error("Enter a Jira ticket or describe the work.");
+    const p = await api("POST", "/api/v1/plans", body);
+    store.set("orbyte.repo", body.repo);
+    flash("Core is planning " + p.key);
+  });
 }
 
 function card(s) {
@@ -160,7 +232,10 @@ function fillDrawer() {
 
   const acts = [];
   if (!s.terminated && s.role === "dev" && !s.pr) acts.push(h("button", { class: "btn", type: "button", onclick: () => act(() => api("POST", `/api/v1/sessions/${s.id}/pr`, {}), "PR opened") }, "Open PR / MR"));
-  if (!s.terminated && s.role === "dev") acts.push(h("button", { class: "btn", type: "button", onclick: () => act(() => api("POST", `/api/v1/sessions/${s.id}/review`, {}), "Review started") }, "Start review"));
+  if (!s.terminated && s.role === "dev") {
+    acts.push(h("button", { class: "btn", type: "button", onclick: () => act(() => api("POST", `/api/v1/sessions/${s.id}/handoff`, { role: "qa" }), "QA started") }, "Hand to QA"));
+    acts.push(h("button", { class: "btn", type: "button", onclick: () => act(() => api("POST", `/api/v1/sessions/${s.id}/handoff`, { role: "review" }), "Review started") }, "Start review"));
+  }
   acts.push(h("button", { class: "btn", type: "button", onclick: () => renameDialog(s) }, "Rename"));
   if (!s.terminated) acts.push(h("button", { class: "btn danger", type: "button", onclick: () => stopDialog(s) }, "Stop agent"));
   $("d-actions").replaceChildren(...acts);
@@ -267,6 +342,7 @@ async function jiraDialog() {
     const list = issues.length
       ? h("ul", { class: "issues" }, issues.map((i) => h("li", {},
           h("div", {}, h("div", { class: "key" }, i.key + " · " + (i.type || "") + " · " + (i.status || "")), h("div", {}, i.summary)),
+          h("button", { class: "btn", type: "button", onclick: () => planStartDialog(i.key) }, "Plan"),
           h("button", { class: "btn", type: "button", onclick: () => spawnDialog(i.key) }, "Start"))))
       : h("p", { class: "muted" }, "No tickets match.");
     modal("Jira tickets", [h("p", { class: "muted" }, jql), list], "", null);
@@ -294,7 +370,10 @@ document.addEventListener("keydown", (e) => {
 $("new-btn").addEventListener("click", () => spawnDialog());
 $("add-agent").addEventListener("click", () => spawnDialog());
 $("jira-btn").addEventListener("click", jiraDialog);
+$("plan-btn").addEventListener("click", () => planStartDialog());
 $("needs-you").addEventListener("click", () => {
+  const pp = plans.find((p) => p.status === "proposed");
+  if (pp) return planDialog(pp.key);
   const s = sessions.find((x) => !x.terminated && (x.status === "needs_input" || x.status === "pr_ready"));
   if (s) openDrawer(s.id); else flash("Nothing needs you right now.");
 });
@@ -311,6 +390,10 @@ function connect() {
   es.addEventListener("sessions", (e) => {
     sessions = JSON.parse(e.data);
     $("foot").textContent = "Daemon connected · " + (info.version || "");
+    render();
+  });
+  es.addEventListener("plans", (e) => {
+    plans = JSON.parse(e.data);
     render();
   });
   es.onerror = () => { $("foot").textContent = "Daemon not reachable, retrying…"; };

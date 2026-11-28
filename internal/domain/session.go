@@ -105,7 +105,10 @@ type Session struct {
 	SeenComments []string `json:"seenComments,omitempty"`
 	// LastConflict is the head commit a merge-conflict message was sent for.
 	LastConflict string `json:"lastConflict,omitempty"`
-	// ReviewOf is the Dev session a Review agent is reviewing.
+	// Turns counts finished agent turns (active → idle), so a plan knows when
+	// a QA or Review agent has completed its pass.
+	Turns int `json:"turns,omitempty"`
+	// ReviewOf is the Dev session a QA or Review agent is checking.
 	ReviewOf  SessionID `json:"reviewOf,omitempty"`
 	CreatedAt time.Time `json:"createdAt"`
 	UpdatedAt time.Time `json:"updatedAt"`

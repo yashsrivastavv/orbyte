@@ -27,6 +27,7 @@ import (
 	"github.com/yashsrivastavv/orbyte/internal/domain"
 	"github.com/yashsrivastavv/orbyte/internal/lifecycle"
 	"github.com/yashsrivastavv/orbyte/internal/observe"
+	"github.com/yashsrivastavv/orbyte/internal/planner"
 	"github.com/yashsrivastavv/orbyte/internal/runtime/tmux"
 	"github.com/yashsrivastavv/orbyte/internal/scm"
 	"github.com/yashsrivastavv/orbyte/internal/scm/github"
@@ -52,8 +53,11 @@ Usage:
       --mission <key> label the session with a ticket key without fetching it
   orbyte jira ls [--jql "<query>"]     list Jira tickets ready for the crew
   orbyte review <dev> ["focus"] [--name N]
-                                       start a Review agent on a Dev agent's branch;
+  orbyte qa <dev> ["focus"] [--name N] start a Review or QA agent on a Dev agent's branch;
                                        it sends its findings to that Dev agent
+  orbyte plan start [--repo .] [--issue KEY] ["task"]
+                                       Core reads the ticket and code and proposes tasks
+  orbyte plan ls | show KEY | approve KEY | revise KEY "feedback" | cancel KEY
   orbyte pr open [name|id] [--draft] [--base B] [--title T]
                                        push the branch and open a PR (GitHub) or MR (GitLab);
                                        agents run it themselves with no name
@@ -132,21 +136,27 @@ func run(args []string) error {
 		return runJira(ctx, c, rest)
 	case "pr":
 		return runPR(ctx, c, rest)
-	case "review":
-		fs := flag.NewFlagSet("review", flag.ContinueOnError)
+	case "plan":
+		return runPlan(ctx, c, rest)
+	case "review", "qa":
+		fs := flag.NewFlagSet(cmd, flag.ContinueOnError)
 		name := fs.String("name", "", "reviewer name (default: next free Review name)")
 		pos, err := parseInterspersed(fs, rest)
 		if err != nil {
 			return err
 		}
 		if len(pos) == 0 {
-			return usageError{`usage: orbyte review <dev> ["what to focus on"] [--name N]`}
+			return usageError{`usage: orbyte ` + cmd + ` <dev> ["what to focus on"] [--name N]`}
 		}
-		s, err := c.Review(ctx, pos[0], *name, strings.Join(pos[1:], " "))
+		s, err := c.Handoff(ctx, pos[0], cmd, *name, strings.Join(pos[1:], " "))
 		if err != nil {
 			return err
 		}
-		fmt.Printf("%s (%s) is reviewing %s on %s\n  watch: orbyte attach %s\n", s.Name, s.RoleLabel, pos[0], s.Branch, s.Name)
+		verb := "reviewing"
+		if cmd == "qa" {
+			verb = "testing"
+		}
+		fmt.Printf("%s (%s) is %s %s's work on %s\n  watch: orbyte attach %s\n", s.Name, s.RoleLabel, verb, pos[0], s.Branch, s.Name)
 		return nil
 	case "rename":
 		if len(rest) != 2 {
@@ -302,6 +312,131 @@ func runList(ctx context.Context, c client.Client, args []string) error {
 	return tw.Flush()
 }
 
+func runPlan(ctx context.Context, c client.Client, args []string) error {
+	usage := usageError{`usage: orbyte plan start [--repo .] [--issue KEY] ["task"] | ls | show KEY | approve KEY | revise KEY "feedback" | cancel KEY`}
+	if len(args) == 0 {
+		return usage
+	}
+	sub, rest := args[0], args[1:]
+	switch sub {
+	case "start":
+		fs := flag.NewFlagSet("plan start", flag.ContinueOnError)
+		repo := fs.String("repo", ".", "repository path")
+		issue := fs.String("issue", "", "Jira issue key")
+		pos, err := parseInterspersed(fs, rest)
+		if err != nil {
+			return err
+		}
+		abs, err := filepath.Abs(*repo)
+		if err != nil {
+			return err
+		}
+		p, err := c.StartPlan(ctx, abs, *issue, strings.Join(pos, " "))
+		if err != nil {
+			return err
+		}
+		fmt.Printf("Core is planning %s. When the plan is ready: orbyte plan show %s\n", p.Key, p.Key)
+		return nil
+	case "ls":
+		plans, err := c.Plans(ctx)
+		if err != nil {
+			return err
+		}
+		if len(plans) == 0 {
+			fmt.Println(`No plans yet. Start one with: orbyte plan start --issue PAY-142`)
+			return nil
+		}
+		tw := tabwriter.NewWriter(os.Stdout, 0, 4, 2, ' ', 0)
+		fmt.Fprintln(tw, "KEY\tSTATUS\tTASKS\tSUMMARY")
+		for _, p := range plans {
+			done := 0
+			for _, t := range p.Tasks {
+				if t.Status == domain.TaskDone {
+					done++
+				}
+			}
+			sum := p.Summary
+			if len(sum) > 70 {
+				sum = sum[:67] + "..."
+			}
+			fmt.Fprintf(tw, "%s\t%s\t%d/%d\t%s\n", p.Key, p.Status, done, len(p.Tasks), sum)
+		}
+		return tw.Flush()
+	case "show":
+		if len(rest) != 1 {
+			return usage
+		}
+		p, err := c.Plan(ctx, rest[0])
+		if err != nil {
+			return err
+		}
+		printPlan(p)
+		return nil
+	case "approve", "cancel":
+		if len(rest) != 1 {
+			return usage
+		}
+		p, err := c.PlanAction(ctx, rest[0], sub, "")
+		if err != nil {
+			return err
+		}
+		printPlan(p)
+		return nil
+	case "revise":
+		if len(rest) < 2 {
+			return usage
+		}
+		p, err := c.PlanAction(ctx, rest[0], "revise", strings.Join(rest[1:], " "))
+		if err != nil {
+			return err
+		}
+		fmt.Printf("Sent to Core. Plan %s is being revised (revision %d).\n", p.Key, p.Revisions)
+		return nil
+	case "submit": // used by Core inside its terminal
+		if len(rest) != 1 {
+			return usageError{"usage: orbyte plan submit <plan.json>"}
+		}
+		id := os.Getenv("ORBYTE_SESSION_ID")
+		if id == "" {
+			return errors.New("orbyte plan submit is run by Core inside its own terminal")
+		}
+		raw, err := os.ReadFile(rest[0])
+		if err != nil {
+			return err
+		}
+		p, err := c.SubmitPlan(ctx, id, string(raw))
+		if err != nil {
+			return err
+		}
+		fmt.Printf("Plan %s accepted with %d tasks and sent to the user for approval. Wait for their answer.\n", p.Key, len(p.Tasks))
+		return nil
+	}
+	return usage
+}
+
+func printPlan(p domain.Plan) {
+	fmt.Printf("%s · %s\n", p.Key, p.Status)
+	if p.Summary != "" {
+		fmt.Printf("%s\n", p.Summary)
+	}
+	if p.Feedback != "" && p.Status == domain.PlanDrafting {
+		fmt.Printf("Revising after feedback: %s\n", p.Feedback)
+	}
+	for _, t := range p.Tasks {
+		deps := ""
+		if len(t.DependsOn) > 0 {
+			deps = " after " + strings.Join(t.DependsOn, ", ")
+		}
+		fmt.Printf("\n  %s  %-6s %-8s %s%s\n", t.ID, t.Role.Label(), t.Status, t.Title, deps)
+		if t.Note != "" {
+			fmt.Printf("      %s\n", t.Note)
+		}
+	}
+	if p.Status == domain.PlanProposed {
+		fmt.Printf("\nApprove: orbyte plan approve %s   Change it: orbyte plan revise %s \"...\"\n", p.Key, p.Key)
+	}
+}
+
 func runPR(ctx context.Context, c client.Client, args []string) error {
 	if len(args) == 0 || args[0] != "open" {
 		return usageError{"usage: orbyte pr open [name|id] [--draft] [--base B] [--title T]"}
@@ -454,6 +589,8 @@ func runStart(cfg config.Config) error {
 	srv.Observer = &observe.Observer{Store: st, Lifecycle: lc, Router: router, Sender: rt, Log: log, OnNewPR: srv.OnNewPR}
 	srv.AutoReview = os.Getenv("ORBYTE_AUTO_REVIEW") == "1"
 	srv.UI = ui.Handler()
+	srv.Plans = &planner.Manager{Store: st, Sessions: srv.Sessions, Log: log,
+		PlanDir: filepath.Join(cfg.DataDir, "plans"), OnDevStart: srv.AnnounceStart}
 	for _, p := range router.Providers {
 		srv.CodeHosts = append(srv.CodeHosts, p.Name())
 	}

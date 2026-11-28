@@ -53,3 +53,29 @@ func TestParseRoleAndValidateName(t *testing.T) {
 		t.Fatalf("ValidateName = %q, %v", n, err)
 	}
 }
+
+func TestValidateTasks(t *testing.T) {
+	ok := []PlanTask{
+		{ID: "t1", Role: RoleDev, Title: "fix", Prompt: "fix it"},
+		{ID: "t2", Role: RoleQA, Title: "test", Prompt: "test it", DependsOn: []string{"t1"}},
+		{ID: "t3", Role: RoleReview, Title: "review", Prompt: "review it", DependsOn: []string{"t1"}},
+	}
+	if err := ValidateTasks(ok); err != nil {
+		t.Fatal(err)
+	}
+	bad := map[string][]PlanTask{
+		"empty":       nil,
+		"dup":         {{ID: "t1", Role: RoleDev, Title: "a", Prompt: "a"}, {ID: "t1", Role: RoleDev, Title: "b", Prompt: "b"}},
+		"bad id":      {{ID: "Task 1", Role: RoleDev, Title: "a", Prompt: "a"}},
+		"core role":   {{ID: "t1", Role: RoleCore, Title: "a", Prompt: "a"}},
+		"unknown dep": {{ID: "t1", Role: RoleDev, Title: "a", Prompt: "a", DependsOn: []string{"t9"}}},
+		"qa alone":    {{ID: "t1", Role: RoleQA, Title: "a", Prompt: "a"}},
+		"cycle": {{ID: "t1", Role: RoleDev, Title: "a", Prompt: "a", DependsOn: []string{"t2"}},
+			{ID: "t2", Role: RoleDev, Title: "b", Prompt: "b", DependsOn: []string{"t1"}}},
+	}
+	for name, tasks := range bad {
+		if err := ValidateTasks(tasks); err == nil {
+			t.Errorf("%s: expected an error", name)
+		}
+	}
+}

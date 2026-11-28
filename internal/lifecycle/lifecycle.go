@@ -31,6 +31,9 @@ func (m Manager) ApplyActivity(ctx context.Context, id domain.SessionID, a domai
 			return nil
 		}
 		now := m.now()
+		if s.Activity == domain.ActivityActive && a == domain.ActivityIdle {
+			s.Turns++
+		}
 		s.Activity, s.ActivityAt, s.UpdatedAt = a, now, now
 		return nil
 	})

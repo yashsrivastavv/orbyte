@@ -158,6 +158,13 @@ func (c Client) Review(ctx context.Context, devRef, name, instructions string) (
 	return out, c.do(ctx, "POST", "/api/v1/sessions/"+esc(devRef)+"/review", map[string]string{"name": name, "instructions": instructions}, &out)
 }
 
+// Handoff starts a QA or Review agent on a Dev agent's branch.
+func (c Client) Handoff(ctx context.Context, devRef, role, name, instructions string) (daemon.SessionDTO, error) {
+	var out daemon.SessionDTO
+	body := map[string]string{"role": role, "name": name, "instructions": instructions}
+	return out, c.do(ctx, "POST", "/api/v1/sessions/"+esc(devRef)+"/handoff", body, &out)
+}
+
 // Hook reports an agent hook event.
 func (c Client) Hook(ctx context.Context, sessionID, agent, event string) error {
 	return c.do(ctx, "POST", "/api/v1/hooks", map[string]string{"sessionId": sessionID, "agent": agent, "event": event}, nil)
@@ -165,3 +172,37 @@ func (c Client) Hook(ctx context.Context, sessionID, agent, event string) error 
 
 // Errorf wraps an error with the command name for CLI output.
 func Errorf(cmd string, err error) error { return fmt.Errorf("%s: %w", cmd, err) }
+
+// Plans lists all plans.
+func (c Client) Plans(ctx context.Context) ([]domain.Plan, error) {
+	var out []domain.Plan
+	return out, c.do(ctx, "GET", "/api/v1/plans", nil, &out)
+}
+
+// Plan returns one plan by key.
+func (c Client) Plan(ctx context.Context, key string) (domain.Plan, error) {
+	var out domain.Plan
+	return out, c.do(ctx, "GET", "/api/v1/plans/"+esc(key), nil, &out)
+}
+
+// StartPlan asks Core to plan an issue or a typed task.
+func (c Client) StartPlan(ctx context.Context, repo, issue, prompt string) (domain.Plan, error) {
+	var out domain.Plan
+	return out, c.do(ctx, "POST", "/api/v1/plans", map[string]string{"repo": repo, "issue": issue, "prompt": prompt}, &out)
+}
+
+// SubmitPlan is used by Core to propose its plan.
+func (c Client) SubmitPlan(ctx context.Context, sessionID, raw string) (domain.Plan, error) {
+	var out domain.Plan
+	return out, c.do(ctx, "POST", "/api/v1/plans/submit", map[string]string{"sessionId": sessionID, "plan": raw}, &out)
+}
+
+// PlanAction approves, cancels or revises (with feedback) a plan.
+func (c Client) PlanAction(ctx context.Context, key, action, feedback string) (domain.Plan, error) {
+	var out domain.Plan
+	var body any = map[string]string{}
+	if action == "revise" {
+		body = map[string]string{"feedback": feedback}
+	}
+	return out, c.do(ctx, "POST", "/api/v1/plans/"+esc(key)+"/"+action, body, &out)
+}

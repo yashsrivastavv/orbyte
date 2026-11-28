@@ -73,7 +73,8 @@ worktree with uncommitted changes and never types into an agent that is waiting 
 | PRs and MRs | GitHub and GitLab (gitlab.com or self-hosted): the agent runs `orbyte pr open`, ORBYTE pushes and opens it, links it on the Jira ticket |
 | CI feedback | Every 30 s ORBYTE checks CI; a failure goes to the agent that wrote the code, with the job's log tail, once per failure |
 | Review feedback | New PR review comments and unresolved MR threads go to the agent that wrote the code; merge conflicts trigger a rebase request |
-| Review agent | `orbyte review Forge` starts Lens on Forge's branch; Lens sends its findings to Forge (`ORBYTE_AUTO_REVIEW=1` does it on every new PR) |
+| Core planner | `orbyte plan start --issue PAY-142`: Core reads the ticket and code and proposes Dev, QA and Review tasks; nothing starts until you approve; each task starts when the ones it depends on are done |
+| QA and Review agents | `orbyte qa Forge` and `orbyte review Forge` start an agent on Forge's branch that sends its findings to Forge (`ORBYTE_AUTO_REVIEW=1` reviews every new PR) |
 | Desktop UI | `orbyte ui` opens the mission board: every agent by column, whose hands each task is in, live terminal, message, rename, stop, open PR, start review |
 | Control | `send` a message, `attach` to watch or take over, `kill` to stop |
 
@@ -156,6 +157,21 @@ The board updates live. Columns follow the work: Dev, QA, Review, PR & CI, Ready
 Click a card to see the agent's live terminal, message it, rename it, open its PR or MR, start a
 review, or stop it. The UI is served by the daemon on loopback only and refuses requests from other
 websites. A native macOS window around it is the next Phase 2 step.
+
+## Planning with Core
+
+```sh
+orbyte plan start --issue PAY-142            # or: orbyte plan start "describe the work"
+orbyte plan show PAY-142                     # Core's proposal: tasks, roles, order
+orbyte plan revise PAY-142 "split the migration into its own task"
+orbyte plan approve PAY-142                  # Core stops; Dev starts; QA and Review follow
+```
+
+Core is a Claude Code agent told not to write code. It reads the ticket and the repository, then
+submits a plan of up to 8 tasks. Each QA or Review task must follow a Dev task, and it checks that
+Dev task's branch. You can approve it, ask for changes, or cancel it from the CLI or from the
+Planning column in `orbyte ui`. A Dev task is done when its PR or MR is green; QA and Review tasks
+are done when they have reported to the Dev agent.
 
 ## Review agent and review feedback
 
@@ -250,8 +266,8 @@ marked `allow_failure` or cancelled checks do not count as failures.
 | Phase | Goal | Status |
 | --- | --- | --- |
 | 0 · Foundations | Daemon, CLI, worktree per agent, Claude Code in tmux, hooks | Done |
-| 1 · Jira to PR | Jira intake, PRs/MRs on GitHub and GitLab, CI failures routed back to the agent, Core planner you approve, SQLite | In progress (Jira, PRs/MRs and CI loop done) |
-| 2 · Crew + review | Review agent, PR comments and conflicts routed back, desktop UI, native macOS window, cost per mission | In progress (review, feedback, UI done) |
+| 1 · Jira to PR | Jira intake, PRs/MRs on GitHub and GitLab, CI failures routed back to the agent, Core planner you approve, SQLite | In progress (all but SQLite done) |
+| 2 · Crew + review | Review and QA agents, PR comments and conflicts routed back, desktop UI, native macOS window, cost per mission | In progress (agents, feedback, UI done) |
 | 3 · Phone | Approve plans and merges from your phone, push notifications | Planned |
 | 4 · QA hands | Preview environment per mission, QA agent writes and runs e2e tests, multi-repo missions | Planned |
 | 5 · Launch | Installer, docs, demo | Planned |

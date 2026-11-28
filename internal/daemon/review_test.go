@@ -65,6 +65,17 @@ func TestReviewAgentStartsOnDevBranch(t *testing.T) {
 			t.Fatalf("reviewer prompt missing %q:\n%s", want, lens.Prompt)
 		}
 	}
+	sentry, err := c.Handoff(ctx, "Forge", "qa", "", "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if sentry.Name != "Sentry" || sentry.Role != domain.RoleQA || sentry.ReviewOf != forge.ID ||
+		!strings.Contains(sentry.Prompt, "Test the work of Forge") || !strings.Contains(sentry.Prompt, "all tests pass") {
+		t.Fatalf("qa agent %+v", sentry.Session)
+	}
+	if _, err := c.Handoff(ctx, "Forge", "dev", "", ""); err == nil {
+		t.Fatal("hand-off to dev should be refused")
+	}
 	if _, err := c.Review(ctx, "nobody", "", ""); err == nil {
 		t.Fatal("unknown dev should fail")
 	}

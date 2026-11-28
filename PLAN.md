@@ -74,7 +74,8 @@ scratch; it borrows the architecture, not the code.
 - [x] `orbyte jira ls`, `orbyte spawn --issue KEY` builds the prompt from the ticket
 - [x] Opt-in: move ticket + comment when a Dev agent starts (`ORBYTE_JIRA_START_STATUS`)
 - [ ] SQLite store + change_log triggers (needs `go get modernc.org/sqlite`)
-- [ ] Core planner: ticket → task list you approve before workers start
+- [x] Core planner: Core proposes a task plan (dev / qa / review with dependencies); you approve,
+      ask for changes, or cancel; tasks start as their dependencies finish
 - [x] SCM port with GitHub and GitLab adapters (GitLab self-hosted via `ORBYTE_GITLAB_URL`)
 - [x] `orbyte pr open` (agent or user): push branch, open PR/MR, comment the link on Jira
 - [x] Observer: poll PR/MR + CI every 30 s, CI failure log tail → same agent, once per failing commit
@@ -106,4 +107,4 @@ internal/config/       data dir, address
 - [x] Loopback API hardening: Host and Origin checks, JSON-only writes, CSP on the UI
 - [ ] Native macOS window (wrapper around the UI, starts the daemon if needed)
 - [ ] Cost and tokens per mission
-- [ ] QA findings routed to the Dev agent automatically (today QA uses `orbyte send`)
+- [x] QA hand-off: `orbyte qa <dev>` (and plan QA tasks) test the Dev branch and send failures to the Dev agent

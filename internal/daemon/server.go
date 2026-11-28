@@ -16,6 +16,7 @@ import (
 	"github.com/yashsrivastavv/orbyte/internal/agent/claudecode"
 	"github.com/yashsrivastavv/orbyte/internal/domain"
 	"github.com/yashsrivastavv/orbyte/internal/observe"
+	"github.com/yashsrivastavv/orbyte/internal/planner"
 	"github.com/yashsrivastavv/orbyte/internal/session"
 	"github.com/yashsrivastavv/orbyte/internal/store"
 )
@@ -55,6 +56,9 @@ type Server struct {
 	CodeHosts []string
 	// UI serves the desktop interface at "/"; nil serves nothing.
 	UI http.Handler
+
+	// Plans runs the Core planning flow; nil disables it.
+	Plans *planner.Manager
 
 	// AutoReview starts a Review agent when a Dev agent's PR/MR first appears.
 	AutoReview bool
@@ -105,9 +109,9 @@ func (s *Server) AnnouncePR(ctx context.Context, x domain.Session, pr domain.Pul
 	}
 }
 
-// announceStart moves the ticket and leaves a comment, if the user opted in.
+// AnnounceStart moves the ticket and leaves a comment, if the user opted in.
 // Failures are logged, never fatal: the agent is already working.
-func (s *Server) announceStart(ctx context.Context, x domain.Session) {
+func (s *Server) AnnounceStart(ctx context.Context, x domain.Session) {
 	if s.Tracker == nil || s.StartStatus == "" || x.Mission == "" || x.Role != domain.RoleDev {
 		return
 	}
@@ -212,7 +216,7 @@ func (s *Server) Handler() http.Handler {
 			return
 		}
 		s.Log.Info("spawned", "id", x.ID, "name", x.Name, "role", x.Role, "mission", x.Mission, "worktree", x.Worktree)
-		s.announceStart(r.Context(), x)
+		s.AnnounceStart(r.Context(), x)
 		writeJSON(w, 201, s.dto(x))
 	})
 	mux.HandleFunc("PATCH /api/v1/sessions/{ref}", func(w http.ResponseWriter, r *http.Request) {
@@ -296,9 +300,29 @@ func (s *Server) Handler() http.Handler {
 		writeJSON(w, 200, map[string]string{"screen": text})
 	})
 	mux.HandleFunc("GET /api/v1/events", s.events)
+	s.planRoutes(mux)
 	if s.UI != nil {
 		mux.Handle("GET /", s.UI)
 	}
+	mux.HandleFunc("POST /api/v1/sessions/{ref}/handoff", func(w http.ResponseWriter, r *http.Request) {
+		var req struct{ Role, Name, Instructions string }
+		if err := decode(r, &req); err != nil {
+			writeErr(w, err)
+			return
+		}
+		role, err := domain.ParseRole(req.Role)
+		if err != nil {
+			writeErr(w, err)
+			return
+		}
+		x, err := s.Sessions.Handoff(r.Context(), r.PathValue("ref"), role, req.Name, req.Instructions, "")
+		if err != nil {
+			writeErr(w, err)
+			return
+		}
+		s.Log.Info("hand-off started", "agent", x.Name, "role", x.Role, "of", x.ReviewOf)
+		writeJSON(w, 201, s.dto(x))
+	})
 	mux.HandleFunc("POST /api/v1/sessions/{ref}/review", func(w http.ResponseWriter, r *http.Request) {
 		var req struct{ Name, Instructions string }
 		if r.ContentLength != 0 {
@@ -361,6 +385,9 @@ func (s *Server) Reap(ctx context.Context) {
 	}
 	for _, x := range all {
 		s.Sessions.Probe(ctx, x)
+	}
+	if s.Plans != nil {
+		s.Plans.Advance(ctx)
 	}
 }
 
@@ -435,7 +462,7 @@ func (s *Server) events(w http.ResponseWriter, r *http.Request) {
 	}
 	w.Header().Set("Content-Type", "text/event-stream")
 	w.Header().Set("Cache-Control", "no-cache")
-	var last []byte
+	var last, lastPlans []byte
 	tick := time.NewTicker(time.Second)
 	defer tick.Stop()
 	for {
@@ -449,6 +476,14 @@ func (s *Server) events(w http.ResponseWriter, r *http.Request) {
 			if !bytes.Equal(raw, last) {
 				last = raw
 				fmt.Fprintf(w, "event: sessions\ndata: %s\n\n", raw)
+				fl.Flush()
+			}
+		}
+		if plans, err := s.Sessions.Store.ListPlans(r.Context()); err == nil {
+			raw, _ := json.Marshal(plans)
+			if !bytes.Equal(raw, lastPlans) {
+				lastPlans = raw
+				fmt.Fprintf(w, "event: plans\ndata: %s\n\n", raw)
 				fl.Flush()
 			}
 		}

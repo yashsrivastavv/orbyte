@@ -1,0 +1,363 @@
+// Package planner runs the Core flow: Core reads a ticket and the code and
+// proposes a task plan; the user approves it; then each task starts as soon
+// as the tasks it depends on are done.
+package planner
+
+import (
+	"context"
+	"crypto/rand"
+	"encoding/hex"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"log/slog"
+	"os"
+	"path/filepath"
+	"strings"
+	"time"
+
+	"github.com/yashsrivastavv/orbyte/internal/domain"
+	"github.com/yashsrivastavv/orbyte/internal/session"
+	"github.com/yashsrivastavv/orbyte/internal/store"
+)
+
+// Manager owns plans.
+type Manager struct {
+	Store    store.Store
+	Sessions session.Manager
+	Log      *slog.Logger
+	// PlanDir is where Core writes plan files (~/.orbyte/plans).
+	PlanDir string
+	// OnDevStart runs when a plan starts a Dev task (e.g. move the Jira ticket).
+	OnDevStart func(ctx context.Context, s domain.Session)
+}
+
+// StartRequest begins planning one mission.
+type StartRequest struct {
+	RepoPath string
+	Key      string // Jira key; empty generates P-xxxxxx
+	Ticket   string // full task text (built from Jira by the caller, or typed)
+}
+
+// PlanFile is where Core writes its proposal for key.
+func (m Manager) PlanFile(key string) string { return filepath.Join(m.PlanDir, key+".json") }
+
+func newKey() string {
+	b := make([]byte, 3)
+	_, _ = rand.Read(b)
+	return "P-" + strings.ToUpper(hex.EncodeToString(b))
+}
+
+// Start records a drafting plan and starts Core on it.
+func (m Manager) Start(ctx context.Context, req StartRequest) (domain.Plan, error) {
+	if strings.TrimSpace(req.Ticket) == "" {
+		return domain.Plan{}, errors.New("nothing to plan: give a Jira ticket or describe the task")
+	}
+	key := strings.ToUpper(strings.TrimSpace(req.Key))
+	if key == "" {
+		key = newKey()
+	}
+	if err := os.MkdirAll(m.PlanDir, 0o700); err != nil {
+		return domain.Plan{}, err
+	}
+	now := time.Now()
+	p := domain.Plan{Key: key, RepoPath: req.RepoPath, Ticket: req.Ticket, Status: domain.PlanDrafting, CreatedAt: now, UpdatedAt: now}
+	if err := m.Store.CreatePlan(ctx, p); err != nil {
+		return domain.Plan{}, err
+	}
+	core, err := m.Sessions.Spawn(ctx, session.SpawnRequest{
+		RepoPath: req.RepoPath, Role: string(domain.RoleCore), Mission: key, Prompt: CorePrompt(key, req.Ticket, m.PlanFile(key)),
+	})
+	if err != nil {
+		_, _ = m.Store.UpdatePlan(ctx, key, func(x *domain.Plan) error {
+			x.Status, x.Feedback, x.UpdatedAt = domain.PlanFailed, "Core could not start: "+err.Error(), time.Now()
+			return nil
+		})
+		return domain.Plan{}, err
+	}
+	return m.Store.UpdatePlan(ctx, key, func(x *domain.Plan) error {
+		x.Core = core.ID
+		return nil
+	})
+}
+
+// CorePrompt is Core's assignment.
+func CorePrompt(key, ticket, planFile string) string {
+	return fmt.Sprintf(`Plan mission %s for the ORBYTE crew. Do not change any code.
+
+%s
+
+Read the relevant code in this repository, then break the work into 1 to %d tasks:
+- role "dev": implements a change on its own branch and opens a PR.
+- role "qa": tests a dev task's branch and reports failures to that dev agent. Must depend on a dev task.
+- role "review": reviews a dev task's branch and reports findings to that dev agent. Must depend on a dev task.
+Prefer one dev task per independent change. Each prompt must stand on its own: name the files,
+the expected behaviour and how to verify it.
+
+Write the plan as JSON to %s, exactly in this shape:
+{
+  "summary": "one or two sentences: what will change and why",
+  "tasks": [
+    {"id": "t1", "role": "dev", "title": "short title", "prompt": "full instructions", "dependsOn": []},
+    {"id": "t2", "role": "qa", "title": "short title", "prompt": "what to test", "dependsOn": ["t1"]}
+  ]
+}
+
+Then run: orbyte plan submit %s
+If it reports a problem, fix the file and submit again. After it is accepted, wait: the user will
+approve it, or send you feedback to revise the plan and submit again.`, key, ticket, domain.MaxPlanTasks, planFile, planFile)
+}
+
+// submission is what Core writes.
+type submission struct {
+	Summary string            `json:"summary"`
+	Tasks   []domain.PlanTask `json:"tasks"`
+}
+
+// Submit accepts Core's plan for the session coreID. raw is the JSON file content.
+func (m Manager) Submit(ctx context.Context, coreID domain.SessionID, raw []byte) (domain.Plan, error) {
+	key, err := m.planForCore(ctx, coreID)
+	if err != nil {
+		return domain.Plan{}, err
+	}
+	var sub submission
+	dec := json.NewDecoder(strings.NewReader(string(raw)))
+	dec.DisallowUnknownFields()
+	if err := dec.Decode(&sub); err != nil {
+		return domain.Plan{}, fmt.Errorf("the plan file is not valid: %w", err)
+	}
+	for i := range sub.Tasks {
+		sub.Tasks[i].Role = domain.Role(strings.ToLower(string(sub.Tasks[i].Role)))
+		sub.Tasks[i].Status, sub.Tasks[i].Session, sub.Tasks[i].Note = domain.TaskPending, "", ""
+	}
+	if err := domain.ValidateTasks(sub.Tasks); err != nil {
+		return domain.Plan{}, err
+	}
+	return m.Store.UpdatePlan(ctx, key, func(p *domain.Plan) error {
+		if p.Status != domain.PlanDrafting && p.Status != domain.PlanProposed {
+			return fmt.Errorf("plan %s is %s and can no longer change", p.Key, p.Status)
+		}
+		now := time.Now()
+		p.Summary, p.Tasks, p.Status, p.ProposedAt, p.UpdatedAt = strings.TrimSpace(sub.Summary), sub.Tasks, domain.PlanProposed, &now, now
+		return nil
+	})
+}
+
+func (m Manager) planForCore(ctx context.Context, coreID domain.SessionID) (string, error) {
+	plans, err := m.Store.ListPlans(ctx)
+	if err != nil {
+		return "", err
+	}
+	for i := len(plans) - 1; i >= 0; i-- {
+		if plans[i].Core == coreID {
+			return plans[i].Key, nil
+		}
+	}
+	return "", errors.New("this session is not planning anything; only Core submits plans")
+}
+
+// Approve accepts a proposed plan, stops Core and starts the first tasks.
+func (m Manager) Approve(ctx context.Context, key string) (domain.Plan, error) {
+	p, err := m.Store.UpdatePlan(ctx, strings.ToUpper(key), func(p *domain.Plan) error {
+		if p.Status != domain.PlanProposed {
+			return fmt.Errorf("plan %s is %s; only a proposed plan can be approved", p.Key, p.Status)
+		}
+		now := time.Now()
+		p.Status, p.ApprovedAt, p.UpdatedAt = domain.PlanApproved, &now, now
+		return nil
+	})
+	if err != nil {
+		return p, err
+	}
+	if p.Core != "" {
+		if _, err := m.Sessions.Kill(ctx, string(p.Core), true); err != nil {
+			m.Log.Warn("plan: stop core", "plan", p.Key, "err", err)
+		}
+	}
+	m.Advance(ctx)
+	return m.Store.GetPlan(ctx, p.Key)
+}
+
+// Revise sends the user's feedback to Core, which revises and resubmits.
+func (m Manager) Revise(ctx context.Context, key, feedback string) (domain.Plan, error) {
+	feedback = strings.TrimSpace(feedback)
+	if feedback == "" {
+		return domain.Plan{}, errors.New("say what Core should change")
+	}
+	p, err := m.Store.GetPlan(ctx, strings.ToUpper(key))
+	if err != nil {
+		return p, err
+	}
+	if p.Status != domain.PlanProposed && p.Status != domain.PlanDrafting {
+		return p, fmt.Errorf("plan %s is %s and can no longer be revised", p.Key, p.Status)
+	}
+	msg := fmt.Sprintf("The user asked for changes to plan %s:\n%s\n\nRevise %s and run: orbyte plan submit %s", p.Key, feedback, m.PlanFile(p.Key), m.PlanFile(p.Key))
+	if _, err := m.Sessions.Send(ctx, string(p.Core), msg); err != nil {
+		return p, fmt.Errorf("could not reach Core: %w", err)
+	}
+	return m.Store.UpdatePlan(ctx, p.Key, func(x *domain.Plan) error {
+		x.Status, x.Feedback, x.Revisions, x.UpdatedAt = domain.PlanDrafting, feedback, x.Revisions+1, time.Now()
+		return nil
+	})
+}
+
+// Cancel drops a plan that has not started, and stops Core.
+func (m Manager) Cancel(ctx context.Context, key string) (domain.Plan, error) {
+	p, err := m.Store.UpdatePlan(ctx, strings.ToUpper(key), func(p *domain.Plan) error {
+		if p.Status != domain.PlanDrafting && p.Status != domain.PlanProposed {
+			return fmt.Errorf("plan %s is %s; stop its agents instead", p.Key, p.Status)
+		}
+		p.Status, p.UpdatedAt = domain.PlanRejected, time.Now()
+		return nil
+	})
+	if err == nil && p.Core != "" {
+		_, _ = m.Sessions.Kill(ctx, string(p.Core), true)
+	}
+	return p, err
+}
+
+// Advance updates running tasks from their sessions and starts tasks whose
+// dependencies are done. The daemon calls it every few seconds.
+func (m Manager) Advance(ctx context.Context) {
+	plans, err := m.Store.ListPlans(ctx)
+	if err != nil {
+		return
+	}
+	for _, p := range plans {
+		if p.Status != domain.PlanApproved {
+			continue
+		}
+		if err := m.advance(ctx, p.Key); err != nil {
+			m.Log.Warn("plan: advance", "plan", p.Key, "err", err)
+		}
+	}
+}
+
+func (m Manager) advance(ctx context.Context, key string) error {
+	p, err := m.Store.GetPlan(ctx, key)
+	if err != nil {
+		return err
+	}
+	// 1. Refresh running tasks from their sessions.
+	for i := range p.Tasks {
+		t := &p.Tasks[i]
+		if t.Status != domain.TaskRunning {
+			continue
+		}
+		s, err := m.Store.Get(ctx, t.Session)
+		if err != nil {
+			continue
+		}
+		t.Status, t.Note = taskState(*t, s)
+	}
+	// 2. Start tasks whose dependencies are all done.
+	for i := range p.Tasks {
+		t := &p.Tasks[i]
+		if t.Status != domain.TaskPending || !depsDone(p, *t) {
+			continue
+		}
+		s, err := m.startTask(ctx, p, *t)
+		if err != nil {
+			t.Status, t.Note = domain.TaskFailed, err.Error()
+			continue
+		}
+		t.Status, t.Session = domain.TaskRunning, s.ID
+		if t.Role == domain.RoleDev && m.OnDevStart != nil {
+			m.OnDevStart(ctx, s)
+		}
+	}
+	// 3. Settle the plan.
+	done, failed := true, false
+	for _, t := range p.Tasks {
+		if t.Status != domain.TaskDone {
+			done = false
+		}
+		if t.Status == domain.TaskFailed {
+			failed = true
+		}
+	}
+	_, err = m.Store.UpdatePlan(ctx, key, func(x *domain.Plan) error {
+		x.Tasks = p.Tasks
+		now := time.Now()
+		switch {
+		case done:
+			x.Status, x.CompletedAt = domain.PlanDone, &now
+		case failed && !anyRunnable(p):
+			x.Status, x.CompletedAt = domain.PlanFailed, &now
+		}
+		x.UpdatedAt = now
+		return nil
+	})
+	return err
+}
+
+// taskState decides whether a running task has finished, from its session.
+// Dev work is done when its PR/MR is green or merged (or, with no code host,
+// when the agent finished a turn). QA and Review are done after their first
+// full turn, when they have reported to the Dev agent.
+func taskState(t domain.PlanTask, s domain.Session) (domain.TaskStatus, string) {
+	st := s.Status()
+	switch {
+	case st == domain.StatusMerged || st == domain.StatusPRReady:
+		return domain.TaskDone, ""
+	case t.Role != domain.RoleDev && s.Turns > 0 && s.Activity == domain.ActivityIdle:
+		return domain.TaskDone, ""
+	case t.Role == domain.RoleDev && s.RemoteURL == "" && s.Turns > 0 && s.Activity == domain.ActivityIdle:
+		return domain.TaskDone, ""
+	case s.Terminated:
+		return domain.TaskFailed, s.Name + " was stopped before finishing"
+	case s.Activity == domain.ActivityExited:
+		return domain.TaskFailed, s.Name + " exited before finishing"
+	}
+	return domain.TaskRunning, ""
+}
+
+func depsDone(p domain.Plan, t domain.PlanTask) bool {
+	for _, d := range t.DependsOn {
+		if dt := p.Task(d); dt == nil || dt.Status != domain.TaskDone {
+			return false
+		}
+	}
+	return true
+}
+
+// anyRunnable reports whether some task is running or could still start.
+func anyRunnable(p domain.Plan) bool {
+	for _, t := range p.Tasks {
+		if t.Status == domain.TaskRunning {
+			return true
+		}
+		if t.Status == domain.TaskPending {
+			blocked := false
+			for _, d := range t.DependsOn {
+				if dt := p.Task(d); dt != nil && dt.Status == domain.TaskFailed {
+					blocked = true
+				}
+			}
+			if !blocked {
+				return true
+			}
+		}
+	}
+	return false
+}
+
+func (m Manager) startTask(ctx context.Context, p domain.Plan, t domain.PlanTask) (domain.Session, error) {
+	if t.Role == domain.RoleDev {
+		base := ""
+		if dep := domain.DevDependency(p.Tasks, t); dep != "" {
+			if dt := p.Task(dep); dt != nil {
+				if s, err := m.Store.Get(ctx, dt.Session); err == nil {
+					base = s.Branch // stack on the earlier dev task's branch
+				}
+			}
+		}
+		prompt := fmt.Sprintf("Mission %s, task %s: %s\n\n%s\n\nContext from the ticket:\n%s", p.Key, t.ID, t.Title, t.Prompt, p.Ticket)
+		return m.Sessions.Spawn(ctx, session.SpawnRequest{RepoPath: p.RepoPath, Role: string(domain.RoleDev), Mission: p.Key, Prompt: prompt, BaseRef: base})
+	}
+	dep := p.Task(domain.DevDependency(p.Tasks, t))
+	if dep == nil || dep.Session == "" {
+		return domain.Session{}, errors.New("its dev task has no agent")
+	}
+	return m.Sessions.Handoff(ctx, string(dep.Session), t.Role, "", "", t.Title+"\n"+t.Prompt)
+}

@@ -322,30 +322,58 @@ func (m Manager) OpenPR(ctx context.Context, ref string, opt PROptions) (domain.
 // Review starts a Review agent on a copy of a Dev agent's branch. The reviewer
 // reads the diff and sends its findings straight to the Dev agent.
 func (m Manager) Review(ctx context.Context, devRef, name, extra string) (domain.Session, error) {
+	return m.Handoff(ctx, devRef, domain.RoleReview, name, extra, "")
+}
+
+// QA starts a QA agent on a copy of a Dev agent's branch. It writes and runs
+// tests against the change and sends failures straight to the Dev agent.
+func (m Manager) QA(ctx context.Context, devRef, name, extra string) (domain.Session, error) {
+	return m.Handoff(ctx, devRef, domain.RoleQA, name, extra, "")
+}
+
+// Handoff starts a QA or Review agent on a copy of a Dev agent's branch.
+// task, when set, is the specific assignment (e.g. from an approved plan).
+func (m Manager) Handoff(ctx context.Context, devRef string, role domain.Role, name, extra, task string) (domain.Session, error) {
 	dev, err := m.Resolve(ctx, devRef)
 	if err != nil {
 		return domain.Session{}, err
 	}
 	if dev.Branch == "" || dev.Worktree == "" {
-		return domain.Session{}, fmt.Errorf("%s has no branch to review", dev.Name)
+		return domain.Session{}, fmt.Errorf("%s has no branch to hand off", dev.Name)
+	}
+	if role != domain.RoleQA && role != domain.RoleReview {
+		return domain.Session{}, fmt.Errorf("hand-off goes to QA or Review, not %s", role.Label())
 	}
 	base := workspace.DefaultBranch(ctx, dev.Worktree)
 	var b strings.Builder
-	fmt.Fprintf(&b, "Review the work of %s (%s agent) on branch %s.\n", dev.Name, dev.Role.Label(), dev.Branch)
+	if role == domain.RoleQA {
+		fmt.Fprintf(&b, "Test the work of %s (%s agent) on branch %s.\n", dev.Name, dev.Role.Label(), dev.Branch)
+	} else {
+		fmt.Fprintf(&b, "Review the work of %s (%s agent) on branch %s.\n", dev.Name, dev.Role.Label(), dev.Branch)
+	}
 	if dev.PR != nil {
 		fmt.Fprintf(&b, "Pull request: %s\n", dev.PR.URL)
 	}
 	if dev.Mission != "" {
 		fmt.Fprintf(&b, "Ticket: %s\n", dev.Mission)
 	}
+	if t := strings.TrimSpace(task); t != "" {
+		fmt.Fprintf(&b, "\nYour assignment:\n%s\n", t)
+	}
 	fmt.Fprintf(&b, "\nYour worktree starts at that branch. See the change with: git diff origin/%s...HEAD (or %s...HEAD if there is no remote).\n", base, base)
 	fmt.Fprintf(&b, "\nThe task %s was given:\n%s\n", dev.Name, dev.Prompt)
-	fmt.Fprintf(&b, "\nWhen you are done, send your findings to %s in one message with:\n  orbyte send %s \"<numbered findings, each with file:line and what to change>\"\n", dev.Name, dev.Name)
-	fmt.Fprintf(&b, "If nothing needs to change, send: orbyte send %s \"Review by $ORBYTE_AGENT_NAME: no changes needed.\"\n", dev.Name)
+	if role == domain.RoleQA {
+		fmt.Fprintf(&b, "\nWrite tests that prove the change works, including edge cases, and run the whole test suite. Do not fix product code yourself. You may commit new tests on your own branch.\n")
+		fmt.Fprintf(&b, "\nWhen you are done, send the results to %s in one message with:\n  orbyte send %s \"<failing tests: name, command, the relevant output, and what you expected>\"\n", dev.Name, dev.Name)
+		fmt.Fprintf(&b, "If everything passes, send: orbyte send %s \"QA by $ORBYTE_AGENT_NAME: all tests pass.\"\n", dev.Name)
+	} else {
+		fmt.Fprintf(&b, "\nWhen you are done, send your findings to %s in one message with:\n  orbyte send %s \"<numbered findings, each with file:line and what to change>\"\n", dev.Name, dev.Name)
+		fmt.Fprintf(&b, "If nothing needs to change, send: orbyte send %s \"Review by $ORBYTE_AGENT_NAME: no changes needed.\"\n", dev.Name)
+	}
 	if e := strings.TrimSpace(extra); e != "" {
 		fmt.Fprintf(&b, "\nAdditional instructions:\n%s\n", e)
 	}
-	return m.Spawn(ctx, SpawnRequest{RepoPath: dev.RepoPath, Prompt: b.String(), Role: string(domain.RoleReview),
+	return m.Spawn(ctx, SpawnRequest{RepoPath: dev.RepoPath, Prompt: b.String(), Role: string(role),
 		Name: name, Mission: dev.Mission, BaseRef: dev.Branch, ReviewOf: dev.ID})
 }
 
