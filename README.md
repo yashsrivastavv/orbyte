@@ -270,7 +270,7 @@ marked `allow_failure` or cancelled checks do not count as failures.
 | `ORBYTE_GITLAB_TOKEN` | `GITLAB_TOKEN` | GitLab personal or project access token, scope `api` |
 | `ORBYTE_GITHUB_TOKEN` | `GH_TOKEN`, `GITHUB_TOKEN` | GitHub token |
 | `ORBYTE_GITHUB_API_URL` | `https://api.github.com` | GitHub Enterprise: `https://ghe.example.com/api/v3` |
-| `ORBYTE_MAX_AGENTS` | `6` | how many agents may run at once (`0` = no limit) |
+| `ORBYTE_MAX_AGENTS` | `6` | how many agents may run at once (`0` = no limit). On a Claude Pro plan start with `2`: every agent shares your plan's usage limits |
 | `ORBYTE_AUTO_REVIEW` | off | `1`: start a Review agent whenever a Dev agent's PR/MR opens |
 
 ## Roadmap

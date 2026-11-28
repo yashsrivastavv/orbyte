@@ -73,7 +73,9 @@ scratch; it borrows the architecture, not the code.
 - [x] Jira Cloud adapter: JQL search (guarded pagination), get, ADF to text, transition, comment
 - [x] `orbyte jira ls`, `orbyte spawn --issue KEY` builds the prompt from the ticket
 - [x] Opt-in: move ticket + comment when a Dev agent starts (`ORBYTE_JIRA_START_STATUS`)
-- [ ] SQLite store + change_log triggers (needs `go get modernc.org/sqlite`)
+- [ ] SQLite store + change_log triggers: deferred (Nov 2026). The JSON store is enough for one
+      user and a few agents; revisit for history and analytics. Adding the driver means vendoring
+      it, since the build workspace cannot verify module downloads.
 - [x] Core planner: Core proposes a task plan (dev / qa / review with dependencies); you approve,
       ask for changes, or cancel; tasks start as their dependencies finish
 - [x] SCM port with GitHub and GitLab adapters (GitLab self-hosted via `ORBYTE_GITLAB_URL`)
