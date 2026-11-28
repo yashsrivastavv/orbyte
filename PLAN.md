@@ -106,5 +106,5 @@ internal/config/       data dir, address
 - [x] Desktop UI served by the daemon (`orbyte ui`): board, crew, live terminal, actions
 - [x] Loopback API hardening: Host and Origin checks, JSON-only writes, CSP on the UI
 - [ ] Native macOS window (wrapper around the UI, starts the daemon if needed)
-- [ ] Cost and tokens per mission
+- [x] Tokens per agent and per mission, read from Claude Code transcripts (`ls`, UI)
 - [x] QA hand-off: `orbyte qa <dev>` (and plan QA tasks) test the Dev branch and send failures to the Dev agent

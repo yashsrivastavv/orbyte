@@ -127,3 +127,15 @@ func (m Manager) RecordConflict(ctx context.Context, id domain.SessionID, sha st
 	})
 	return err
 }
+
+// ApplyUsage records token usage read from one of the session's transcripts.
+func (m Manager) ApplyUsage(ctx context.Context, id domain.SessionID, transcript string, u domain.Usage) error {
+	_, err := m.Store.Update(ctx, id, func(s *domain.Session) error {
+		if s.Transcripts == nil {
+			s.Transcripts = map[string]domain.Usage{}
+		}
+		s.Transcripts[transcript] = u
+		return nil
+	})
+	return err
+}

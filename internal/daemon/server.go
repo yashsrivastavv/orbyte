@@ -19,6 +19,7 @@ import (
 	"github.com/yashsrivastavv/orbyte/internal/planner"
 	"github.com/yashsrivastavv/orbyte/internal/session"
 	"github.com/yashsrivastavv/orbyte/internal/store"
+	"github.com/yashsrivastavv/orbyte/internal/usage"
 )
 
 // Version is set at build time with -ldflags "-X .../daemon.Version=...".
@@ -28,6 +29,7 @@ var Version = "0.0.1-dev"
 type SessionDTO struct {
 	domain.Session
 	Status    domain.Status `json:"status"`
+	Usage     domain.Usage  `json:"usage"`
 	RoleLabel string        `json:"roleLabel"`
 	Hands     string        `json:"hands"`
 	Attach    []string      `json:"attach,omitempty"`
@@ -56,6 +58,10 @@ type Server struct {
 	CodeHosts []string
 	// UI serves the desktop interface at "/"; nil serves nothing.
 	UI http.Handler
+
+	// ClaudeDir is Claude Code's config dir (~/.claude); transcripts are only
+	// read from inside it.
+	ClaudeDir string
 
 	// Plans runs the Core planning flow; nil disables it.
 	Plans *planner.Manager
@@ -125,7 +131,7 @@ func (s *Server) AnnounceStart(ctx context.Context, x domain.Session) {
 }
 
 func (s *Server) dto(x domain.Session) SessionDTO {
-	d := SessionDTO{Session: x, Status: x.Status(), RoleLabel: x.Role.Label(), Hands: x.Hands()}
+	d := SessionDTO{Session: x, Status: x.Status(), RoleLabel: x.Role.Label(), Hands: x.Hands(), Usage: x.TotalUsage()}
 	if !x.Terminated && x.Runtime != "" {
 		d.Attach = s.Sessions.Runtime.AttachArgv(x.Runtime)
 	}
@@ -357,7 +363,7 @@ func (s *Server) Handler() http.Handler {
 		writeJSON(w, 200, map[string]any{"jql": jql, "issues": issues})
 	})
 	mux.HandleFunc("POST /api/v1/hooks", func(w http.ResponseWriter, r *http.Request) {
-		var req struct{ SessionID, Agent, Event string }
+		var req struct{ SessionID, Agent, Event, TranscriptPath string }
 		if err := decode(r, &req); err != nil {
 			writeErr(w, err)
 			return
@@ -367,9 +373,17 @@ func (s *Server) Handler() http.Handler {
 			w.WriteHeader(http.StatusNoContent)
 			return
 		}
-		if _, err := s.Sessions.Lifecycle.ApplyActivity(r.Context(), domain.SessionID(req.SessionID), a); err != nil {
+		id := domain.SessionID(req.SessionID)
+		if _, err := s.Sessions.Lifecycle.ApplyActivity(r.Context(), id, a); err != nil {
 			writeErr(w, err)
 			return
+		}
+		if req.TranscriptPath != "" && s.ClaudeDir != "" && (req.Event == "stop" || req.Event == "session-end") {
+			if u, err := usage.ReadTranscript(s.ClaudeDir, req.TranscriptPath); err == nil {
+				_ = s.Sessions.Lifecycle.ApplyUsage(r.Context(), id, req.TranscriptPath, u)
+			} else {
+				s.Log.Debug("usage", "session", id, "err", err)
+			}
 		}
 		w.WriteHeader(http.StatusNoContent)
 	})

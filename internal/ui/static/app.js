@@ -74,6 +74,31 @@ function title(s) {
   return t || "(no task)";
 }
 
+function fmtTok(n) {
+  if (!n) return "0";
+  if (n < 1000) return String(n);
+  if (n < 1e6) return (n / 1e3).toFixed(1) + "k";
+  return (n / 1e6).toFixed(1) + "M";
+}
+
+function usageText(u) {
+  if (!u || !u.messages) return "No usage reported yet";
+  const input = u.input + u.cacheWrite + u.cacheRead;
+  return fmtTok(input + u.output) + " tokens · " + fmtTok(input) + " in (" + fmtTok(u.cacheRead) + " from cache) · " + fmtTok(u.output) + " out" +
+    (u.models && u.models.length ? " · " + u.models.join(", ") : "");
+}
+
+function missionUsage(key) {
+  const u = { input: 0, output: 0, cacheWrite: 0, cacheRead: 0, messages: 0, models: [] };
+  for (const s of sessions) {
+    if (s.mission !== key || !s.usage) continue;
+    u.input += s.usage.input; u.output += s.usage.output; u.cacheWrite += s.usage.cacheWrite;
+    u.cacheRead += s.usage.cacheRead; u.messages += s.usage.messages;
+    for (const m of s.usage.models || []) if (!u.models.includes(m)) u.models.push(m);
+  }
+  return u;
+}
+
 function prLabel(pr) { return (pr.provider === "gitlab" ? "!" : "#") + pr.number; }
 
 function ago(iso) {
@@ -150,7 +175,7 @@ function planDialog(key) {
         t.note ? h("div", { class: "state bad" }, t.note) : null));
   });
   const body = [
-    h("p", { class: "muted" }, label + (p.revisions ? " · revision " + p.revisions : "")),
+    h("p", { class: "muted" }, label + (p.revisions ? " · revision " + p.revisions : "") + " · " + usageText(missionUsage(p.key))),
     p.summary ? h("p", {}, p.summary) : h("p", { class: "muted" }, "Core is reading the ticket and the code. The plan appears here when it is ready."),
     rows.length ? h("ul", { class: "issues" }, rows) : null,
   ];
@@ -218,7 +243,9 @@ function fillDrawer() {
   $("d-title").textContent = title(s);
   $("d-hands").replaceChildren(h("span", { class: "dot role-" + s.role }, roleLetter(s.role)),
     h("div", {}, h("b", {}, "In " + s.roleLabel + " hands: " + s.name), h("div", { class: "state " + tone }, label)));
-  const facts = [["Agent", s.name + " (" + s.roleLabel + ")"], ["Branch", s.branch], ["Worktree", s.worktree], ["Repository", s.remoteUrl || s.repoPath]];
+  const facts = [["Agent", s.name + " (" + s.roleLabel + ")"], ["Branch", s.branch], ["Worktree", s.worktree], ["Repository", s.remoteUrl || s.repoPath],
+    ["Tokens", usageText(s.usage)]];
+  if (s.mission) facts.push(["Mission " + s.mission, usageText(missionUsage(s.mission))]);
   $("d-facts").replaceChildren(...facts.flatMap(([k, v]) => [h("dt", {}, k), h("dd", {}, h("code", {}, v || "-"))]));
 
   const prBox = $("d-pr");

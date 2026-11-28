@@ -293,7 +293,7 @@ func runList(ctx context.Context, c client.Client, args []string) error {
 		return nil
 	}
 	tw := tabwriter.NewWriter(os.Stdout, 0, 4, 2, ' ', 0)
-	fmt.Fprintln(tw, "NAME\tROLE\tSTATUS\tMISSION\tPR\tBRANCH\tSINCE\tID")
+	fmt.Fprintln(tw, "NAME\tROLE\tSTATUS\tMISSION\tPR\tTOKENS\tBRANCH\tSINCE\tID")
 	for _, s := range shown {
 		mission := s.Mission
 		if mission == "" {
@@ -307,7 +307,7 @@ func runList(ctx context.Context, c client.Client, args []string) error {
 			}
 			pr = fmt.Sprintf("%s%d", mark, s.PR.Number)
 		}
-		fmt.Fprintf(tw, "%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\n", s.Name, s.RoleLabel, s.Status, mission, pr, s.Branch, ago(s.ActivityAt), s.ID)
+		fmt.Fprintf(tw, "%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\n", s.Name, s.RoleLabel, s.Status, mission, pr, tokens(s.Usage), s.Branch, ago(s.ActivityAt), s.ID)
 	}
 	return tw.Flush()
 }
@@ -500,6 +500,21 @@ func runJira(ctx context.Context, c client.Client, args []string) error {
 	return nil
 }
 
+// tokens shows total tokens processed (input incl. cache, plus output).
+func tokens(u domain.Usage) string {
+	n := u.Input + u.CacheWrite + u.CacheRead + u.Output
+	switch {
+	case n == 0:
+		return "-"
+	case n < 1000:
+		return fmt.Sprint(n)
+	case n < 1_000_000:
+		return fmt.Sprintf("%.1fk", float64(n)/1e3)
+	default:
+		return fmt.Sprintf("%.1fM", float64(n)/1e6)
+	}
+}
+
 func ago(t time.Time) string {
 	if t.IsZero() {
 		return "-"
@@ -526,9 +541,20 @@ func runHook(cfg config.Config, args []string) error {
 	if addr == "" {
 		addr = cfg.Addr
 	}
+	// Claude Code passes the hook a JSON payload on stdin; keep the transcript path.
+	transcript := ""
+	if fi, err := os.Stdin.Stat(); err == nil && fi.Mode()&os.ModeCharDevice == 0 {
+		raw, _ := io.ReadAll(io.LimitReader(os.Stdin, 1<<20))
+		var payload struct {
+			TranscriptPath string `json:"transcript_path"`
+		}
+		if json.Unmarshal(raw, &payload) == nil {
+			transcript = payload.TranscriptPath
+		}
+	}
 	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
 	defer cancel()
-	_ = client.New(addr, 2*time.Second).Hook(ctx, id, args[0], args[1])
+	_ = client.New(addr, 2*time.Second).HookWithTranscript(ctx, id, args[0], args[1], transcript)
 	return nil
 }
 
@@ -589,6 +615,12 @@ func runStart(cfg config.Config) error {
 	srv.Observer = &observe.Observer{Store: st, Lifecycle: lc, Router: router, Sender: rt, Log: log, OnNewPR: srv.OnNewPR}
 	srv.AutoReview = os.Getenv("ORBYTE_AUTO_REVIEW") == "1"
 	srv.UI = ui.Handler()
+	srv.ClaudeDir = os.Getenv("CLAUDE_CONFIG_DIR")
+	if srv.ClaudeDir == "" {
+		if home, err := os.UserHomeDir(); err == nil {
+			srv.ClaudeDir = filepath.Join(home, ".claude")
+		}
+	}
 	srv.Plans = &planner.Manager{Store: st, Sessions: srv.Sessions, Log: log,
 		PlanDir: filepath.Join(cfg.DataDir, "plans"), OnDevStart: srv.AnnounceStart}
 	for _, p := range router.Providers {

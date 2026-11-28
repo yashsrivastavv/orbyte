@@ -167,7 +167,13 @@ func (c Client) Handoff(ctx context.Context, devRef, role, name, instructions st
 
 // Hook reports an agent hook event.
 func (c Client) Hook(ctx context.Context, sessionID, agent, event string) error {
-	return c.do(ctx, "POST", "/api/v1/hooks", map[string]string{"sessionId": sessionID, "agent": agent, "event": event}, nil)
+	return c.HookWithTranscript(ctx, sessionID, agent, event, "")
+}
+
+// HookWithTranscript reports a hook event with the agent's transcript path.
+func (c Client) HookWithTranscript(ctx context.Context, sessionID, agent, event, transcript string) error {
+	body := map[string]string{"sessionId": sessionID, "agent": agent, "event": event, "transcriptPath": transcript}
+	return c.do(ctx, "POST", "/api/v1/hooks", body, nil)
 }
 
 // Errorf wraps an error with the command name for CLI output.

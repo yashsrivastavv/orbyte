@@ -75,6 +75,7 @@ worktree with uncommitted changes and never types into an agent that is waiting 
 | Review feedback | New PR review comments and unresolved MR threads go to the agent that wrote the code; merge conflicts trigger a rebase request |
 | Core planner | `orbyte plan start --issue PAY-142`: Core reads the ticket and code and proposes Dev, QA and Review tasks; nothing starts until you approve; each task starts when the ones it depends on are done |
 | QA and Review agents | `orbyte qa Forge` and `orbyte review Forge` start an agent on Forge's branch that sends its findings to Forge (`ORBYTE_AUTO_REVIEW=1` reviews every new PR) |
+| Token usage | Tokens per agent (`orbyte ls`) and per mission (UI), read from each agent's Claude Code transcript |
 | Desktop UI | `orbyte ui` opens the mission board: every agent by column, whose hands each task is in, live terminal, message, rename, stop, open PR, start review |
 | Control | `send` a message, `attach` to watch or take over, `kill` to stop |
 

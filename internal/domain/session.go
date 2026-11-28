@@ -105,6 +105,9 @@ type Session struct {
 	SeenComments []string `json:"seenComments,omitempty"`
 	// LastConflict is the head commit a merge-conflict message was sent for.
 	LastConflict string `json:"lastConflict,omitempty"`
+	// Transcripts holds token usage per Claude Code transcript file (a /clear
+	// starts a new transcript, so a session can have several).
+	Transcripts map[string]Usage `json:"transcripts,omitempty"`
 	// Turns counts finished agent turns (active → idle), so a plan knows when
 	// a QA or Review agent has completed its pass.
 	Turns int `json:"turns,omitempty"`
@@ -171,4 +174,37 @@ func (s Session) Status() Status {
 // Hands is the "In Sentry's hands" line shown on a mission card.
 func (s Session) Hands() string {
 	return fmt.Sprintf("In %s's hands (%s)", s.Name, s.Role.Label())
+}
+
+// Usage is token use read from an agent's Claude Code transcript.
+type Usage struct {
+	Input      int64    `json:"input"`
+	Output     int64    `json:"output"`
+	CacheWrite int64    `json:"cacheWrite"`
+	CacheRead  int64    `json:"cacheRead"`
+	Messages   int      `json:"messages"`
+	Models     []string `json:"models,omitempty"`
+}
+
+// Add returns the sum of two usages.
+func (u Usage) Add(o Usage) Usage {
+	out := Usage{Input: u.Input + o.Input, Output: u.Output + o.Output, CacheWrite: u.CacheWrite + o.CacheWrite,
+		CacheRead: u.CacheRead + o.CacheRead, Messages: u.Messages + o.Messages}
+	seen := map[string]bool{}
+	for _, m := range append(append([]string{}, u.Models...), o.Models...) {
+		if !seen[m] {
+			seen[m] = true
+			out.Models = append(out.Models, m)
+		}
+	}
+	return out
+}
+
+// TotalUsage sums the usage of every transcript the session produced.
+func (s Session) TotalUsage() Usage {
+	var u Usage
+	for _, t := range s.Transcripts {
+		u = u.Add(t)
+	}
+	return u
 }
