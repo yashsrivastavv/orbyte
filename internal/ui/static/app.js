@@ -325,7 +325,9 @@ function personDot(p, extra) {
 function timeline(s) {
   const group = s.resident ? [s] : missionGroup(s);
   const items = [];
-  for (const x of group) for (const e of x.events || []) items.push({ e, x });
+  // What you type yourself lives in the live terminal; hand-offs are what
+  // passes between agents, Core and ORBYTE.
+  for (const x of group) for (const e of x.events || []) if (!(e.kind === "message" && e.from === "You")) items.push({ e, x });
   items.sort((a, b) => new Date(a.e.at) - new Date(b.e.at));
   const lastNeed = {};
   for (const { e, x } of items) if (e.kind === "needs") lastNeed[x.id] = e;
@@ -347,8 +349,16 @@ function timeline(s) {
         line = x.name + (lastNeed[x.id] === e && x.status === "needs_input" ? " needs you" : " asked you");
         break;
       case "turn": line = x.name + " finished a turn"; extra = ""; break;
-      case "ci": if (/fail|Sent the failing/i.test(e.text)) dot = h("span", { class: "dot d-bad" }, "!"); line = x.name + ": " + e.text; extra = ""; break;
-      case "conflict": dot = h("span", { class: "dot d-bad" }, "!"); line = x.name + ": " + e.text; extra = ""; break;
+      case "review":
+        if (e.from === "ORBYTE") { dot = h("span", { class: "dot role-core" }, "O"); line = "ORBYTE → " + x.name; }
+        else { line = x.name + " replied on the PR"; extra = e.text.replace(/^Replied on the PR /, ""); }
+        break;
+      case "ci":
+      case "conflict":
+        if (e.from === "ORBYTE") { dot = h("span", { class: "dot role-core" }, "O"); line = "ORBYTE → " + x.name; break; }
+        if (e.kind === "conflict" || /fail/i.test(e.text)) dot = h("span", { class: "dot d-bad" }, "!");
+        line = x.name + ": " + e.text; extra = "";
+        break;
       case "merged": dot = h("span", { class: "dot d-ok" }, "✓"); line = e.text; extra = ""; break;
       default: line = x.name + ": " + e.text; extra = "";
     }
@@ -428,7 +438,7 @@ function fillDrawer() {
   if (!s.terminated) acts.push(h("button", { class: "btn small danger", type: "button", onclick: () => stopDialog(s) }, s.resident ? "Stop Core" : "Stop agent"));
   $("d-actions").replaceChildren(...acts);
 
-  $("d-hist-h").textContent = s.resident ? "Conversation" : s.mission ? "Hand-offs on " + s.mission : "Hand-offs";
+  $("d-hist-h").textContent = s.resident ? "Crew updates" : s.mission ? "Hand-offs on " + s.mission : "Hand-offs";
   const hist = $("d-hist");
   const wasBottom = hist.scrollHeight - hist.scrollTop - hist.clientHeight < 40;
   const items = timeline(s);
@@ -445,10 +455,7 @@ function fillDrawer() {
   $("d-term-label").textContent = s.name + " · live terminal";
   $("d-term-meta").textContent = "Claude Code" + (s.worktree ? " · " + s.worktree.split("/").slice(-1)[0] : "");
   $("d-attach").hidden = s.terminated;
-  $("d-model").hidden = s.terminated;
-  $("d-model").textContent = "Model: " + modelLabel(s.model);
-  $("d-msg-label").textContent = "Message " + s.name;
-  $("d-msg").placeholder = s.resident ? "e.g. Plan PAY-151 in ~/code/payments-api, skip QA" : need && !need.pr ? "Answer " + s.name : "e.g. Also cover a 5-leg refund";
+  $("d-msg").placeholder = s.terminated ? s.name + " has stopped" : "Type to " + s.name + ", or a / command like in Claude Code";
   $("d-msg").disabled = s.terminated || s.activity === "exited";
 
   const u = s.usage || {};
@@ -458,7 +465,9 @@ function fillDrawer() {
   if (s.resident) tiles.push(["Crew", workers.length + " running"]);
   else {
     tiles.push([s.pr ? (s.pr.provider === "gitlab" ? "MR " : "PR ") + prLabel(s.pr) : "PR", s.pr ? (s.pr.state === "open" ? "CI " + s.pr.ci : s.pr.state) : "Not open"]);
-    tiles.push(["Sent back", back === 1 ? "1 time" : back + " times"]);
+    const cs = (s.comments || []).filter((c) => c.sentAt && !c.sentAt.startsWith("0001"));
+    if (cs.length) tiles.push(["PR comments", cs.filter((c) => c.repliedAt).length + " of " + cs.length + " answered"]);
+    else tiles.push(["Sent back", back === 1 ? "1 time" : back + " times"]);
   }
   $("d-tiles").replaceChildren(...tiles.map(([k, v]) => h("div", { class: "tile" }, h("span", { class: "muted" }, k), h("b", {}, v))));
 }
@@ -526,12 +535,13 @@ async function pollScreen() {
       const s = sessions.find((x) => x.id === id);
       const tail = (screen || "").replace(/\s+$/, "").split("\n").slice(-30).join("\n");
       const menu = MENU.test(tail) && !(s && s.status === "needs_input" && /permission|wants to use/i.test(s.attention || ""));
+      menuOpen = menu;
       const kb = $("d-keys");
       kb.hidden = !menu;
       if (menu) {
         const key = (k, label) => h("button", { class: "btn", type: "button", title: "Press " + k,
           onclick: async () => { try { await api("POST", `/api/v1/sessions/${id}/keys`, { key: k }); setTimeout(pollScreen, 250); } catch (e) { flash(e.message, true); } } }, label || k);
-        kb.replaceChildren(h("span", { class: "muted" }, "Menu open:"), key("Up", "↑"), key("Down", "↓"), key("Enter", "Enter"), key("Escape", "Esc"),
+        kb.replaceChildren(h("span", { class: "muted" }, "Menu open: use your arrow keys, Enter, Esc or s in the prompt, or"), key("Up", "↑"), key("Down", "↓"), key("Enter", "Enter"), key("Escape", "Esc"),
           /session only/i.test(tail) ? key("s", "s · this session only") : null,
           ...["1", "2", "3", "4", "5"].map((n) => key(n)));
       }
@@ -585,56 +595,17 @@ function spawnDialog(issueKey) {
   const role = h("select", { id: "f-role" }, h("option", { value: "dev" }, "Dev"), h("option", { value: "qa" }, "QA"), h("option", { value: "review" }, "Review"));
   const name = h("input", { id: "f-name", placeholder: "Default: next free name for the role" });
   const issue = h("input", { id: "f-issue", value: issueKey || "", placeholder: info.jira ? "PAY-142 (optional)" : "Jira not configured" , disabled: !info.jira });
-  const model = h("select", { id: "f-model" }, ...MODELS.map(([id, label]) => h("option", { value: id }, label)));
   modal(issueKey ? "Start an agent on " + issueKey : "Start an agent", [
     field("f-repo", "Repository path", repo, "A git repository on this computer"),
     field("f-task", issueKey ? "Extra instructions" : "Task", task),
     field("f-role", "Role", role), field("f-name", "Name", name), field("f-issue", "Jira ticket", issue),
-    field("f-model", "Model", model, "For this agent only; switch any time from its page"),
   ], "Start", async () => {
-    const body = { repo: repo.value.trim(), prompt: task.value.trim(), role: role.value, name: name.value.trim(), issue: issue.value.trim(), model: model.value === "default" ? "" : model.value };
+    const body = { repo: repo.value.trim(), prompt: task.value.trim(), role: role.value, name: name.value.trim(), issue: issue.value.trim() };
     if (!body.repo) throw new Error("Enter the repository path.");
     if (!body.prompt && !body.issue) throw new Error("Describe the task or enter a Jira ticket.");
     const s = await api("POST", "/api/v1/sessions", body);
     store.set("orbyte.repo", body.repo);
     flash(s.name + " joined the crew as " + s.roleLabel);
-  });
-}
-
-const MODELS = [["default", "Default", "Claude Code's default for your plan"], ["opus", "Opus", "Complex work"],
-  ["sonnet", "Sonnet", "Fast, efficient everyday work"], ["haiku", "Haiku", "Quickest, cheapest"], ["fable", "Fable", "Needs Fable access"]];
-
-function modelLabel(m) {
-  const k = MODELS.find(([id]) => id === (m || "default"));
-  return k ? k[1] : m;
-}
-
-function modelPicker(prefix, current) {
-  const cur = current || "default";
-  const known = MODELS.some(([id]) => id === cur);
-  const custom = h("input", { id: prefix + "-custom", placeholder: "or a model id, e.g. claude-sonnet-5-5", value: known ? "" : cur });
-  const radios = MODELS.map(([id, label, hint]) => h("label", {},
-    h("input", { type: "radio", name: prefix + "-model", value: id, checked: id === cur }), label, h("span", { class: "muted" }, hint)));
-  return { el: h("div", { class: "choices" }, radios, custom),
-    value: () => custom.value.trim() || (radios.map((l) => l.querySelector("input")).find((r) => r.checked) || {}).value || "default" };
-}
-
-function modelDialog(s, preset) {
-  const picker = modelPicker("mdl", preset || s.model);
-  modal("Model for " + s.name, [
-    h("p", { class: "muted" }, s.name + " restarts on the new model in the same folder with its conversation kept. " +
-      "Only this agent changes: your own Claude Code default and the other agents stay as they are."),
-    picker.el,
-  ], "Switch model", async () => {
-    const model = picker.value();
-    try {
-      await api("POST", `/api/v1/sessions/${s.id}/model`, { model });
-      flash(s.name + " restarted on " + modelLabel(model));
-    } catch (e) {
-      if (!/middle of a step/.test(e.message)) throw e;
-      setTimeout(() => modal("Switch " + s.name + " now?", [h("p", {}, s.name + " is in the middle of a step. Switching restarts it and stops that step; the conversation is kept, so you can ask it to carry on.")],
-        "Switch anyway", async () => { await api("POST", `/api/v1/sessions/${s.id}/model`, { model, force: true }); flash(s.name + " restarted on " + modelLabel(model)); }), 0);
-    }
   });
 }
 
@@ -710,16 +681,8 @@ $("d-send").addEventListener("submit", async (e) => {
   e.preventDefault();
   const msg = $("d-msg").value.trim();
   if (!msg || !openId) return;
-  const mm = msg.match(/^\/model\b\s*(\S*)/);
-  if (mm) {
-    // Claude Code's /model also changes your default for every new session.
-    const s = sessions.find((x) => x.id === openId);
-    $("d-msg").value = "";
-    if (s) modelDialog(s, mm[1]);
-    return;
-  }
-  const btn = $("d-send").querySelector("button");
-  btn.disabled = true;
+  const input = $("d-msg");
+  input.disabled = true;
   try {
     const x = await api("POST", `/api/v1/sessions/${openId}/send`, { message: msg });
     $("d-msg").value = "";
@@ -727,11 +690,22 @@ $("d-send").addEventListener("submit", async (e) => {
     if (i >= 0) { sessions[i] = x; fillDrawer(); }
     pollScreen();
   } catch (err) { flash(err.message, true); }
-  btn.disabled = false;
+  input.disabled = false;
+  input.focus();
 });
-$("d-model").addEventListener("click", () => {
-  const s = sessions.find((x) => x.id === openId);
-  if (s) modelDialog(s);
+
+// While Claude has a menu open (/model, /config, a choice), the arrow keys,
+// Enter, Esc, Tab, digits and "s" in an empty prompt go straight to it, as
+// they would in your own terminal.
+let menuOpen = false;
+$("d-msg").addEventListener("keydown", async (e) => {
+  if (!openId || !menuOpen || $("d-msg").value !== "" || e.metaKey || e.ctrlKey || e.altKey) return;
+  const map = { ArrowUp: "Up", ArrowDown: "Down", ArrowLeft: "Left", ArrowRight: "Right", Enter: "Enter", Escape: "Escape", Tab: "Tab", s: "s" };
+  const key = map[e.key] || (/^[1-9]$/.test(e.key) ? e.key : null);
+  if (!key) return;
+  e.preventDefault();
+  e.stopPropagation();
+  try { await api("POST", `/api/v1/sessions/${openId}/keys`, { key }); setTimeout(pollScreen, 200); } catch (err) { flash(err.message, true); }
 });
 $("d-attach").addEventListener("click", async () => {
   const s = sessions.find((x) => x.id === openId);

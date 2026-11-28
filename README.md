@@ -161,13 +161,16 @@ Click a card to open its mission: whose hands it is in, the pipeline from plan t
   <img src="assets/ui-mission.png" alt="Mission view for PAY-142: Forge needs permission to run make migrate-up, with answer buttons, the six-step pipeline, hand-offs from QA and Review, and the cleaned terminal" width="100%">
 </p>
 
-### Switching an agent's model
+### Typing to an agent
 
-Click **Model** on an agent's page, or run `orbyte model Forge sonnet`. The agent restarts on the
-new model in the same folder with its conversation kept (`claude --continue --model`). Claude
-Code's own `/model` also saves the choice as your default for every new Claude Code session, so
-typing `/model` in ORBYTE's message box opens this dialog instead. Any menu Claude opens in an
-agent's terminal gets arrow, Enter, Esc and number buttons under the terminal.
+The prompt under each agent's live terminal works like Claude Code's own: type a message, or a
+`/` command such as `/model` or `/compact`. While Claude has a menu open, your arrow keys, Enter,
+Esc, Tab, digits and `s` go straight to it. In Claude Code's `/model` picker, Enter also saves the
+model as your default for every new Claude Code session; press `s` to change only that agent.
+
+From the CLI, `orbyte spawn --model sonnet "..."` picks a model at start (`ORBYTE_MODEL` and
+`ORBYTE_MODEL_<ROLE>` set defaults), and `orbyte model Forge haiku` restarts an agent on another
+model with its conversation kept. Both use `--model`, so your own default is untouched.
 
 ### macOS app
 

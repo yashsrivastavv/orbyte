@@ -170,7 +170,10 @@ func (o *Observer) reactConflict(ctx context.Context, s domain.Session, pr domai
 	return o.Lifecycle.RecordConflict(ctx, s.ID, pr.HeadSHA)
 }
 
-// reactReviews forwards review comments the agent has not seen yet.
+// reactReviews forwards PR comments the agent has not seen yet, one batch at
+// a time and only between steps, so a comment is never lost among other
+// messages. A comment still without a reply after the agent's next turn gets
+// one reminder.
 func (o *Observer) reactReviews(ctx context.Context, s domain.Session, prov scm.Provider, repo scm.Repo, pr domain.PullRequest) error {
 	if pr.State != domain.PROpen || s.Terminated {
 		o.note(s.ID, func(w *Watch) { w.Held = "" })
@@ -184,32 +187,96 @@ func (o *Observer) reactReviews(ctx context.Context, s domain.Session, prov scm.
 	for _, id := range s.SeenComments {
 		seen[id] = true
 	}
-	var fresh []domain.ReviewComment
-	var ids []string
+	tracked := map[string]bool{}
+	for _, c := range s.Comments {
+		tracked[c.ID] = true
+	}
+	var fresh, legacy []domain.ReviewComment
 	for _, c := range comments {
-		if !seen[c.ID] {
+		switch {
+		case !seen[c.ID]:
 			fresh = append(fresh, c)
+		case !tracked[c.ID]:
+			legacy = append(legacy, c)
+		}
+	}
+	if len(legacy) > 0 {
+		if err := o.Lifecycle.AdoptComments(ctx, s.ID, legacy); err != nil {
+			return err
+		}
+		if s, err = o.Store.Get(ctx, s.ID); err != nil {
+			return err
+		}
+	}
+	if len(fresh) > 0 {
+		if !between(s) {
+			why := "finishes its current step"
+			if s.Activity.NeedsInput() {
+				why = "has its answer from you"
+			}
+			held := fmt.Sprintf("%d new comment(s) on %s #%d are waiting. ORBYTE sends them once %s %s.", len(fresh), kindOf(pr), pr.Number, s.Name, why)
+			if old := o.note(s.ID, func(w *Watch) { w.Held = held }); old.Held != held {
+				o.Log.Info("review comments held", "session", s.ID, "name", s.Name, "count", len(fresh), "activity", s.Activity)
+			}
+			return nil
+		}
+		o.note(s.ID, func(w *Watch) { w.Held = "" })
+		if err := o.Sender.Send(ctx, s.Runtime, FormatReview(pr, fresh)); err != nil {
+			return fmt.Errorf("send review to %s: %w", s.Name, err)
+		}
+		o.Log.Info("sent review comments", "session", s.ID, "name", s.Name, "count", len(fresh))
+		return o.Lifecycle.TrackComments(ctx, s.ID, fresh, true)
+	}
+	o.note(s.ID, func(w *Watch) { w.Held = "" })
+
+	open := map[string]bool{}
+	for _, c := range comments {
+		open[c.ID] = true
+	}
+	var due []domain.PRComment
+	var ids []string
+	for _, c := range s.Comments {
+		if open[c.ID] && !c.SentAt.IsZero() && c.RepliedAt == nil && !c.Reminded && s.Turns > c.SentTurn {
+			due = append(due, c)
 			ids = append(ids, c.ID)
 		}
 	}
-	if len(fresh) == 0 {
-		o.note(s.ID, func(w *Watch) { w.Held = "" })
+	if len(due) == 0 || !between(s) {
 		return nil
 	}
-	if !free(s) {
-		// Never type into an agent that is waiting on you; say so instead.
-		held := fmt.Sprintf("%d new comment(s) on %s #%d are waiting. ORBYTE sends them once %s is free.", len(fresh), kindOf(pr), pr.Number, s.Name)
-		if old := o.note(s.ID, func(w *Watch) { w.Held = held }); old.Held != held {
-			o.Log.Info("review comments held", "session", s.ID, "name", s.Name, "count", len(fresh), "activity", s.Activity)
+	if len(due) > 10 {
+		due, ids = due[len(due)-10:], ids[len(ids)-10:]
+	}
+	if err := o.Sender.Send(ctx, s.Runtime, FormatReminder(pr, due)); err != nil {
+		return fmt.Errorf("remind %s: %w", s.Name, err)
+	}
+	o.Log.Info("reminded about unanswered comments", "session", s.ID, "name", s.Name, "count", len(due))
+	return o.Lifecycle.MarkReminded(ctx, s.ID, ids)
+}
+
+// between reports whether the agent is idle between turns: the moment a
+// message becomes its own next turn instead of being mixed into a running one.
+func between(s domain.Session) bool {
+	return free(s) && s.Activity == domain.ActivityIdle
+}
+
+// FormatReminder asks the agent to answer comments it has not replied to.
+func FormatReminder(pr domain.PullRequest, cs []domain.PRComment) string {
+	var b strings.Builder
+	fmt.Fprintf(&b, "These comments on your %s #%d (%s) still have no reply on the %s:\n", kindOf(pr), pr.Number, pr.URL, kindOf(pr))
+	for i, c := range cs {
+		where := ""
+		if w := c.Where(); w != "" {
+			where = " on " + w
 		}
-		return nil
+		body := strings.TrimSpace(c.Body)
+		if len(body) > 600 {
+			body = body[:600] + " [...]"
+		}
+		fmt.Fprintf(&b, "\n%d. [%s] %s%s:\n%s\n", i+1, c.ID, c.Author, where, body)
 	}
-	o.note(s.ID, func(w *Watch) { w.Held = "" })
-	if err := o.Sender.Send(ctx, s.Runtime, FormatReview(pr, fresh)); err != nil {
-		return fmt.Errorf("send review to %s: %w", s.Name, err)
-	}
-	o.Log.Info("sent review comments", "session", s.ID, "name", s.Name, "count", len(fresh))
-	return o.Lifecycle.RecordComments(ctx, s.ID, ids)
+	b.WriteString("\nIf a comment asks for a change you have not made, make it, run the tests, commit and push. Then answer each one, including questions, with:\n  orbyte pr reply <id> \"<your answer, or what you changed>\"\nusing the id in [brackets]. If you already handled one, reply saying how.")
+	return b.String()
 }
 
 // react sends a failing-CI message to the agent, once per failure signature,

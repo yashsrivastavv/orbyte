@@ -165,3 +165,8 @@ textarea { min-height: 110px; resize: vertical; }
 .choices label:has(input:checked) { border-color: var(--core); background: #1A1834; }
 .choices input[type=radio] { min-height: 0; }
 .choices .muted { margin-left: auto; }
+.prompt { display: flex; align-items: center; gap: 10px; padding: 8px 12px; border: 1px solid #2A3242; border-radius: 10px; background: #070A10; }
+.prompt:focus-within { border-color: #5A4FD0; }
+.prompt-mark { color: #A99DFF; font: 14px var(--mono); }
+.prompt input { flex: 1; min-width: 0; border: 0; background: none; padding: 4px 0; min-height: 30px; font: 13px var(--mono); }
+.prompt input:focus { outline: none; }

@@ -1,6 +1,7 @@
 package domain
 
 import (
+	"fmt"
 	"sort"
 	"strings"
 	"time"
@@ -90,3 +91,27 @@ type ReviewComment struct {
 // ReplyMarker is hidden in every reply ORBYTE posts, so a reply is never
 // forwarded back to the agent as a new comment.
 const ReplyMarker = "<!-- orbyte-reply -->"
+
+// PRComment follows one comment on the agent's PR/MR.
+type PRComment struct {
+	ReviewComment
+	SentAt    time.Time  `json:"sentAt,omitempty"`
+	SentTurn  int        `json:"sentTurn"`
+	Reminded  bool       `json:"reminded,omitempty"`
+	RepliedAt *time.Time `json:"repliedAt,omitempty"`
+	Reply     string     `json:"reply,omitempty"`
+}
+
+// Where is "path:line", "path", or "" for a comment on the whole PR.
+func (c ReviewComment) Where() string {
+	if c.Path == "" {
+		return ""
+	}
+	if c.Line > 0 {
+		return fmt.Sprintf("%s:%d", c.Path, c.Line)
+	}
+	return c.Path
+}
+
+// MaxTrackedComments bounds the comments kept per session.
+const MaxTrackedComments = 60

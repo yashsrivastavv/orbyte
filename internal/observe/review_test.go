@@ -99,3 +99,38 @@ func TestProblemSentences(t *testing.T) {
 		t.Error(p)
 	}
 }
+
+func TestUnansweredCommentGetsOneReminder(t *testing.T) {
+	ctx := context.Background()
+	st, _ := store.OpenFile(filepath.Join(t.TempDir(), "s.json"))
+	lc := lifecycle.Manager{Store: st}
+	pr := domain.PullRequest{Provider: "github", Number: 3, State: domain.PROpen, HeadSHA: "a1", CI: domain.CIPassing}
+	// An older ORBYTE already sent comment-1 but did not track it.
+	_ = st.Create(ctx, domain.Session{ID: "m-1", Name: "Anvil", Branch: "orbyte/m-1", Runtime: "orbyte-m-1",
+		RemoteURL: "git@gitlab.acme.io:acme/api.git", Activity: domain.ActivityIdle, PR: &pr, SeenComments: []string{"comment-1"}})
+	host := &reviewHost{comments: []domain.ReviewComment{{ID: "comment-1", Author: "yash", Body: "what is the halftone.py file here?", Path: "scripts/make_halftone.py", Line: 18}}}
+	host.pr = &pr
+	sender := &fakeSender{}
+	o := &Observer{Store: st, Lifecycle: lc, Router: scm.Router{Providers: []scm.Provider{host}}, Sender: sender,
+		Log: slog.New(slog.NewTextHandler(io.Discard, nil))}
+	o.Tick(ctx)
+	o.Tick(ctx)
+	if len(sender.sent) != 1 || !strings.Contains(sender.sent[0], "still have no reply") || !strings.Contains(sender.sent[0], "[comment-1]") {
+		t.Fatalf("want one reminder, got %d: %v", len(sender.sent), sender.sent)
+	}
+	// A new comment arrives while the agent works: held until it is idle.
+	host.comments = append(host.comments, domain.ReviewComment{ID: "issuecomment-2", Author: "yash", Body: "also add alt text"})
+	_, _ = lc.ApplyHook(ctx, "m-1", domain.ActivityActive, "")
+	o.Tick(ctx)
+	if len(sender.sent) != 1 || !strings.Contains(o.Watch("m-1").Held, "finishes its current step") {
+		t.Fatalf("should wait for the step to end: %d %+v", len(sender.sent), o.Watch("m-1"))
+	}
+	_, _ = lc.ApplyHook(ctx, "m-1", domain.ActivityIdle, "")
+	o.Tick(ctx)
+	if len(sender.sent) != 2 || !strings.Contains(sender.sent[1], "also add alt text") {
+		t.Fatalf("new comment not sent: %v", sender.sent)
+	}
+	if s, _ := st.Get(ctx, "m-1"); len(s.Comments) != 2 || !strings.Contains(s.Events[len(s.Events)-1].Text, "PR comment from yash: also add alt text") {
+		t.Fatalf("tracking %+v", s.Events)
+	}
+}

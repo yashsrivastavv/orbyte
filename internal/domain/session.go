@@ -103,6 +103,8 @@ type Session struct {
 	LastNudge string `json:"lastNudge,omitempty"`
 	// SeenComments are review comment ids already sent to the agent.
 	SeenComments []string `json:"seenComments,omitempty"`
+	// Comments tracks each PR/MR comment from being sent to being answered.
+	Comments []PRComment `json:"comments,omitempty"`
 	// LastConflict is the head commit a merge-conflict message was sent for.
 	LastConflict string `json:"lastConflict,omitempty"`
 	// Transcripts holds token usage per Claude Code transcript file (a /clear

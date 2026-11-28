@@ -582,7 +582,12 @@ func (m Manager) ReplyPR(ctx context.Context, ref, commentID, body string) (doma
 	if err := prov.Reply(ctx, repo, s.PR.Number, *to, signed); err != nil {
 		return s, err
 	}
-	m.Lifecycle.AddEvent(ctx, s.ID, "review", s.Name, "Replied to "+to.Author+" on the PR: "+body)
+	_ = m.Lifecycle.MarkReplied(ctx, s.ID, *to, body)
+	where := ""
+	if w := to.Where(); w != "" {
+		where = " (" + w + ")"
+	}
+	m.Lifecycle.AddEvent(ctx, s.ID, "review", s.Name, "Replied on the PR to "+to.Author+where+": "+body)
 	return m.Store.Get(ctx, s.ID)
 }
 
