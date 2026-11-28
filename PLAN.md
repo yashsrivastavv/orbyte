@@ -120,3 +120,48 @@ internal/config/       data dir, address
       Core waits on the user
 - [x] `orbyte peek <name>` to read any agent's terminal (used by Core)
 - [x] Skip QA and/or Review per plan (`--skip`, `orbyte plan skip`, checkboxes in the app)
+- [x] Needs-you with a reason: Claude's notification type and the tool and command it wants;
+      answer permission prompts from the app
+- [x] Reliable send (bracketed paste, Enter retried if the text is still in Claude's input box)
+- [x] Per-agent history: messages and who sent them, hand-offs, PR, CI, review, conflicts
+- [x] Mission page: pipeline, needs-you panel, hand-offs, cleaned terminal with a Claude-style prompt
+- [x] PR/MR comments the agent-orchestrator way: one message per comment, gh/glab replies in the
+      thread, resolved threads done, the PR author's in-thread replies ignored
+- [x] Review agent posts findings on the PR as inline comments (`orbyte pr comment`)
+- [x] Redesign (Geist, light and dark themes), Needs you list, fixed non-scrolling layout,
+      Missions button and Core's own card
+- [x] Archive, restore and delete agents; drag a Dev card onto QA or Review & CI
+- [x] Settings page saved by the daemon (`~/.orbyte/settings.json`), shell variables win, no tokens
+- [x] Translucent macOS window that follows the theme; restart from Settings
+
+## Still open (Nov 2026)
+
+Phase 0–2
+- [ ] A week of daily use on real repos; fix what breaks (in progress)
+- [ ] Verify on a Mac: translucent window, Restart from Settings, 960x600 minimum size
+- [ ] Verify against real Claude Code: the input-box Enter retry, gh replies in PR threads
+- [ ] Automatic Jira intake (opt-in): new tickets matching the JQL go to Core to plan
+- [ ] CI for ORBYTE itself (go vet, go test -race on Linux and macOS)
+- [ ] SQLite store (deferred; JSON is enough for one person)
+- [ ] From the redesign canvas, not built: search, filters, list view, Activity, Pause,
+      Tests and Diff tabs
+
+Phase 3 · Phone
+- [ ] Desktop notifications when something needs you (macOS)
+- [ ] Remote access: a second, authenticated listener (pairing code, token), reachable over
+      Tailscale or similar; the loopback API stays as it is
+- [ ] Phone screens from the canvas (Inbox, Mission, Merge) on that listener
+- [ ] Push notifications (ntfy) for needs-you, CI failures and ready-to-merge
+- [ ] Approve plans, answer permission prompts and open the merge from the phone
+
+Phase 4 · QA hands
+- [ ] Preview environment per mission (docker compose, a free port per mission, torn down on merge)
+- [ ] QA agent runs e2e tests against the preview and posts results on the PR
+- [ ] Tests and Diff tabs on the mission page
+- [ ] Multi-repo missions (one ticket, PRs in several repos, merged together)
+
+Phase 5 · Launch
+- [ ] Release builds (macOS arm64/x86_64, Linux) and a Homebrew tap
+- [ ] Signed and notarized Mac app (needs an Apple Developer ID)
+- [ ] `orbyte doctor`: checks tmux, Claude Code, trust setup, gh/glab, Jira
+- [ ] First-run guide in the app; docs site; demo video; anonymous opt-in metrics
