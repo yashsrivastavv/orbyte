@@ -407,6 +407,58 @@ func (m Manager) QA(ctx context.Context, devRef, name, extra string) (domain.Ses
 
 // Handoff starts a QA or Review agent on a copy of a Dev agent's branch.
 // task, when set, is the specific assignment (e.g. from an approved plan).
+// HandOver gives a Dev agent's work to QA or Review the way a person asks for
+// it (dropping a card, orbyte qa/review): if a QA or Review agent of the same
+// role is already on that Dev agent's work, it is asked to look again instead
+// of a second one starting. fresh always starts a new one. reused reports
+// which happened.
+func (m Manager) HandOver(ctx context.Context, devRef string, role domain.Role, name, extra string, fresh bool) (x domain.Session, reused bool, err error) {
+	dev, err := m.Resolve(ctx, devRef)
+	if err != nil {
+		return domain.Session{}, false, err
+	}
+	if !fresh && name == "" {
+		if cur, ok := m.activeChecker(ctx, dev.ID, role); ok {
+			var b strings.Builder
+			fmt.Fprintf(&b, "Look at %s's work again: its latest commits are on branch %s", dev.Name, dev.Branch)
+			if dev.PR != nil {
+				fmt.Fprintf(&b, " (%s)", dev.PR.URL)
+			}
+			fmt.Fprintf(&b, ". See what changed with: git log %s and git diff HEAD...%s.\n", dev.Branch, dev.Branch)
+			if role == domain.RoleQA {
+				b.WriteString("Run your tests against it again and report to " + dev.Name + " the same way as before.")
+			} else {
+				b.WriteString("Review the new changes and post findings and your verdict the same way as before.")
+			}
+			if e := strings.TrimSpace(extra); e != "" {
+				b.WriteString("\n\nAdditional instructions:\n" + e)
+			}
+			x, err := m.SendFrom(ctx, string(cur.ID), dev.Name, b.String())
+			if err == nil {
+				m.Lifecycle.AddEvent(ctx, dev.ID, "handoff", "", "Asked "+cur.Name+" ("+role.Label()+") to look again")
+			}
+			return x, true, err
+		}
+	}
+	x, err = m.Handoff(ctx, dev.Name, role, name, extra, "")
+	return x, false, err
+}
+
+// activeChecker finds a running QA or Review agent already on dev's work.
+func (m Manager) activeChecker(ctx context.Context, dev domain.SessionID, role domain.Role) (domain.Session, bool) {
+	all, err := m.Store.List(ctx)
+	if err != nil {
+		return domain.Session{}, false
+	}
+	for i := len(all) - 1; i >= 0; i-- {
+		s := all[i]
+		if s.ReviewOf == dev && s.Role == role && !s.Terminated && !s.Archived && s.Activity != domain.ActivityExited {
+			return s, true
+		}
+	}
+	return domain.Session{}, false
+}
+
 func (m Manager) Handoff(ctx context.Context, devRef string, role domain.Role, name, extra, task string) (domain.Session, error) {
 	dev, err := m.Resolve(ctx, devRef)
 	if err != nil {

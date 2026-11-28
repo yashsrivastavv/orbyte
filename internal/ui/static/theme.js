@@ -16,5 +16,13 @@
     root.classList.add("desktop");
     if (glass !== "off") root.classList.add("glass");
     try { app.postMessage({ theme: t }); } catch (e) { /* older app */ }
+    // The web view's own menu (Reload, Back) does not belong in an app;
+    // keep right-click for copy and paste in text.
+    document.addEventListener("contextmenu", (e) => {
+      const el = e.target instanceof Element ? e.target : null;
+      const editable = el && el.closest("input, textarea, [contenteditable]");
+      const selected = String(window.getSelection ? window.getSelection() : "").trim() !== "";
+      if (!editable && !selected) e.preventDefault();
+    });
   }
 })();

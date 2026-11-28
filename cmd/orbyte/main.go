@@ -59,7 +59,7 @@ Usage:
       --mission <key> label the session with a ticket key without fetching it
   orbyte jira ls [--jql "<query>"]     list Jira tickets ready for the crew
   orbyte review <dev> ["focus"] [--name N]
-  orbyte qa <dev> ["focus"] [--name N] start a Review or QA agent on a Dev agent's branch;
+  orbyte qa <dev> ["focus"] [--name N] [--new] start a Review or QA agent on a Dev agent's branch;
                                        it sends its findings to that Dev agent
   orbyte plan start [--repo path] [--issue KEY] [--skip qa,review] [--force] ["task"]
                                        a planner reads the ticket and code and proposes tasks
@@ -188,20 +188,25 @@ func run(args []string) error {
 	case "review", "qa":
 		fs := flag.NewFlagSet(cmd, flag.ContinueOnError)
 		name := fs.String("name", "", "reviewer name (default: next free Review name)")
+		fresh := fs.Bool("new", false, "start another agent even if one is already on this work")
 		pos, err := parseInterspersed(fs, rest)
 		if err != nil {
 			return err
 		}
 		if len(pos) == 0 {
-			return usageError{`usage: orbyte ` + cmd + ` <dev> ["what to focus on"] [--name N]`}
+			return usageError{`usage: orbyte ` + cmd + ` <dev> ["what to focus on"] [--name N] [--new]`}
 		}
-		s, err := c.Handoff(ctx, pos[0], cmd, *name, strings.Join(pos[1:], " "))
+		s, err := c.Handoff(ctx, pos[0], cmd, *name, strings.Join(pos[1:], " "), *fresh)
 		if err != nil {
 			return err
 		}
 		verb := "reviewing"
 		if cmd == "qa" {
 			verb = "testing"
+		}
+		if s.Reused {
+			fmt.Printf("%s (%s) was already on %s's work: asked it to look again. Use --new for another agent.\n", s.Name, s.RoleLabel, pos[0])
+			return nil
 		}
 		fmt.Printf("%s (%s) is %s %s's work on %s\n  watch: orbyte attach %s\n", s.Name, s.RoleLabel, verb, pos[0], s.Branch, s.Name)
 		return nil

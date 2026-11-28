@@ -160,7 +160,10 @@ in place, plans to review, and PRs ready to merge. The **Light / Dark** switch a
 changes the theme; ORBYTE follows your system setting until you pick one.
 
 Drag a Dev card onto **QA** to hand its work to a QA agent, or onto **Review & CI** to start a review
-(the same as Hand to QA and Start review in the mission's menu). Finished agents can be archived, one
+(the same as Hand to QA and Start review in the mission's menu). If a QA or Review agent is already on
+that work, it is asked to look again rather than a second one starting (`orbyte qa Forge --new` starts
+another on purpose), and letting go of a card in its own column does nothing. QA and Review cards say
+whose work they check ("Testing Forge's work"). Finished agents can be archived, one
 at a time from the mission's menu or all at once with **Archive all** on the Done column; **Archived**
 in the sidebar lists them to restore or delete. Deleting removes an agent's history from ORBYTE for
 good; its git branch stays. From the CLI: `orbyte archive`, `orbyte unarchive`, `orbyte rm
@@ -170,6 +173,19 @@ Click a card to open its mission: whose hands it is in, the pipeline from plan t
 
 <p align="center">
   <img src="assets/ui-mission.png" alt="Mission view for PAY-142: Sentry asks to run docker compose up, with Deny, Allow always and Allow once buttons, the six-step pipeline, Sentry's terminal and the hand-offs" width="100%">
+</p>
+
+### Terminal and Chat views
+
+Each agent's panel has two views of the same running Claude Code session. **Terminal** is the live
+screen, as in Claude Code. **Chat** reads the session's transcript and shows it like the Claude app:
+the task, every message (labelled You, ORBYTE or the agent that sent it), Claude's replies, and
+each tool call as one line you can open for its output. Switching is instant and changes nothing in
+the agent; the app remembers which view you use. Pickers such as `/model` and permission menus are
+answered with the buttons under either view.
+
+<p align="center">
+  <img src="assets/ui-chat.png" alt="Anvil's mission in the Chat view: Claude's plan with a code block, Edited and Ran tool lines, a PR comment from the user, and Claude's reply" width="100%">
 </p>
 
 ### Typing to an agent

@@ -74,7 +74,8 @@ type Server struct {
 	// read from inside it.
 	ClaudeDir string
 
-	feed coreFeed
+	feed  coreFeed
+	chats chatCache
 
 	// Plans runs the Core planning flow; nil disables it.
 	Plans *planner.Manager
@@ -163,6 +164,13 @@ func (s *Server) dto(x domain.Session) SessionDTO {
 		d.Watch = s.Observer.Watch(x.ID)
 	}
 	return d
+}
+
+// HandoffDTO is a hand-off's answer: the QA or Review agent, and whether it
+// was already on the work (asked to look again) rather than newly started.
+type HandoffDTO struct {
+	SessionDTO
+	Reused bool `json:"reused,omitempty"`
 }
 
 type errorBody struct {
@@ -462,11 +470,15 @@ func (s *Server) Handler() http.Handler {
 	})
 	s.planRoutes(mux)
 	s.settingsRoutes(mux)
+	s.chatRoutes(mux)
 	if s.UI != nil {
 		mux.Handle("GET /", s.UI)
 	}
 	mux.HandleFunc("POST /api/v1/sessions/{ref}/handoff", func(w http.ResponseWriter, r *http.Request) {
-		var req struct{ Role, Name, Instructions string }
+		var req struct {
+			Role, Name, Instructions string
+			New                      bool // start another agent even if one is on it
+		}
 		if err := decode(r, &req); err != nil {
 			writeErr(w, err)
 			return
@@ -476,13 +488,18 @@ func (s *Server) Handler() http.Handler {
 			writeErr(w, err)
 			return
 		}
-		x, err := s.Sessions.Handoff(r.Context(), r.PathValue("ref"), role, req.Name, req.Instructions, "")
+		x, reused, err := s.Sessions.HandOver(r.Context(), r.PathValue("ref"), role, req.Name, req.Instructions, req.New)
 		if err != nil {
 			writeErr(w, err)
 			return
 		}
+		if reused {
+			s.Log.Info("hand-off reused", "agent", x.Name, "role", x.Role, "of", x.ReviewOf)
+			writeJSON(w, 200, HandoffDTO{SessionDTO: s.dto(x), Reused: true})
+			return
+		}
 		s.Log.Info("hand-off started", "agent", x.Name, "role", x.Role, "of", x.ReviewOf)
-		writeJSON(w, 201, s.dto(x))
+		writeJSON(w, 201, HandoffDTO{SessionDTO: s.dto(x)})
 	})
 	mux.HandleFunc("POST /api/v1/sessions/{ref}/review", func(w http.ResponseWriter, r *http.Request) {
 		var req struct{ Name, Instructions string }
@@ -528,6 +545,11 @@ func (s *Server) Handler() http.Handler {
 		if err := decode(r, &req); err != nil {
 			writeErr(w, err)
 			return
+		}
+		if req.TranscriptPath != "" && s.ClaudeDir != "" {
+			if abs, err := usage.Inside(s.ClaudeDir, req.TranscriptPath); err == nil {
+				_ = s.Sessions.Lifecycle.SetTranscript(r.Context(), domain.SessionID(req.SessionID), abs)
+			}
 		}
 		a, attention, ok := claudecode.Interpret(req.Event, req.Detail)
 		if !ok {

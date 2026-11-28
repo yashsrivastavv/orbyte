@@ -65,18 +65,47 @@ func TestReviewAgentStartsOnDevBranch(t *testing.T) {
 			t.Fatalf("reviewer prompt missing %q:\n%s", want, lens.Prompt)
 		}
 	}
-	sentry, err := c.Handoff(ctx, "Forge", "qa", "", "")
+	sentry, err := c.Handoff(ctx, "Forge", "qa", "", "", false)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if sentry.Name != "Sentry" || sentry.Role != domain.RoleQA || sentry.ReviewOf != forge.ID ||
+	if sentry.Reused || sentry.Name != "Sentry" || sentry.Role != domain.RoleQA || sentry.ReviewOf != forge.ID ||
 		!strings.Contains(sentry.Prompt, "Test the work of Forge") || !strings.Contains(sentry.Prompt, "all tests pass") {
 		t.Fatalf("qa agent %+v", sentry.Session)
 	}
-	if _, err := c.Handoff(ctx, "Forge", "dev", "", ""); err == nil {
+	// A second drop on QA asks Sentry to look again; it does not start a copy.
+	again, err := c.Handoff(ctx, "Forge", "qa", "", "", false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !again.Reused || again.ID != sentry.ID {
+		t.Fatalf("second hand-off should reuse Sentry: %+v", again)
+	}
+	if ev := again.Events[len(again.Events)-1]; ev.From != "Forge" || !strings.Contains(ev.Text, "Look at Forge's work again") {
+		t.Fatalf("look-again message %+v", ev)
+	}
+	if n, _ := c.List(ctx); countRole(n, domain.RoleQA) != 1 {
+		t.Fatalf("want one QA agent, have %d", countRole(n, domain.RoleQA))
+	}
+	// --new starts another one on purpose.
+	second, err := c.Handoff(ctx, "Forge", "qa", "", "", true)
+	if err != nil || second.Reused || second.ID == sentry.ID {
+		t.Fatalf("--new should start another QA agent: %+v %v", second, err)
+	}
+	if _, err := c.Handoff(ctx, "Forge", "dev", "", "", false); err == nil {
 		t.Fatal("hand-off to dev should be refused")
 	}
 	if _, err := c.Review(ctx, "nobody", "", ""); err == nil {
 		t.Fatal("unknown dev should fail")
 	}
+}
+
+func countRole(all []daemon.SessionDTO, r domain.Role) int {
+	n := 0
+	for _, s := range all {
+		if s.Role == r {
+			n++
+		}
+	}
+	return n
 }

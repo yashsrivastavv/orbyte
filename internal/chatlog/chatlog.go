@@ -1,0 +1,368 @@
+// Package chatlog turns a Claude Code transcript (the JSONL file Claude Code
+// writes under ~/.claude/projects) into a conversation a person can read:
+// messages, Claude's replies, and each tool call with its result. It is the
+// Chat view of an agent whose Terminal view is the live tmux screen; both show
+// the same running Claude Code session.
+package chatlog
+
+import (
+	"bytes"
+	"encoding/json"
+	"io"
+	"os"
+	"regexp"
+	"strconv"
+	"strings"
+	"sync"
+	"time"
+)
+
+// Item is one entry of the conversation.
+type Item struct {
+	// Kind is "user" (a message typed or sent to the agent), "assistant"
+	// (Claude's text), "tool" (a tool call and its result) or "note" (a slash
+	// command, its output, an interruption, a compaction).
+	Kind   string    `json:"kind"`
+	Text   string    `json:"text,omitempty"`
+	Tool   string    `json:"tool,omitempty"`
+	Input  string    `json:"input,omitempty"`  // the call in one line
+	Result string    `json:"result,omitempty"` // the start of the tool's output
+	Error  bool      `json:"error,omitempty"`
+	Done   bool      `json:"done,omitempty"` // the tool has answered
+	At     time.Time `json:"at,omitempty"`
+	// From is who sent a user message ("You", "ORBYTE", an agent's name);
+	// filled in by the daemon, which knows who sent what.
+	From string `json:"from,omitempty"`
+	// Task marks the agent's first message: the task it was started with.
+	Task bool `json:"task,omitempty"`
+
+	toolID, msgID string
+}
+
+const (
+	maxText   = 20000
+	maxResult = 4000
+	maxItems  = 2000
+)
+
+// Log reads one transcript incrementally: each Update parses only what was
+// appended since the last one.
+type Log struct {
+	mu      sync.Mutex
+	path    string
+	off     int64
+	partial []byte
+	items   []Item
+	tools   map[string]int
+	rev     int64
+}
+
+// Update reads what path gained since the last call. A different path (after
+// /clear Claude Code starts a new file) or a shorter file starts over.
+func (l *Log) Update(path string) error {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	f, err := os.Open(path)
+	if err != nil {
+		return err
+	}
+	defer f.Close()
+	fi, err := f.Stat()
+	if err != nil {
+		return err
+	}
+	if path != l.path || fi.Size() < l.off {
+		l.path, l.off, l.partial, l.items, l.tools = path, 0, nil, nil, map[string]int{}
+		l.rev++
+	}
+	if fi.Size() == l.off {
+		return nil
+	}
+	if _, err := f.Seek(l.off, io.SeekStart); err != nil {
+		return err
+	}
+	buf, err := io.ReadAll(io.LimitReader(f, fi.Size()-l.off))
+	if err != nil {
+		return err
+	}
+	l.off += int64(len(buf))
+	data := append(l.partial, buf...)
+	last := bytes.LastIndexByte(data, '\n')
+	if last < 0 {
+		l.partial = data
+		return nil
+	}
+	l.partial = append([]byte(nil), data[last+1:]...)
+	for _, line := range bytes.Split(data[:last], []byte{'\n'}) {
+		if len(bytes.TrimSpace(line)) > 0 {
+			l.line(line)
+		}
+	}
+	if len(l.items) > maxItems {
+		drop := len(l.items) - maxItems
+		l.items = append([]Item(nil), l.items[drop:]...)
+		for id, i := range l.tools {
+			if i < drop {
+				delete(l.tools, id)
+			} else {
+				l.tools[id] = i - drop
+			}
+		}
+	}
+	l.rev++
+	return nil
+}
+
+// Snapshot returns a copy of the last max items and a revision that changes
+// whenever they do.
+func (l *Log) Snapshot(max int) ([]Item, int64, bool) {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	items := l.items
+	more := false
+	if max > 0 && len(items) > max {
+		items, more = items[len(items)-max:], true
+	}
+	return append([]Item(nil), items...), l.rev, more
+}
+
+// Rev is the current revision.
+func (l *Log) Rev() int64 {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	return l.rev
+}
+
+type entry struct {
+	Type             string          `json:"type"`
+	Subtype          string          `json:"subtype"`
+	IsSidechain      bool            `json:"isSidechain"`
+	IsMeta           bool            `json:"isMeta"`
+	IsCompactSummary bool            `json:"isCompactSummary"`
+	Timestamp        time.Time       `json:"timestamp"`
+	Content          json.RawMessage `json:"content"`
+	Message          *struct {
+		ID      string          `json:"id"`
+		Content json.RawMessage `json:"content"`
+	} `json:"message"`
+}
+
+type block struct {
+	Type      string          `json:"type"`
+	Text      string          `json:"text"`
+	ID        string          `json:"id"`
+	Name      string          `json:"name"`
+	Input     map[string]any  `json:"input"`
+	ToolUseID string          `json:"tool_use_id"`
+	Content   json.RawMessage `json:"content"`
+	IsError   bool            `json:"is_error"`
+}
+
+func (l *Log) line(raw []byte) {
+	var e entry
+	if json.Unmarshal(raw, &e) != nil || e.IsSidechain {
+		return
+	}
+	switch e.Type {
+	case "system":
+		if e.Subtype == "compact_boundary" {
+			l.add(Item{Kind: "note", Text: "Conversation compacted", At: e.Timestamp})
+		}
+	case "user":
+		if e.IsMeta || e.Message == nil {
+			return
+		}
+		if e.IsCompactSummary {
+			l.add(Item{Kind: "note", Text: "Earlier conversation summarized for Claude", At: e.Timestamp})
+			return
+		}
+		var s string
+		if json.Unmarshal(e.Message.Content, &s) == nil {
+			l.userText(s, e.Timestamp)
+			return
+		}
+		var blocks []block
+		if json.Unmarshal(e.Message.Content, &blocks) != nil {
+			return
+		}
+		for _, b := range blocks {
+			switch b.Type {
+			case "text":
+				l.userText(b.Text, e.Timestamp)
+			case "image":
+				l.add(Item{Kind: "user", Text: "[image]", At: e.Timestamp})
+			case "tool_result":
+				if i, ok := l.tools[b.ToolUseID]; ok {
+					l.items[i].Result = clip(resultText(b.Content), maxResult)
+					l.items[i].Error = b.IsError
+					l.items[i].Done = true
+				}
+			}
+		}
+	case "assistant":
+		if e.Message == nil {
+			return
+		}
+		var blocks []block
+		if json.Unmarshal(e.Message.Content, &blocks) != nil {
+			return
+		}
+		for _, b := range blocks {
+			switch b.Type {
+			case "text":
+				t := strings.TrimSpace(b.Text)
+				if t == "" || t == "(no content)" {
+					continue
+				}
+				// One reply can arrive as several lines (one per block).
+				if n := len(l.items); n > 0 && l.items[n-1].Kind == "assistant" && l.items[n-1].msgID == e.Message.ID && e.Message.ID != "" {
+					l.items[n-1].Text = clip(l.items[n-1].Text+"\n\n"+t, maxText)
+					continue
+				}
+				l.add(Item{Kind: "assistant", Text: clip(t, maxText), At: e.Timestamp, msgID: e.Message.ID})
+			case "tool_use":
+				l.add(Item{Kind: "tool", Tool: b.Name, Input: summarize(b.Name, b.Input), At: e.Timestamp, toolID: b.ID})
+				l.tools[b.ID] = len(l.items) - 1
+			}
+		}
+	}
+}
+
+func (l *Log) add(it Item) { l.items = append(l.items, it) }
+
+var (
+	ansiRE     = regexp.MustCompile(`\x1b\[[0-9;?]*[A-Za-z]`)
+	reminderRE = regexp.MustCompile(`(?s)<system-reminder>.*?</system-reminder>`)
+	tagRE      = func(tag string) *regexp.Regexp {
+		return regexp.MustCompile(`(?s)<` + tag + `>(.*?)</` + tag + `>`)
+	}
+	cmdNameRE   = tagRE("command-name")
+	cmdArgsRE   = tagRE("command-args")
+	stdoutRE    = tagRE("local-command-stdout")
+	stderrRE    = tagRE("local-command-stderr")
+	bashInRE    = tagRE("bash-input")
+	bashOutRE   = tagRE("bash-stdout")
+	bashErrRE   = tagRE("bash-stderr")
+	interruptRE = regexp.MustCompile(`^\[Request interrupted by user`)
+)
+
+func inner(re *regexp.Regexp, s string) (string, bool) {
+	m := re.FindStringSubmatch(s)
+	if m == nil {
+		return "", false
+	}
+	return strings.TrimSpace(ansiRE.ReplaceAllString(m[1], "")), true
+}
+
+func (l *Log) userText(s string, at time.Time) {
+	s = strings.TrimSpace(reminderRE.ReplaceAllString(s, ""))
+	if s == "" {
+		return
+	}
+	if name, ok := inner(cmdNameRE, s); ok {
+		args, _ := inner(cmdArgsRE, s)
+		l.add(Item{Kind: "note", Text: strings.TrimSpace(name + " " + args), At: at})
+		return
+	}
+	if out, ok := inner(stdoutRE, s); ok {
+		if out != "" {
+			l.add(Item{Kind: "note", Text: clip(out, maxResult), At: at})
+		}
+		return
+	}
+	if out, ok := inner(stderrRE, s); ok {
+		if out != "" {
+			l.add(Item{Kind: "note", Text: clip(out, maxResult), Error: true, At: at})
+		}
+		return
+	}
+	if cmd, ok := inner(bashInRE, s); ok {
+		l.add(Item{Kind: "tool", Tool: "Shell", Input: cmd, At: at})
+		return
+	}
+	if out, ok := inner(bashOutRE, s); ok {
+		errOut, _ := inner(bashErrRE, s)
+		if n := len(l.items); n > 0 && l.items[n-1].Tool == "Shell" && !l.items[n-1].Done {
+			l.items[n-1].Result = clip(strings.TrimSpace(out+"\n"+errOut), maxResult)
+			l.items[n-1].Error = errOut != ""
+			l.items[n-1].Done = true
+		}
+		return
+	}
+	if interruptRE.MatchString(s) {
+		l.add(Item{Kind: "note", Text: "Interrupted", At: at})
+		return
+	}
+	first := true
+	for _, it := range l.items {
+		if it.Kind == "user" {
+			first = false
+			break
+		}
+	}
+	l.add(Item{Kind: "user", Text: clip(s, maxText), At: at, Task: first})
+}
+
+func resultText(raw json.RawMessage) string {
+	var s string
+	if json.Unmarshal(raw, &s) == nil {
+		return strings.TrimSpace(ansiRE.ReplaceAllString(s, ""))
+	}
+	var parts []block
+	if json.Unmarshal(raw, &parts) != nil {
+		return ""
+	}
+	var out []string
+	for _, p := range parts {
+		switch p.Type {
+		case "text":
+			out = append(out, p.Text)
+		case "image":
+			out = append(out, "[image]")
+		}
+	}
+	return strings.TrimSpace(ansiRE.ReplaceAllString(strings.Join(out, "\n"), ""))
+}
+
+// summarize shows a tool call in one line: the file, command, pattern or
+// description it was given.
+func summarize(tool string, in map[string]any) string {
+	str := func(k string) string {
+		v, _ := in[k].(string)
+		return strings.Join(strings.Fields(v), " ")
+	}
+	switch tool {
+	case "TodoWrite":
+		if todos, ok := in["todos"].([]any); ok {
+			return plural(len(todos), "item")
+		}
+	case "Task", "Agent":
+		if d := str("description"); d != "" {
+			return d
+		}
+	}
+	for _, k := range []string{"command", "file_path", "notebook_path", "url", "pattern", "path", "query", "description", "skill", "prompt"} {
+		if v := str(k); v != "" {
+			return clip(v, 240)
+		}
+	}
+	return ""
+}
+
+func plural(n int, w string) string {
+	if n == 1 {
+		return "1 " + w
+	}
+	return strconv.Itoa(n) + " " + w + "s"
+}
+
+func clip(s string, n int) string {
+	if len(s) <= n {
+		return s
+	}
+	cut := n
+	for cut > 0 && cut < len(s) && s[cut]&0xC0 == 0x80 { // not mid-rune
+		cut--
+	}
+	return s[:cut] + "\n…"
+}

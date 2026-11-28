@@ -84,6 +84,15 @@ function title(s) {
   return t || "(no task)";
 }
 
+// A QA or Review card names whose work it checks, so it does not read as a
+// copy of the Dev card (the task title goes underneath).
+function cardTitle(s) {
+  if (!s.reviewOf) return title(s);
+  const dev = sessions.find((x) => x.id === s.reviewOf);
+  const who = dev ? dev.name : "the Dev agent";
+  return (s.role === "qa" ? "Testing " : "Reviewing ") + who + "'s work";
+}
+
 function fmtTok(n) {
   if (!n) return "0";
   if (n < 1000) return String(n);
@@ -157,7 +166,7 @@ function needItems() {
 // leave the board, the crew and the Needs you list.
 function visible() { return sessions.filter((s) => !s.archived); }
 
-let dragId = null, renderPending = false;
+let dragId = null, dragFrom = null, renderPending = false;
 
 function render() {
   // Re-rendering mid-drag would drop the card being dragged.
@@ -447,7 +456,8 @@ function card(s) {
   const el = h("button", { class: "card" + (d.you ? " attn" : ""), type: "button", onclick: () => openDrawer(s.id),
     draggable: s.role === "dev" && !s.terminated ? "true" : null, title: s.role === "dev" && !s.terminated ? "Drag onto QA or Review & CI to hand it over" : null },
     h("span", { class: "key", title: s.repoPath }, (s.mission || s.name) + " · " + repoName(s.repoPath) + (pr ? " · " + (pr.provider === "gitlab" ? "MR " : "PR ") + prLabel(pr) : "")),
-    h("span", { class: "ttl" }, title(s)),
+    h("span", { class: "ttl" }, cardTitle(s)),
+    s.reviewOf ? h("span", { class: "sub" }, title(s)) : null,
     tag,
     s.status === "needs_input" && s.attention ? h("span", { class: "why" }, s.attention) : null,
     s.watch && s.watch.held ? h("span", { class: "why" }, s.watch.held) : null,
@@ -459,11 +469,12 @@ function card(s) {
   if (el.draggable) {
     el.addEventListener("dragstart", (e) => {
       dragId = s.id;
+      dragFrom = column(s);
       e.dataTransfer.effectAllowed = "copy";
       e.dataTransfer.setData("text/plain", s.name);
       el.classList.add("dragging");
       $("board").classList.add("dragging");
-      for (const c of $("board").querySelectorAll(".col")) c.classList.toggle("drop-ok", !!DROP[c.dataset.col]);
+      for (const c of $("board").querySelectorAll(".col")) c.classList.toggle("drop-ok", !!DROP[c.dataset.col] && c.dataset.col !== dragFrom);
     });
     el.addEventListener("dragend", endDrag);
   }
@@ -479,6 +490,7 @@ const DROP = {
 
 function endDrag() {
   dragId = null;
+  dragFrom = null;
   const b = $("board");
   b.classList.remove("dragging");
   for (const c of b.querySelectorAll(".col")) c.classList.remove("drop-ok", "drop-over");
@@ -488,7 +500,9 @@ function endDrag() {
 
 function wireDrop(col, role) {
   col.addEventListener("dragover", (e) => {
-    if (!dragId) return;
+    // A card's own column is not a drop target: letting go of a card where it
+    // already is must not start anything.
+    if (!dragId || col.dataset.col === dragFrom) return;
     e.preventDefault();
     e.dataTransfer.dropEffect = "copy";
     col.classList.add("drop-over");
@@ -496,9 +510,9 @@ function wireDrop(col, role) {
   col.addEventListener("dragleave", (e) => { if (!col.contains(e.relatedTarget)) col.classList.remove("drop-over"); });
   col.addEventListener("drop", (e) => {
     e.preventDefault();
-    const id = dragId;
+    const id = dragId, from = dragFrom;
     endDrag();
-    if (id) handOver(id, role);
+    if (id && from !== col.dataset.col) handOver(id, role);
   });
 }
 
@@ -508,9 +522,12 @@ function handOver(id, role) {
   const what = role === "qa" ? "QA" : "a review";
   const go = async () => {
     const x = await api("POST", `/api/v1/sessions/${s.id}/handoff`, { role });
-    flash(x.name + " (" + x.roleLabel + ") picked up " + (s.mission || s.name + "'s work"));
+    flash(x.reused ? x.name + " was already on " + s.name + "'s work: asked it to look again"
+      : x.name + " (" + x.roleLabel + ") picked up " + (s.mission || s.name + "'s work"));
   };
-  if (s.status === "working" || s.status === "starting") {
+  // Already being checked: the agent on it is asked to look again, no copy.
+  const already = sessions.some((x) => x.reviewOf === s.id && x.role === role && !x.terminated && !x.archived && x.activity !== "exited");
+  if (!already && (s.status === "working" || s.status === "starting")) {
     modal("Hand " + s.name + "'s work to " + what + "?", [
       h("p", {}, s.name + " is still working. " + (role === "qa" ? "QA" : "The reviewer") + " starts from what " + s.name + " has committed so far, on branch " + s.branch + "."),
     ], role === "qa" ? "Hand to QA" : "Start review", go);
@@ -578,12 +595,14 @@ function openDrawer(id) {
   showPage("mission");
   fillDrawer();
   pollScreen();
+  setView(view);
 }
 
 function closeDrawer() {
   openId = null;
   showPage("board");
   clearTimeout(screenTimer);
+  clearTimeout(chatTimer);
   render();
 }
 
@@ -735,7 +754,7 @@ function fillDrawer() {
       h("span", { class: "why" }, need.pr ? need.why : s.name + ": " + need.why),
       s.activityAt ? h("span", { class: "meta" }, ago(s.activityAt)) : null,
       ...(need.pr
-        ? [!missionGroup(s).some((x) => x.role === "review" && !x.terminated) ? h("button", { class: "btn", type: "button", onclick: () => act(() => api("POST", `/api/v1/sessions/${s.id}/handoff`, { role: "review" }), "Review started") }, "Start a review") : null,
+        ? [!missionGroup(s).some((x) => x.role === "review" && !x.terminated) ? h("button", { class: "btn", type: "button", onclick: () => handOver(s.id, "review") }, "Start a review") : null,
            h("a", { class: "btn btn-p", href: s.pr.url, target: "_blank", rel: "noopener" }, "Open " + prLabel(s.pr))]
         : need.permission
           ? [answerBtn(s, "Escape", "Deny"), answerBtn(s, "2", "Allow always"), answerBtn(s, "1", "Allow once", "btn-p")]
@@ -774,8 +793,8 @@ function fillDrawer() {
   const acts = [];
   if (!s.terminated && s.role === "dev" && !s.pr) acts.push(h("button", { type: "button", onclick: () => act(() => api("POST", `/api/v1/sessions/${s.id}/pr`, {}), "PR opened") }, "Open PR / MR"));
   if (!s.terminated && s.role === "dev") {
-    acts.push(h("button", { type: "button", onclick: () => act(() => api("POST", `/api/v1/sessions/${s.id}/handoff`, { role: "qa" }), "QA started") }, "Hand to QA"));
-    acts.push(h("button", { type: "button", onclick: () => act(() => api("POST", `/api/v1/sessions/${s.id}/handoff`, { role: "review" }), "Review started") }, "Start review"));
+    acts.push(h("button", { type: "button", onclick: () => handOver(s.id, "qa") }, "Hand to QA"));
+    acts.push(h("button", { type: "button", onclick: () => handOver(s.id, "review") }, "Start review"));
   }
   if (s.pr) acts.push(h("a", { href: s.pr.url, target: "_blank", rel: "noopener" }, "Open " + (s.pr.provider === "gitlab" ? "MR " : "PR ") + prLabel(s.pr)));
   if (!s.resident) acts.push(h("button", { type: "button", onclick: () => renameDialog(s) }, "Rename"));
@@ -801,11 +820,11 @@ function fillDrawer() {
   if (s.pr) for (const c of (s.pr.checks || []).filter((c) => c.failed)) facts.push(["Failed check", c.name]);
   $("d-facts").replaceChildren(...facts.flatMap(([k, v]) => [h("dt", {}, k), h("dd", {}, h("code", {}, v || "-"))]));
 
-  $("d-term-label").textContent = s.name + "'s terminal";
+  $("d-term-label").textContent = s.name;
   $("d-term-meta").replaceChildren(h("span", { class: "dot", style: "background: var(--" + (doing(s).you ? "acct" : doing(s).ok ? "ok" : "mu") + ")" }),
     " Claude Code" + (s.worktree ? " · worktree " : ""), s.worktree ? h("span", { class: "mono" }, s.worktree.split("/").slice(-1)[0]) : null);
   $("d-attach").hidden = s.terminated;
-  $("d-msg").placeholder = s.terminated ? s.name + " has stopped" : "Type to " + s.name + ", or a / command like in Claude Code";
+  $("d-msg").placeholder = s.terminated ? s.name + " has stopped" : view === "chat" ? "Message " + s.name + "…" : "Type to " + s.name + ", or a / command like in Claude Code";
   $("d-msg").disabled = s.terminated || s.activity === "exited";
 
   const u = s.usage || {};
@@ -818,6 +837,7 @@ function fillDrawer() {
     tiles.push(["Sent back", back + "×"]);
   }
   $("d-tiles").replaceChildren(...tiles.map(([k, v]) => h("div", { class: "stat" }, h("span", { class: "meta" }, k), h("b", {}, v))));
+  if (view === "chat") renderLive();
 }
 
 // Claude Code draws its input box between two horizontal rules, then a footer
@@ -900,6 +920,146 @@ async function pollScreen() {
     }
   } catch { /* the board shows connection errors */ }
   screenTimer = setTimeout(pollScreen, 1500);
+}
+
+// ----- Chat view -----
+// The same Claude Code session as the terminal, read from its transcript and
+// shown as messages: what was sent, Claude's replies, and each tool call.
+
+let view = store.get("orbyte.view", "terminal") === "chat" ? "chat" : "terminal";
+let chatTimer = null, chatRev = 0, chatFor = null;
+
+function setView(v) {
+  view = v;
+  store.set("orbyte.view", v);
+  $("v-term").setAttribute("aria-pressed", String(v === "terminal"));
+  $("v-chat").setAttribute("aria-pressed", String(v === "chat"));
+  $("d-term").hidden = v !== "terminal";
+  $("d-chat").hidden = v !== "chat";
+  clearTimeout(chatTimer);
+  if (openId) fillDrawer();
+  if (v === "chat" && openId) { chatRev = 0; pollChat(); }
+}
+
+async function pollChat() {
+  clearTimeout(chatTimer);
+  if (!openId || view !== "chat") return;
+  const id = openId;
+  if (chatFor !== id) { chatFor = id; chatRev = 0; $("d-chat").replaceChildren(); }
+  try {
+    const res = await api("GET", `/api/v1/sessions/${id}/chat?rev=${chatRev}`);
+    if (id !== openId) return;
+    if (!res.same) { chatRev = res.rev; renderChat(res); }
+    else renderLive();
+  } catch { /* the board shows connection errors */ }
+  chatTimer = setTimeout(pollChat, 1500);
+}
+
+function renderChat(res) {
+  const box = $("d-chat");
+  const atBottom = box.scrollHeight - box.scrollTop - box.clientHeight < 60 || !box.childElementCount;
+  const open = new Set([...box.querySelectorAll("details[open]")].map((d) => d.dataset.k));
+  const s = sessions.find((x) => x.id === openId);
+  const items = res.items || [];
+  const out = [];
+  if (res.more) out.push(h("div", { class: "c-more" }, "Earlier messages are in the terminal history."));
+  if (!items.length) out.push(h("div", { class: "c-empty" }, res.note || "No messages yet."));
+  items.forEach((it, i) => out.push(chatItem(it, i, s, open)));
+  out.push(h("div", { class: "c-live", id: "c-live" }));
+  box.replaceChildren(...out);
+  renderLive();
+  if (atBottom) box.scrollTop = box.scrollHeight;
+}
+
+function renderLive() {
+  const el = $("c-live");
+  const s = sessions.find((x) => x.id === openId);
+  if (!el || !s) return;
+  const d = doing(s);
+  const busy = s.status === "working" || s.status === "starting";
+  el.replaceChildren(...(busy || d.you ? [h("span", { class: "dot", style: "background: var(--" + (d.you ? "acct" : "ok") + ")" }),
+    d.you ? s.name + " is waiting on you" + (s.attention ? ": " + s.attention : "") : s.name + " is working…"] : []));
+}
+
+function chatItem(it, i, s, open) {
+  const when = it.at ? h("time", {}, clock(it.at)) : null;
+  if (it.kind === "assistant") {
+    return h("div", { class: "c-msg c-assistant" }, h("div", { class: "c-who" }, s ? s.name : "Claude", when), h("div", { class: "c-body" }, md(it.text)));
+  }
+  if (it.kind === "user") {
+    const from = it.from || "You";
+    const kind = from === "You" ? "" : from === "ORBYTE" || /^Plan /.test(from) ? " c-from-orbyte" : " c-from-agent";
+    const label = it.task ? "Task · from " + from : from;
+    const el = h("div", { class: "c-msg c-user" + kind + (it.task ? " c-task" : "") }, h("div", { class: "c-who" }, label, when), h("div", { class: "c-body" }, md(it.text)));
+    if (it.task && it.text.split("\n").length > 6) {
+      const t = h("button", { class: "linkish c-toggle", type: "button" }, "Show the whole task");
+      t.addEventListener("click", () => { const o = el.classList.toggle("open"); t.textContent = o ? "Show less" : "Show the whole task"; });
+      el.append(t);
+    }
+    return el;
+  }
+  if (it.kind === "tool") {
+    const k = String(i) + it.tool;
+    const color = !it.done ? "mu" : it.error ? "bad" : "ok";
+    const d = h("details", { class: "c-tool" + (it.error ? " bad" : ""), "data-k": k },
+      h("summary", {}, h("span", { class: "dot", style: "background: var(--" + color + ")" }), h("b", {}, toolName(it.tool)), it.input ? h("span", { class: "mono" }, it.input) : null),
+      it.result ? h("pre", {}, it.result) : h("pre", {}, it.done ? "(no output)" : "Running…"));
+    if (open.has(k)) d.open = true;
+    return d;
+  }
+  return h("div", { class: "c-note" + (it.error ? " bad" : "") }, it.text);
+}
+
+function toolName(t) {
+  return { Bash: "Ran", Read: "Read", Edit: "Edited", MultiEdit: "Edited", Write: "Wrote", Grep: "Searched", Glob: "Listed",
+    WebFetch: "Fetched", WebSearch: "Searched the web", TodoWrite: "Updated the to-do list", Task: "Started a sub-agent", Agent: "Started a sub-agent", Shell: "Shell" }[t] || t;
+}
+
+// A small, safe Markdown subset (built as DOM, never as HTML): paragraphs,
+// headings, lists, fenced code, `code` and **bold**.
+function md(text) {
+  const out = [];
+  const lines = String(text || "").replace(/\r/g, "").split("\n");
+  let para = [], list = null;
+  const flushPara = () => { if (para.length) { out.push(h("p", {}, ...inline(para.join("\n")))); para = []; } };
+  const flushList = () => { if (list) { out.push(list); list = null; } };
+  for (let i = 0; i < lines.length; i++) {
+    const l = lines[i];
+    const fence = l.match(/^\s*```/);
+    if (fence) {
+      flushPara(); flushList();
+      const code = [];
+      for (i++; i < lines.length && !/^\s*```/.test(lines[i]); i++) code.push(lines[i]);
+      out.push(h("pre", {}, h("code", {}, code.join("\n"))));
+      continue;
+    }
+    const head = l.match(/^#{1,6}\s+(.*)$/);
+    const bullet = l.match(/^\s*[-*•]\s+(.*)$/);
+    const num = l.match(/^\s*\d+[.)]\s+(.*)$/);
+    if (head) { flushPara(); flushList(); out.push(h("h4", {}, ...inline(head[1]))); }
+    else if (bullet || num) {
+      flushPara();
+      const tag = bullet ? "ul" : "ol";
+      if (!list || list.tagName.toLowerCase() !== tag) { flushList(); list = h(tag, {}); }
+      list.append(h("li", {}, ...inline((bullet || num)[1])));
+    } else if (!l.trim()) { flushPara(); flushList(); }
+    else { flushList(); para.push(l); }
+  }
+  flushPara(); flushList();
+  return out;
+}
+
+function inline(t) {
+  const parts = [];
+  const re = /`([^`]+)`|\*\*([^*]+)\*\*/g;
+  let last = 0, m;
+  while ((m = re.exec(t))) {
+    if (m.index > last) parts.push(t.slice(last, m.index));
+    parts.push(m[1] !== undefined ? h("code", {}, m[1]) : h("b", {}, m[2]));
+    last = re.lastIndex;
+  }
+  if (last < t.length) parts.push(t.slice(last));
+  return parts;
 }
 
 async function act(fn, done) {
@@ -1052,7 +1212,7 @@ function showPage(which) {
 }
 
 async function openSettings() {
-  if (openId) { openId = null; clearTimeout(screenTimer); }
+  if (openId) { openId = null; clearTimeout(screenTimer); clearTimeout(chatTimer); }
   showPage("settings");
   $("settings").replaceChildren(h("div", { class: "set-wrap" }, h("p", { class: "meta" }, "Loading settings…")));
   try {
@@ -1279,6 +1439,9 @@ $("theme-light").addEventListener("click", () => setTheme("light"));
 $("theme-dark").addEventListener("click", () => setTheme("dark"));
 setTheme(document.documentElement.getAttribute("data-theme") === "light" ? "light" : "dark");
 document.addEventListener("click", (e) => { const m = $("d-more"); if (m.open && !m.contains(e.target)) m.open = false; });
+$("v-term").addEventListener("click", () => setView("terminal"));
+$("v-chat").addEventListener("click", () => setView("chat"));
+
 $("d-send").addEventListener("submit", async (e) => {
   e.preventDefault();
   const msg = $("d-msg").value.trim();
@@ -1291,6 +1454,7 @@ $("d-send").addEventListener("submit", async (e) => {
     const i = sessions.findIndex((y) => y.id === x.id);
     if (i >= 0) { sessions[i] = x; fillDrawer(); }
     pollScreen();
+    if (view === "chat") setTimeout(pollChat, 400);
   } catch (err) { flash(err.message, true); }
   input.disabled = false;
   input.focus();

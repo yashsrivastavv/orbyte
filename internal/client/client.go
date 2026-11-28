@@ -10,6 +10,7 @@ import (
 	"net/http"
 	"net/url"
 	"os"
+	"strconv"
 	"time"
 
 	"github.com/yashsrivastavv/orbyte/internal/daemon"
@@ -215,9 +216,9 @@ func (c Client) Review(ctx context.Context, devRef, name, instructions string) (
 }
 
 // Handoff starts a QA or Review agent on a Dev agent's branch.
-func (c Client) Handoff(ctx context.Context, devRef, role, name, instructions string) (daemon.SessionDTO, error) {
-	var out daemon.SessionDTO
-	body := map[string]string{"role": role, "name": name, "instructions": instructions}
+func (c Client) Handoff(ctx context.Context, devRef, role, name, instructions string, fresh bool) (daemon.HandoffDTO, error) {
+	var out daemon.HandoffDTO
+	body := map[string]any{"role": role, "name": name, "instructions": instructions, "new": fresh}
 	return out, c.do(ctx, "POST", "/api/v1/sessions/"+esc(devRef)+"/handoff", body, &out)
 }
 
@@ -309,4 +310,10 @@ func (c Client) Screen(ctx context.Context, ref string) (string, error) {
 	var out struct{ Screen string }
 	err := c.do(ctx, "GET", "/api/v1/sessions/"+esc(ref)+"/screen", nil, &out)
 	return out.Screen, err
+}
+
+// Chat returns an agent's conversation; rev skips an unchanged one.
+func (c Client) Chat(ctx context.Context, ref string, rev int64) (daemon.ChatDTO, error) {
+	var out daemon.ChatDTO
+	return out, c.do(ctx, "GET", "/api/v1/sessions/"+esc(ref)+"/chat?rev="+strconv.FormatInt(rev, 10), nil, &out)
 }

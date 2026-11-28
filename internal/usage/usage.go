@@ -89,23 +89,9 @@ var ErrOutsideClaude = errors.New("transcript is not under ~/.claude")
 // ReadTranscript parses a transcript, but only a .jsonl file inside root
 // (normally ~/.claude), so the hook API cannot be used to read other files.
 func ReadTranscript(root, path string) (domain.Usage, error) {
-	abs, err := filepath.Abs(path)
+	abs, err := Inside(root, path)
 	if err != nil {
 		return domain.Usage{}, err
-	}
-	if resolved, err := filepath.EvalSymlinks(abs); err == nil {
-		abs = resolved
-	}
-	rootAbs, err := filepath.Abs(root)
-	if err != nil {
-		return domain.Usage{}, err
-	}
-	if resolved, err := filepath.EvalSymlinks(rootAbs); err == nil {
-		rootAbs = resolved
-	}
-	rel, err := filepath.Rel(rootAbs, abs)
-	if err != nil || strings.HasPrefix(rel, "..") || filepath.IsAbs(rel) || filepath.Ext(abs) != ".jsonl" {
-		return domain.Usage{}, ErrOutsideClaude
 	}
 	f, err := os.Open(abs)
 	if err != nil {
@@ -113,4 +99,58 @@ func ReadTranscript(root, path string) (domain.Usage, error) {
 	}
 	defer f.Close()
 	return Parse(f)
+}
+
+// Inside resolves path and checks it is a .jsonl file under root (normally
+// ~/.claude), so the API can never be used to read other files.
+func Inside(root, path string) (string, error) {
+	abs, err := filepath.Abs(path)
+	if err != nil {
+		return "", err
+	}
+	if resolved, err := filepath.EvalSymlinks(abs); err == nil {
+		abs = resolved
+	}
+	rootAbs, err := filepath.Abs(root)
+	if err != nil {
+		return "", err
+	}
+	if resolved, err := filepath.EvalSymlinks(rootAbs); err == nil {
+		rootAbs = resolved
+	}
+	rel, err := filepath.Rel(rootAbs, abs)
+	if err != nil || strings.HasPrefix(rel, "..") || filepath.IsAbs(rel) || filepath.Ext(abs) != ".jsonl" {
+		return "", ErrOutsideClaude
+	}
+	return abs, nil
+}
+
+// ProjectDir is where Claude Code keeps the transcripts of sessions started
+// in dir: ~/.claude/projects/<dir with every non-alphanumeric character as ->.
+func ProjectDir(root, dir string) string {
+	b := []byte(dir)
+	for i, c := range b {
+		if !(c >= 'a' && c <= 'z' || c >= 'A' && c <= 'Z' || c >= '0' && c <= '9') {
+			b[i] = '-'
+		}
+	}
+	return filepath.Join(root, "projects", string(b))
+}
+
+// Latest returns the most recently written transcript in dir, or "".
+func Latest(dir string) string {
+	entries, err := os.ReadDir(dir)
+	if err != nil {
+		return ""
+	}
+	best, bestT := "", int64(0)
+	for _, e := range entries {
+		if e.IsDir() || filepath.Ext(e.Name()) != ".jsonl" {
+			continue
+		}
+		if fi, err := e.Info(); err == nil && fi.ModTime().UnixNano() > bestT {
+			best, bestT = filepath.Join(dir, e.Name()), fi.ModTime().UnixNano()
+		}
+	}
+	return best
 }

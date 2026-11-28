@@ -200,6 +200,19 @@ func (m Manager) RecordConflict(ctx context.Context, id domain.SessionID, sha st
 	return err
 }
 
+// SetTranscript records the transcript the agent writes now, if it changed.
+func (m Manager) SetTranscript(ctx context.Context, id domain.SessionID, path string) error {
+	cur, err := m.Store.Get(ctx, id)
+	if err != nil || cur.Transcript == path {
+		return err
+	}
+	_, err = m.Store.Update(ctx, id, func(s *domain.Session) error {
+		s.Transcript = path
+		return nil
+	})
+	return err
+}
+
 // ApplyUsage records token usage read from one of the session's transcripts.
 func (m Manager) ApplyUsage(ctx context.Context, id domain.SessionID, transcript string, u domain.Usage) error {
 	_, err := m.Store.Update(ctx, id, func(s *domain.Session) error {

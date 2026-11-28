@@ -105,10 +105,15 @@
       <section class="panel term-panel" aria-labelledby="d-term-label">
         <div class="panel-bar">
           <h3 id="d-term-label">Terminal</h3>
+          <div class="seg-group" role="group" aria-label="View">
+            <button type="button" class="seg" id="v-term" aria-pressed="true" title="The live Claude Code terminal">Terminal</button>
+            <button type="button" class="seg" id="v-chat" aria-pressed="false" title="The same conversation as messages, like the Claude app">Chat</button>
+          </div>
           <span class="meta push" id="d-term-meta"></span>
         </div>
         <div class="stats" id="d-tiles"></div>
         <pre class="term" id="d-term"></pre>
+        <div class="chat" id="d-chat" hidden aria-live="polite"></div>
         <div class="keys" id="d-keys" hidden></div>
         <div class="draft" id="d-draft" hidden></div>
         <form class="prompt" id="d-send">
