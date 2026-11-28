@@ -62,7 +62,7 @@ func RolePrompt(name string, role domain.Role) string {
 	case domain.RoleQA:
 		return base + "Your job is quality: write and run tests that prove the change works, including edge cases. Do not rewrite product code yourself; when something fails, report the failing test, the command and the output clearly so the Dev agent can fix it."
 	case domain.RoleReview:
-		return base + "Your job is code review: read the diff, look for bugs, missing tests and risky changes, and write specific, actionable comments. Do not push code changes."
+		return base + "Your job is code review: read the diff, look for bugs, missing tests and risky changes, and write specific, actionable findings. Do not change, commit or push code. Deliver your findings to the Dev agent with `orbyte send <dev-name> \"...\"` as your task describes."
 	case domain.RoleCore:
 		return base + "You coordinate the crew. Do not write code yourself; break work into tasks and hand them to Dev, QA and Review agents."
 	default:

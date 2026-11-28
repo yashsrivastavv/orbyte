@@ -45,6 +45,7 @@ type PullRequest struct {
 	Draft      bool      `json:"draft"`
 	HeadSHA    string    `json:"headSha"`
 	CI         CIState   `json:"ci"`
+	Conflict   bool      `json:"conflict"` // cannot merge cleanly into the base branch
 	Checks     []Check   `json:"checks,omitempty"`
 	ObservedAt time.Time `json:"observedAt"`
 }
@@ -72,4 +73,14 @@ func (p PullRequest) CIFailureSignature() string {
 		parts = append(parts, c.ID+":"+c.Name)
 	}
 	return strings.Join(parts, "|")
+}
+
+// ReviewComment is a review remark on a PR/MR that the owning agent should address.
+type ReviewComment struct {
+	ID     string `json:"id"`
+	Author string `json:"author"`
+	Body   string `json:"body"`
+	Path   string `json:"path,omitempty"`
+	Line   int    `json:"line,omitempty"`
+	URL    string `json:"url,omitempty"`
 }

@@ -84,7 +84,64 @@ func (o *Observer) observe(ctx context.Context, s domain.Session) error {
 	if isNew && o.OnNewPR != nil {
 		o.OnNewPR(ctx, s, pr)
 	}
-	return o.react(ctx, s, prov, repo, pr)
+	if err := o.react(ctx, s, prov, repo, pr); err != nil {
+		return err
+	}
+	if s, err = o.Store.Get(ctx, s.ID); err != nil {
+		return err
+	}
+	if err := o.reactConflict(ctx, s, pr); err != nil {
+		return err
+	}
+	return o.reactReviews(ctx, s, prov, repo, pr)
+}
+
+// free reports whether automation may type into the agent right now.
+func free(s domain.Session) bool {
+	return !s.Terminated && s.Activity != domain.ActivityExited && !s.Activity.NeedsInput()
+}
+
+// reactConflict tells the agent to rebase, once per head commit.
+func (o *Observer) reactConflict(ctx context.Context, s domain.Session, pr domain.PullRequest) error {
+	if !pr.Conflict || pr.State != domain.PROpen || s.LastConflict == pr.HeadSHA || !free(s) {
+		return nil
+	}
+	if err := o.Sender.Send(ctx, s.Runtime, FormatConflict(pr)); err != nil {
+		return fmt.Errorf("send conflict to %s: %w", s.Name, err)
+	}
+	o.Log.Info("sent merge conflict", "session", s.ID, "name", s.Name, "pr", pr.URL)
+	return o.Lifecycle.RecordConflict(ctx, s.ID, pr.HeadSHA)
+}
+
+// reactReviews forwards review comments the agent has not seen yet.
+func (o *Observer) reactReviews(ctx context.Context, s domain.Session, prov scm.Provider, repo scm.Repo, pr domain.PullRequest) error {
+	if pr.State != domain.PROpen || !free(s) {
+		return nil
+	}
+	comments, err := prov.ReviewComments(ctx, repo, pr.Number)
+	if err != nil {
+		return err
+	}
+	seen := map[string]bool{}
+	for _, id := range s.SeenComments {
+		seen[id] = true
+	}
+	var fresh []domain.ReviewComment
+	var ids []string
+	for _, c := range comments {
+		if !seen[c.ID] {
+			fresh = append(fresh, c)
+			ids = append(ids, c.ID)
+		}
+	}
+	if len(fresh) == 0 {
+		return nil
+	}
+	if err := o.Sender.Send(ctx, s.Runtime, FormatReview(pr, fresh)); err != nil {
+		return fmt.Errorf("send review to %s: %w", s.Name, err)
+	}
+	o.Log.Info("sent review comments", "session", s.ID, "name", s.Name, "count", len(fresh))
+	return o.Lifecycle.RecordComments(ctx, s.ID, ids)
 }
 
 // react sends a failing-CI message to the agent, once per failure signature,
@@ -94,7 +151,7 @@ func (o *Observer) react(ctx context.Context, s domain.Session, prov scm.Provide
 	if sig == "" || sig == s.LastNudge || pr.State != domain.PROpen {
 		return nil
 	}
-	if s.Terminated || s.Activity == domain.ActivityExited || s.Activity.NeedsInput() {
+	if !free(s) {
 		return nil
 	}
 	lines, maxChecks := o.LogLines, o.MaxChecks
@@ -144,5 +201,42 @@ func FormatCIFailure(pr domain.PullRequest, failed []domain.Check, total int) st
 		fmt.Fprintf(&b, "\n%d more failing checks are not shown.\n", total-len(failed))
 	}
 	b.WriteString("\nFind the cause from the log above, fix it, run the tests locally, then commit and push. ORBYTE will check CI again.")
+	return b.String()
+}
+
+func kindOf(pr domain.PullRequest) string {
+	if pr.Provider == "gitlab" {
+		return "MR"
+	}
+	return "PR"
+}
+
+// FormatConflict is the message sent when the PR cannot merge cleanly.
+func FormatConflict(pr domain.PullRequest) string {
+	return fmt.Sprintf("Your %s #%d (%s) has merge conflicts with its base branch.\n\n"+
+		"Fetch the latest base branch, rebase onto it (or merge it in), resolve the conflicts, run the tests, then push. "+
+		"Use git push --force-with-lease if you rebased.", kindOf(pr), pr.Number, pr.URL)
+}
+
+// FormatReview is the message sent with new review comments.
+func FormatReview(pr domain.PullRequest, comments []domain.ReviewComment) string {
+	const maxBody = 1500
+	var b strings.Builder
+	fmt.Fprintf(&b, "New review comments on your %s #%d (%s):\n", kindOf(pr), pr.Number, pr.URL)
+	for i, c := range comments {
+		where := ""
+		if c.Path != "" {
+			where = " on " + c.Path
+			if c.Line > 0 {
+				where += fmt.Sprintf(":%d", c.Line)
+			}
+		}
+		body := strings.TrimSpace(c.Body)
+		if len(body) > maxBody {
+			body = body[:maxBody] + " [...]"
+		}
+		fmt.Fprintf(&b, "\n%d. %s%s:\n%s\n", i+1, c.Author, where, body)
+	}
+	b.WriteString("\nAddress each comment: change the code where the reviewer is right, and if you disagree, say why in your reply. Run the tests, then commit and push.")
 	return b.String()
 }

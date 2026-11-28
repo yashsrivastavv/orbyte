@@ -51,6 +51,10 @@ type SpawnRequest struct {
 	Role     string
 	Name     string
 	Mission  string
+	// BaseRef starts the worktree from this branch instead of HEAD.
+	BaseRef string
+	// ReviewOf marks a Review agent reviewing another session.
+	ReviewOf domain.SessionID
 }
 
 // Resolve finds a session by id, or by name among sessions that are not terminated.
@@ -122,6 +126,7 @@ func (m Manager) Spawn(ctx context.Context, req SpawnRequest) (domain.Session, e
 		ID: id, Name: name, Role: role, Mission: strings.TrimSpace(req.Mission), Prompt: req.Prompt,
 		RepoPath: top, Runtime: tmux.SessionName(string(id)), RemoteURL: workspace.RemoteURL(ctx, top),
 		Activity: domain.ActivityStarting, ActivityAt: now, CreatedAt: now, UpdatedAt: now,
+		ReviewOf: req.ReviewOf,
 	}
 	if err := m.Store.Create(ctx, rec); err != nil {
 		return domain.Session{}, err
@@ -136,7 +141,7 @@ func (m Manager) Spawn(ctx context.Context, req SpawnRequest) (domain.Session, e
 		return domain.Session{}, fmt.Errorf("spawn %s: %s: %w", name, step, cause)
 	}
 
-	wt, err := m.Worktrees.Create(ctx, top, string(id))
+	wt, err := m.Worktrees.CreateFrom(ctx, top, string(id), req.BaseRef)
 	if err != nil {
 		return fail("worktree", err)
 	}
@@ -311,4 +316,34 @@ func (m Manager) OpenPR(ctx context.Context, ref string, opt PROptions) (domain.
 		return s, err
 	}
 	return m.Lifecycle.ApplyPR(ctx, s.ID, pr)
+}
+
+// Review starts a Review agent on a copy of a Dev agent's branch. The reviewer
+// reads the diff and sends its findings straight to the Dev agent.
+func (m Manager) Review(ctx context.Context, devRef, name, extra string) (domain.Session, error) {
+	dev, err := m.Resolve(ctx, devRef)
+	if err != nil {
+		return domain.Session{}, err
+	}
+	if dev.Branch == "" || dev.Worktree == "" {
+		return domain.Session{}, fmt.Errorf("%s has no branch to review", dev.Name)
+	}
+	base := workspace.DefaultBranch(ctx, dev.Worktree)
+	var b strings.Builder
+	fmt.Fprintf(&b, "Review the work of %s (%s agent) on branch %s.\n", dev.Name, dev.Role.Label(), dev.Branch)
+	if dev.PR != nil {
+		fmt.Fprintf(&b, "Pull request: %s\n", dev.PR.URL)
+	}
+	if dev.Mission != "" {
+		fmt.Fprintf(&b, "Ticket: %s\n", dev.Mission)
+	}
+	fmt.Fprintf(&b, "\nYour worktree starts at that branch. See the change with: git diff origin/%s...HEAD (or %s...HEAD if there is no remote).\n", base, base)
+	fmt.Fprintf(&b, "\nThe task %s was given:\n%s\n", dev.Name, dev.Prompt)
+	fmt.Fprintf(&b, "\nWhen you are done, send your findings to %s in one message with:\n  orbyte send %s \"<numbered findings, each with file:line and what to change>\"\n", dev.Name, dev.Name)
+	fmt.Fprintf(&b, "If nothing needs to change, send: orbyte send %s \"Review by $ORBYTE_AGENT_NAME: no changes needed.\"\n", dev.Name)
+	if e := strings.TrimSpace(extra); e != "" {
+		fmt.Fprintf(&b, "\nAdditional instructions:\n%s\n", e)
+	}
+	return m.Spawn(ctx, SpawnRequest{RepoPath: dev.RepoPath, Prompt: b.String(), Role: string(domain.RoleReview),
+		Name: name, Mission: dev.Mission, BaseRef: dev.Branch, ReviewOf: dev.ID})
 }

@@ -52,6 +52,14 @@ func RepoTop(ctx context.Context, path string) (string, error) {
 
 // Create adds a worktree for id on a new branch orbyte/<id>, based on HEAD.
 func (m Manager) Create(ctx context.Context, repoPath, id string) (Worktree, error) {
+	return m.CreateFrom(ctx, repoPath, id, "HEAD")
+}
+
+// CreateFrom is Create starting from startPoint (a branch or commit).
+func (m Manager) CreateFrom(ctx context.Context, repoPath, id, startPoint string) (Worktree, error) {
+	if startPoint == "" {
+		startPoint = "HEAD"
+	}
 	top, err := RepoTop(ctx, repoPath)
 	if err != nil {
 		return Worktree{}, err
@@ -64,7 +72,7 @@ func (m Manager) Create(ctx context.Context, repoPath, id string) (Worktree, err
 		return Worktree{}, err
 	}
 	branch := "orbyte/" + id
-	if _, err := git(ctx, top, "worktree", "add", "-b", branch, path, "HEAD"); err != nil {
+	if _, err := git(ctx, top, "worktree", "add", "-b", branch, path, startPoint); err != nil {
 		return Worktree{}, err
 	}
 	return Worktree{RepoTop: top, Path: path, Branch: branch}, nil

@@ -50,6 +50,9 @@ type Server struct {
 	Observer     *observe.Observer
 	ObserveEvery time.Duration
 
+	// AutoReview starts a Review agent when a Dev agent's PR/MR first appears.
+	AutoReview bool
+
 	Tracker     Tracker // nil when Jira is not configured
 	TrackerErr  error   // why Tracker is nil
 	DefaultJQL  string
@@ -64,6 +67,21 @@ func (s *Server) tracker() (Tracker, error) {
 		return nil, errors.New("jira is not configured")
 	}
 	return s.Tracker, nil
+}
+
+// OnNewPR runs once when a session's PR/MR first appears: it links the PR on
+// Jira and, if enabled, starts a Review agent for Dev work.
+func (s *Server) OnNewPR(ctx context.Context, x domain.Session, pr domain.PullRequest) {
+	s.AnnouncePR(ctx, x, pr)
+	if !s.AutoReview || x.Role != domain.RoleDev {
+		return
+	}
+	rv, err := s.Sessions.Review(ctx, string(x.ID), "", "")
+	if err != nil {
+		s.Log.Warn("auto review", "session", x.ID, "err", err)
+		return
+	}
+	s.Log.Info("auto review started", "reviewer", rv.Name, "of", x.Name)
 }
 
 // AnnouncePR comments the PR/MR link on the session's Jira ticket.
@@ -254,10 +272,26 @@ func (s *Server) Handler() http.Handler {
 			return
 		}
 		if before.PR == nil && x.PR != nil {
-			s.AnnouncePR(r.Context(), x, *x.PR)
+			s.OnNewPR(r.Context(), x, *x.PR)
 		}
 		s.Log.Info("pr opened", "session", x.ID, "name", x.Name, "url", x.PR.URL)
 		writeJSON(w, 200, s.dto(x))
+	})
+	mux.HandleFunc("POST /api/v1/sessions/{ref}/review", func(w http.ResponseWriter, r *http.Request) {
+		var req struct{ Name, Instructions string }
+		if r.ContentLength != 0 {
+			if err := decode(r, &req); err != nil {
+				writeErr(w, err)
+				return
+			}
+		}
+		x, err := s.Sessions.Review(r.Context(), r.PathValue("ref"), req.Name, req.Instructions)
+		if err != nil {
+			writeErr(w, err)
+			return
+		}
+		s.Log.Info("review started", "reviewer", x.Name, "of", x.ReviewOf)
+		writeJSON(w, 201, s.dto(x))
 	})
 	mux.HandleFunc("GET /api/v1/jira/issues", func(w http.ResponseWriter, r *http.Request) {
 		t, err := s.tracker()

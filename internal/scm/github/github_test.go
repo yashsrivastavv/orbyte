@@ -73,3 +73,20 @@ func TestHostMapping(t *testing.T) {
 		t.Fatal("token required")
 	}
 }
+
+func TestReviewComments(t *testing.T) {
+	ts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch {
+		case strings.HasSuffix(r.URL.Path, "/comments"):
+			io.WriteString(w, `[{"id":5,"body":"rename this","path":"a.go","line":3,"user":{"login":"priya"}}]`)
+		case strings.HasSuffix(r.URL.Path, "/reviews"):
+			io.WriteString(w, `[{"id":8,"body":"","state":"APPROVED"},{"id":9,"body":"Needs tests","state":"CHANGES_REQUESTED","user":{"login":"priya"}}]`)
+		}
+	}))
+	defer ts.Close()
+	p, _ := New(Config{APIURL: ts.URL, Token: "t"}, ts.Client())
+	got, err := p.ReviewComments(context.Background(), scm.Repo{Path: "acme/api"}, 1)
+	if err != nil || len(got) != 2 || got[0].ID != "review-9" || got[1].Path != "a.go" {
+		t.Fatalf("got %+v %v", got, err)
+	}
+}

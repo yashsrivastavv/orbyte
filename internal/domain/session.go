@@ -100,7 +100,13 @@ type Session struct {
 	// PR is the pull/merge request opened from this session's branch.
 	PR *PullRequest `json:"pr,omitempty"`
 	// LastNudge is the signature of the last CI failure sent to the agent.
-	LastNudge string    `json:"lastNudge,omitempty"`
+	LastNudge string `json:"lastNudge,omitempty"`
+	// SeenComments are review comment ids already sent to the agent.
+	SeenComments []string `json:"seenComments,omitempty"`
+	// LastConflict is the head commit a merge-conflict message was sent for.
+	LastConflict string `json:"lastConflict,omitempty"`
+	// ReviewOf is the Dev session a Review agent is reviewing.
+	ReviewOf  SessionID `json:"reviewOf,omitempty"`
 	CreatedAt time.Time `json:"createdAt"`
 	UpdatedAt time.Time `json:"updatedAt"`
 }
@@ -120,6 +126,7 @@ const (
 	StatusCIFailed   Status = "ci_failed"
 	StatusPRReady    Status = "pr_ready" // CI passing, waiting for review/merge
 	StatusMerged     Status = "merged"
+	StatusConflict   Status = "merge_conflict"
 )
 
 // Status derives the display status from durable facts.
@@ -135,6 +142,8 @@ func (s Session) Status() Status {
 		return StatusNeedsInput
 	case s.Activity == ActivityActive:
 		return StatusWorking
+	case s.PR != nil && s.PR.State == PROpen && s.PR.Conflict:
+		return StatusConflict
 	case s.PR != nil && s.PR.State == PROpen:
 		switch s.PR.CI {
 		case CIFailing:

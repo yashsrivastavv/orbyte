@@ -95,3 +95,19 @@ func TestNeedsToken(t *testing.T) {
 		t.Fatal("expected error without token")
 	}
 }
+
+func TestReviewDiscussions(t *testing.T) {
+	ts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		io.WriteString(w, `[
+		 {"id":"d1","notes":[{"id":1,"body":"assigned to @yash","system":true}]},
+		 {"id":"d2","notes":[{"id":2,"body":"Off by one here","resolvable":true,"resolved":false,"author":{"username":"priya"},"position":{"new_path":"refund.go","new_line":42}}]},
+		 {"id":"d3","notes":[{"id":3,"body":"fixed already","resolvable":true,"resolved":true}]},
+		 {"id":"d4","notes":[{"id":4,"body":"thanks!","resolvable":false}]}]`)
+	}))
+	defer ts.Close()
+	p, _ := New(Config{BaseURL: ts.URL, Token: "t"}, ts.Client())
+	got, err := p.ReviewComments(context.Background(), scm.Repo{Host: "x", Path: "a/b"}, 7)
+	if err != nil || len(got) != 1 || got[0].Path != "refund.go" || got[0].Line != 42 || got[0].Author != "priya" {
+		t.Fatalf("got %+v %v", got, err)
+	}
+}

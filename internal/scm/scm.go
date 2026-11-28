@@ -43,6 +43,9 @@ type Provider interface {
 	Observe(ctx context.Context, repo Repo, number int) (domain.PullRequest, error)
 	// LogTail returns the last lines of a failed check's log ("" if unavailable).
 	LogTail(ctx context.Context, repo Repo, check domain.Check, lines int) string
+	// ReviewComments returns open review remarks: inline comments and review
+	// summaries on GitHub, unresolved discussion notes on GitLab.
+	ReviewComments(ctx context.Context, repo Repo, number int) ([]domain.ReviewComment, error)
 }
 
 // ParseRemote turns a git remote URL into a Repo. It accepts

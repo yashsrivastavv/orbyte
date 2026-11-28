@@ -152,6 +152,12 @@ func (c Client) OpenPR(ctx context.Context, ref, base, title string, draft bool)
 	return out, c.do(ctx, "POST", "/api/v1/sessions/"+esc(ref)+"/pr", body, &out)
 }
 
+// Review starts a Review agent on a Dev agent's branch.
+func (c Client) Review(ctx context.Context, devRef, name, instructions string) (daemon.SessionDTO, error) {
+	var out daemon.SessionDTO
+	return out, c.do(ctx, "POST", "/api/v1/sessions/"+esc(devRef)+"/review", map[string]string{"name": name, "instructions": instructions}, &out)
+}
+
 // Hook reports an agent hook event.
 func (c Client) Hook(ctx context.Context, sessionID, agent, event string) error {
 	return c.do(ctx, "POST", "/api/v1/hooks", map[string]string{"sessionId": sessionID, "agent": agent, "event": event}, nil)

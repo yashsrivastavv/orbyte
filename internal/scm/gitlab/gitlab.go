@@ -64,6 +64,7 @@ type glMR struct {
 	State        string `json:"state"`
 	Draft        bool   `json:"draft"`
 	WIP          bool   `json:"work_in_progress"`
+	HasConflicts bool   `json:"has_conflicts"`
 	SHA          string `json:"sha"`
 	HeadPipeline *struct {
 		ID     int64  `json:"id"`
@@ -110,7 +111,8 @@ func (p *Provider) Observe(ctx context.Context, r scm.Repo, iid int) (domain.Pul
 		return domain.PullRequest{}, err
 	}
 	pr := domain.PullRequest{Provider: "gitlab", Number: mr.IID, URL: mr.WebURL, Title: mr.Title,
-		Draft: mr.Draft || mr.WIP, HeadSHA: mr.SHA, State: domain.PROpen, CI: domain.CINone, ObservedAt: time.Now()}
+		Draft: mr.Draft || mr.WIP, HeadSHA: mr.SHA, State: domain.PROpen, CI: domain.CINone, ObservedAt: time.Now(),
+		Conflict: mr.HasConflicts}
 	switch mr.State {
 	case "merged":
 		pr.State = domain.PRMerged
@@ -165,4 +167,43 @@ func (p *Provider) LogTail(ctx context.Context, r scm.Repo, c domain.Check, line
 		return ""
 	}
 	return scm.Tail(scm.CleanLog(text), lines)
+}
+
+// ReviewComments returns notes in unresolved, resolvable MR discussions
+// (review threads). System notes and resolved threads are skipped.
+func (p *Provider) ReviewComments(ctx context.Context, r scm.Repo, iid int) ([]domain.ReviewComment, error) {
+	var discussions []struct {
+		ID    string `json:"id"`
+		Notes []struct {
+			ID         int64  `json:"id"`
+			Body       string `json:"body"`
+			System     bool   `json:"system"`
+			Resolvable bool   `json:"resolvable"`
+			Resolved   bool   `json:"resolved"`
+			Author     struct {
+				Username string `json:"username"`
+			} `json:"author"`
+			Position *struct {
+				NewPath string `json:"new_path"`
+				NewLine int    `json:"new_line"`
+			} `json:"position"`
+		} `json:"notes"`
+	}
+	if err := p.c.JSON(ctx, "GET", p.project(r, fmt.Sprintf("/merge_requests/%d/discussions?per_page=100", iid)), nil, &discussions); err != nil {
+		return nil, err
+	}
+	var out []domain.ReviewComment
+	for _, d := range discussions {
+		for _, n := range d.Notes {
+			if n.System || !n.Resolvable || n.Resolved || strings.TrimSpace(n.Body) == "" {
+				continue
+			}
+			c := domain.ReviewComment{ID: fmt.Sprintf("note-%d", n.ID), Author: n.Author.Username, Body: n.Body}
+			if n.Position != nil {
+				c.Path, c.Line = n.Position.NewPath, n.Position.NewLine
+			}
+			out = append(out, c)
+		}
+	}
+	return out, nil
 }

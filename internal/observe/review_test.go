@@ -1,0 +1,68 @@
+package observe
+
+import (
+	"context"
+	"io"
+	"log/slog"
+	"path/filepath"
+	"strings"
+	"testing"
+
+	"github.com/yashsrivastavv/orbyte/internal/domain"
+	"github.com/yashsrivastavv/orbyte/internal/lifecycle"
+	"github.com/yashsrivastavv/orbyte/internal/scm"
+	"github.com/yashsrivastavv/orbyte/internal/store"
+)
+
+type reviewHost struct {
+	fakeHost
+	comments []domain.ReviewComment
+}
+
+func (f *reviewHost) ReviewComments(context.Context, scm.Repo, int) ([]domain.ReviewComment, error) {
+	return f.comments, nil
+}
+
+func TestReviewCommentsAndConflicts(t *testing.T) {
+	ctx := context.Background()
+	st, _ := store.OpenFile(filepath.Join(t.TempDir(), "s.json"))
+	lc := lifecycle.Manager{Store: st}
+	pr := domain.PullRequest{Provider: "github", Number: 482, URL: "https://github.com/acme/api/pull/482", State: domain.PROpen, HeadSHA: "a1", CI: domain.CIPassing}
+	_ = st.Create(ctx, domain.Session{ID: "m-1", Name: "Forge", Branch: "orbyte/m-1", Runtime: "orbyte-m-1",
+		RemoteURL: "git@gitlab.acme.io:acme/api.git", Activity: domain.ActivityIdle, PR: &pr})
+	host := &reviewHost{}
+	host.pr = &pr
+	sender := &fakeSender{}
+	o := &Observer{Store: st, Lifecycle: lc, Router: scm.Router{Providers: []scm.Provider{host}}, Sender: sender,
+		Log: slog.New(slog.NewTextHandler(io.Discard, nil))}
+
+	host.comments = []domain.ReviewComment{{ID: "comment-1", Author: "priya", Body: "Use half-even rounding here.", Path: "refund.go", Line: 42}}
+	o.Tick(ctx)
+	o.Tick(ctx)
+	if len(sender.sent) != 1 || !strings.Contains(sender.sent[0], "1. priya on refund.go:42:\nUse half-even rounding here.") {
+		t.Fatalf("review message sent %d times:\n%v", len(sender.sent), sender.sent)
+	}
+
+	// A second comment: only the new one goes out.
+	host.comments = append(host.comments, domain.ReviewComment{ID: "review-9", Author: "lens-bot", Body: "Add a test for 5 legs."})
+	o.Tick(ctx)
+	if len(sender.sent) != 2 || strings.Contains(sender.sent[1], "half-even") || !strings.Contains(sender.sent[1], "Add a test for 5 legs.") {
+		t.Fatalf("second message:\n%s", sender.sent[len(sender.sent)-1])
+	}
+
+	// Conflict: once per head commit; status shows it.
+	host.pr.Conflict = true
+	o.Tick(ctx)
+	o.Tick(ctx)
+	if len(sender.sent) != 3 || !strings.Contains(sender.sent[2], "has merge conflicts") {
+		t.Fatalf("conflict messages: %d", len(sender.sent))
+	}
+	if s, _ := st.Get(ctx, "m-1"); s.Status() != domain.StatusConflict {
+		t.Fatalf("status %s", s.Status())
+	}
+	host.pr.HeadSHA = "a2" // pushed, still conflicting
+	o.Tick(ctx)
+	if len(sender.sent) != 4 {
+		t.Fatal("a new head that still conflicts should be reported again")
+	}
+}

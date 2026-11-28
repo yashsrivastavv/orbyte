@@ -98,3 +98,29 @@ func (m Manager) RecordNudge(ctx context.Context, id domain.SessionID, sig strin
 	})
 	return err
 }
+
+// RecordComments remembers review comment ids already sent to the agent.
+func (m Manager) RecordComments(ctx context.Context, id domain.SessionID, ids []string) error {
+	_, err := m.Store.Update(ctx, id, func(s *domain.Session) error {
+		have := map[string]bool{}
+		for _, x := range s.SeenComments {
+			have[x] = true
+		}
+		for _, x := range ids {
+			if !have[x] {
+				s.SeenComments = append(s.SeenComments, x)
+			}
+		}
+		return nil
+	})
+	return err
+}
+
+// RecordConflict remembers the head commit a merge-conflict message was sent for.
+func (m Manager) RecordConflict(ctx context.Context, id domain.SessionID, sha string) error {
+	_, err := m.Store.Update(ctx, id, func(s *domain.Session) error {
+		s.LastConflict = sha
+		return nil
+	})
+	return err
+}

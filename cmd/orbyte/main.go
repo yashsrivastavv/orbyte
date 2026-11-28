@@ -48,6 +48,9 @@ Usage:
       --issue <key>   start from a Jira ticket (task text becomes extra instructions)
       --mission <key> label the session with a ticket key without fetching it
   orbyte jira ls [--jql "<query>"]     list Jira tickets ready for the crew
+  orbyte review <dev> ["focus"] [--name N]
+                                       start a Review agent on a Dev agent's branch;
+                                       it sends its findings to that Dev agent
   orbyte pr open [name|id] [--draft] [--base B] [--title T]
                                        push the branch and open a PR (GitHub) or MR (GitLab);
                                        agents run it themselves with no name
@@ -111,6 +114,22 @@ func run(args []string) error {
 		return runJira(ctx, c, rest)
 	case "pr":
 		return runPR(ctx, c, rest)
+	case "review":
+		fs := flag.NewFlagSet("review", flag.ContinueOnError)
+		name := fs.String("name", "", "reviewer name (default: next free Review name)")
+		pos, err := parseInterspersed(fs, rest)
+		if err != nil {
+			return err
+		}
+		if len(pos) == 0 {
+			return usageError{`usage: orbyte review <dev> ["what to focus on"] [--name N]`}
+		}
+		s, err := c.Review(ctx, pos[0], *name, strings.Join(pos[1:], " "))
+		if err != nil {
+			return err
+		}
+		fmt.Printf("%s (%s) is reviewing %s on %s\n  watch: orbyte attach %s\n", s.Name, s.RoleLabel, pos[0], s.Branch, s.Name)
+		return nil
 	case "rename":
 		if len(rest) != 2 {
 			return usageError{"usage: orbyte rename <name|id> <new-name>"}
@@ -414,7 +433,8 @@ func runStart(cfg config.Config) error {
 			Runtime: rt, Agent: agent, OrbyteBin: bin, Addr: cfg.Addr, MaxLive: cfg.MaxAgents, SCM: router,
 		},
 	}
-	srv.Observer = &observe.Observer{Store: st, Lifecycle: lc, Router: router, Sender: rt, Log: log, OnNewPR: srv.AnnouncePR}
+	srv.Observer = &observe.Observer{Store: st, Lifecycle: lc, Router: router, Sender: rt, Log: log, OnNewPR: srv.OnNewPR}
+	srv.AutoReview = os.Getenv("ORBYTE_AUTO_REVIEW") == "1"
 	srv.DefaultJQL, srv.StartStatus = cfg.Jira.JQL, cfg.Jira.StartStatus
 	if jc, err := jira.New(jira.Config{BaseURL: cfg.Jira.URL, Email: cfg.Jira.Email, Token: cfg.Jira.Token}, nil); err != nil {
 		srv.TrackerErr = err

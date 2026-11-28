@@ -69,13 +69,16 @@ type ghPR struct {
 	State    string     `json:"state"`
 	Draft    bool       `json:"draft"`
 	MergedAt *time.Time `json:"merged_at"`
-	Head     struct {
+	// MergeableState "dirty" means merge conflicts with the base branch.
+	MergeableState string `json:"mergeable_state"`
+	Head           struct {
 		SHA string `json:"sha"`
 	} `json:"head"`
 }
 
 func (g ghPR) domain() domain.PullRequest {
-	pr := domain.PullRequest{Provider: "github", Number: g.Number, URL: g.HTMLURL, Title: g.Title, Draft: g.Draft, HeadSHA: g.Head.SHA, State: domain.PROpen, CI: domain.CINone}
+	pr := domain.PullRequest{Provider: "github", Number: g.Number, URL: g.HTMLURL, Title: g.Title, Draft: g.Draft, HeadSHA: g.Head.SHA, State: domain.PROpen, CI: domain.CINone,
+		Conflict: g.MergeableState == "dirty"}
 	switch {
 	case g.MergedAt != nil:
 		pr.State = domain.PRMerged
@@ -162,4 +165,41 @@ func (p *Provider) LogTail(ctx context.Context, r scm.Repo, c domain.Check, line
 		return ""
 	}
 	return scm.Tail(scm.CleanLog(text), lines)
+}
+
+// ReviewComments returns inline review comments and the bodies of reviews
+// that request changes or comment.
+func (p *Provider) ReviewComments(ctx context.Context, r scm.Repo, number int) ([]domain.ReviewComment, error) {
+	var inline []struct {
+		ID      int64                  `json:"id"`
+		Body    string                 `json:"body"`
+		Path    string                 `json:"path"`
+		Line    int                    `json:"line"`
+		HTMLURL string                 `json:"html_url"`
+		User    struct{ Login string } `json:"user"`
+	}
+	if err := p.c.JSON(ctx, "GET", p.repoURL(r, fmt.Sprintf("/pulls/%d/comments?per_page=100", number)), nil, &inline); err != nil {
+		return nil, err
+	}
+	var reviews []struct {
+		ID      int64                  `json:"id"`
+		Body    string                 `json:"body"`
+		State   string                 `json:"state"`
+		HTMLURL string                 `json:"html_url"`
+		User    struct{ Login string } `json:"user"`
+	}
+	if err := p.c.JSON(ctx, "GET", p.repoURL(r, fmt.Sprintf("/pulls/%d/reviews?per_page=100", number)), nil, &reviews); err != nil {
+		return nil, err
+	}
+	var out []domain.ReviewComment
+	for _, rv := range reviews {
+		if strings.TrimSpace(rv.Body) == "" || (rv.State != "CHANGES_REQUESTED" && rv.State != "COMMENTED") {
+			continue
+		}
+		out = append(out, domain.ReviewComment{ID: fmt.Sprintf("review-%d", rv.ID), Author: rv.User.Login, Body: rv.Body, URL: rv.HTMLURL})
+	}
+	for _, c := range inline {
+		out = append(out, domain.ReviewComment{ID: fmt.Sprintf("comment-%d", c.ID), Author: c.User.Login, Body: c.Body, Path: c.Path, Line: c.Line, URL: c.HTMLURL})
+	}
+	return out, nil
 }

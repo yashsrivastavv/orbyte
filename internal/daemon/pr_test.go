@@ -132,3 +132,7 @@ func TestOpenMergeRequestPushesBranch(t *testing.T) {
 		t.Fatalf("want cap error, got %v", err)
 	}
 }
+
+func (f *fakeGitLab) ReviewComments(context.Context, scm.Repo, int) ([]domain.ReviewComment, error) {
+	return nil, nil
+}

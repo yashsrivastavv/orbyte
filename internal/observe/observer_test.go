@@ -115,3 +115,7 @@ func TestCIFailureReachesTheSameAgentOnce(t *testing.T) {
 		t.Fatalf("merged PR: status %s, observes %d -> %d", s.Status(), before, host.observes)
 	}
 }
+
+func (f *fakeHost) ReviewComments(context.Context, scm.Repo, int) ([]domain.ReviewComment, error) {
+	return nil, nil
+}
