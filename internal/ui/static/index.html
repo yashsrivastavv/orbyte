@@ -1,96 +1,128 @@
 <!doctype html>
-<html lang="en">
+<html lang="en" data-theme="dark">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="dark light">
 <title>ORBYTE</title>
 <link rel="icon" href="logo.svg">
 <link rel="stylesheet" href="app.css">
+<script src="theme.js"></script>
 </head>
 <body>
 <div class="app">
   <aside class="side">
-    <div class="brand"><img src="logo.svg" alt="" width="28" height="28"><span>ORBYTE</span></div>
-    <div class="core">
-      <div class="row"><span class="dot role-core">C</span><b>Core</b><span class="muted push" id="core-state">orchestrator</span></div>
-      <div class="muted" id="core-line">Connecting to the daemon…</div>
-      <button class="btn primary" id="core-btn" type="button">Talk to Core</button>
-    </div>
-    <section aria-labelledby="crew-h">
-      <div class="side-h"><span id="crew-h">CREW</span><button class="icon" id="add-agent" aria-label="Start an agent" title="Start an agent">+</button></div>
+    <div class="brand"><img src="mark.svg" alt="" width="28" height="28"><span>ORBYTE</span></div>
+
+    <section class="side-sec" aria-labelledby="crew-h">
+      <div class="side-h">
+        <h2 id="crew-h">Crew</h2>
+        <button class="icon-btn" id="add-agent" type="button" aria-label="Start an agent" title="Start an agent">
+          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>
+        </button>
+      </div>
       <ul class="crew" id="crew"></ul>
     </section>
-    <div class="side-foot muted" id="foot"></div>
+
+    <div class="side-foot">
+      <div class="daemon"><span class="dot" id="daemon-dot"></span><span id="foot">Connecting to the daemon…</span></div>
+      <div class="seg-group" role="group" aria-label="Theme">
+        <button type="button" class="seg" id="theme-light" aria-pressed="false">
+          <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M2 12h2M20 12h2M5 5l1.5 1.5M17.5 17.5L19 19M5 19l1.5-1.5M17.5 6.5L19 5"/></svg>Light</button>
+        <button type="button" class="seg" id="theme-dark" aria-pressed="true">
+          <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M20 14.5A8 8 0 019.5 4 8 8 0 1020 14.5z"/></svg>Dark</button>
+      </div>
+    </div>
   </aside>
 
-  <main class="main">
+  <main class="main" id="main">
     <header class="top">
-      <div>
-        <div class="muted">Local crew</div>
-        <h1>Mission board</h1>
+      <div class="top-title">
+        <span class="meta">Local crew</span>
+        <h1>Missions</h1>
       </div>
-      <div class="top-actions">
-        <button class="btn" id="needs-you" type="button">0 need you</button>
-        <button class="btn" id="jira-btn" type="button" hidden>Jira tickets</button>
-        <button class="btn" id="plan-btn" type="button">Plan with Core</button>
-        <button class="btn primary" id="new-btn" type="button">New agent</button>
-      </div>
+      <button class="btn" id="jira-btn" type="button" hidden>Import from Jira</button>
+      <button class="btn" id="new-btn" type="button">New agent</button>
+      <button class="btn btn-p" id="plan-btn" type="button">
+        <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>Plan with Core</button>
     </header>
-    <div class="banner" id="banner" hidden></div>
-    <div class="board" id="board"></div>
-  </main>
-</div>
 
-<div class="mission" id="drawer" hidden>
+    <section class="needs-box" id="needs" aria-labelledby="needs-h" hidden>
+      <div class="needs-head">
+        <h2 id="needs-h">Needs you</h2>
+        <span class="count" id="needs-count">0</span>
+        <span class="meta" id="needs-oldest"></span>
+      </div>
+      <div id="needs-rows"></div>
+    </section>
+
+    <section class="board-sec" aria-labelledby="board-h">
+      <h2 id="board-h" class="sr">Board</h2>
+      <div class="board-scroll"><div class="board" id="board"></div></div>
+    </section>
+  </main>
+
+  <div class="mission" id="drawer" hidden>
   <div class="m-page" role="dialog" aria-modal="true" aria-labelledby="d-title">
-    <nav class="crumbs muted" aria-label="Breadcrumb"><button class="link" id="d-close" type="button">Mission board</button><span>/</span><span id="d-crumb"></span></nav>
+    <nav class="crumbs" aria-label="Breadcrumb"><button class="crumb-link" id="d-close" type="button">Missions</button><span aria-hidden="true">/</span><span class="mono" id="d-crumb" aria-current="page"></span></nav>
     <header class="m-head">
       <div class="m-title">
-        <span class="key" id="d-key"></span>
         <h2 id="d-title"></h2>
+        <div class="meta m-meta" id="d-meta"></div>
       </div>
-      <div class="hands" id="d-hands"></div>
+      <div class="m-actions">
+        <button class="btn" id="d-attach" type="button">Take over</button>
+        <details class="menu" id="d-more">
+          <summary class="btn" aria-label="More actions">
+            <svg width="14" height="14" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><circle cx="5" cy="12" r="1.6"/><circle cx="12" cy="12" r="1.6"/><circle cx="19" cy="12" r="1.6"/></svg>
+          </summary>
+          <div class="menu-list" id="d-actions"></div>
+        </details>
+      </div>
     </header>
-    <section class="needs" id="d-needs" hidden aria-live="polite"></section>
-    <ol class="pipeline" id="d-pipe" aria-label="Pipeline"></ol>
+    <div class="callout" id="d-needs" hidden aria-live="polite"></div>
     <div class="strip" id="d-watch" hidden role="status"></div>
-    <div class="actions" id="d-actions"></div>
+    <ol class="pipeline" id="d-pipe" aria-label="Pipeline"></ol>
     <div class="m-cols">
-      <section class="panel m-left" aria-labelledby="d-hist-h">
-        <h3 id="d-hist-h">Hand-offs</h3>
+      <section class="panel term-panel" aria-labelledby="d-term-label">
+        <div class="panel-bar">
+          <h3 id="d-term-label">Terminal</h3>
+          <span class="meta push" id="d-term-meta"></span>
+        </div>
+        <div class="stats" id="d-tiles"></div>
+        <pre class="term" id="d-term"></pre>
+        <div class="keys" id="d-keys" hidden></div>
+        <div class="draft" id="d-draft" hidden></div>
+        <form class="prompt" id="d-send">
+          <label for="d-msg" class="prompt-mark" title="Type to this agent">❯</label>
+          <input id="d-msg" autocomplete="off" spellcheck="false" placeholder="Type to this agent, or a / command like in Claude Code">
+        </form>
+      </section>
+      <section class="panel hist-panel" aria-labelledby="d-hist-h">
+        <div class="hist-head">
+          <h3 id="d-hist-h">Hand-offs</h3>
+          <span class="meta" id="d-hist-count"></span>
+        </div>
         <ol class="timeline" id="d-hist"></ol>
         <details class="details"><summary>Details</summary><dl class="facts" id="d-facts"></dl></details>
       </section>
-      <section class="panel m-right" aria-labelledby="d-term-label">
-        <div class="term-h">
-          <h3 id="d-term-label">Live terminal</h3>
-          <span class="muted" id="d-term-meta"></span>
-          <button class="btn small push" id="d-attach" type="button">Take over</button>
-        </div>
-        <pre class="term" id="d-term"></pre>
-        <div class="keys" id="d-keys" hidden></div>
-        <form class="prompt" id="d-send">
-          <label for="d-msg" class="prompt-mark" id="d-msg-label" title="Type to this agent">❯</label>
-          <input id="d-msg" autocomplete="off" spellcheck="false" placeholder="Type to this agent, or a / command like in Claude Code">
-        </form>
-        <div class="draft" id="d-draft" hidden></div>
-        <div class="tiles" id="d-tiles"></div>
-      </section>
     </div>
   </div>
+</div>
 </div>
 
 <div class="modal" id="modal" hidden>
   <form class="modal-in" id="modal-form" role="dialog" aria-modal="true" aria-labelledby="m-title">
     <h2 id="m-title"></h2>
-    <div id="m-body"></div>
+    <div class="m-body" id="m-body"></div>
     <div class="m-err" id="m-err" role="alert"></div>
     <div class="m-foot">
       <button class="btn" type="button" id="m-cancel">Close</button>
-      <button class="btn primary" type="submit" id="m-ok">OK</button>
+      <button class="btn btn-p" type="submit" id="m-ok">OK</button>
     </div>
   </form>
 </div>
+<div class="toast" id="banner" role="status" hidden></div>
 <script src="app.js"></script>
 </body>
 </html>
