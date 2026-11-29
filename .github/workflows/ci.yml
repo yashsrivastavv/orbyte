@@ -69,6 +69,13 @@ jobs:
           shot 5-settings -tab settings
           xcrun simctl ui "$UDID" appearance light
           shot 6-inbox-light
+      - name: Print small previews of the screenshots
+        working-directory: ios/ORBYTE/shots
+        run: |
+          for f in *.png; do
+            sips -s format jpeg -s formatOptions 70 -Z 1000 "$f" --out "/tmp/${f%.png}.jpg" > /dev/null
+            echo "PREVIEW-BEGIN ${f%.png}"; base64 -i "/tmp/${f%.png}.jpg" | fold -w 900; echo "PREVIEW-END"
+          done
       - uses: actions/upload-artifact@v4
         with:
           name: iphone-screenshots
