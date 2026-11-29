@@ -499,6 +499,7 @@ func (s *Server) PhoneHandler(static http.Handler) http.Handler {
 	api.HandleFunc("POST /api/missions/{id}/send", s.phoneSend)
 	api.HandleFunc("GET /api/plans/{key}", s.phonePlan)
 	api.HandleFunc("GET /api/prs", s.phonePRs)
+	api.HandleFunc("POST /api/missions/{id}/signoff", s.phoneSignOff)
 	api.HandleFunc("POST /api/plans/{key}/approve", s.phonePlanAct)
 	api.HandleFunc("POST /api/plans/{key}/revise", s.phonePlanAct)
 
@@ -613,6 +614,12 @@ type PhoneItem struct {
 	Plan    *phonePlan `json:"plan,omitempty"`
 	// Options: for a choice, Claude Code's menu; answer with "1", "2"...
 	Options []string `json:"options,omitempty"`
+	// SignOff: for a signoff, the finished Dev's changes.
+	SignOff *domain.SignOff `json:"signOff,omitempty"`
+	// Plan: for a signoff, the plan that carries on once you approve.
+	InPlan string `json:"inPlan,omitempty"`
+	// Checks: for a signoff, what approving sends it to by default.
+	Checks []string `json:"checks,omitempty"`
 }
 
 type phonePR struct {
@@ -695,6 +702,11 @@ func (s *Server) phoneState(w http.ResponseWriter, r *http.Request) {
 				kind = "permission"
 			}
 			needs = append(needs, PhoneItem{Kind: kind, ID: string(x.ID), Name: x.Name, Role: string(x.Role), Mission: x.Mission, Text: text, At: x.ActivityAt, Options: options})
+		case st == domain.StatusSignOff && x.SignOff != nil:
+			a.Needs = true
+			needs = append(needs, PhoneItem{Kind: "signoff", ID: string(x.ID), Name: x.Name, Role: string(x.Role), Mission: x.Mission,
+				Text: firstLineOf(x.Prompt), At: x.SignOff.At, PR: toPhonePR(x.PR), SignOff: x.SignOff,
+				InPlan: s.planOf(r.Context(), x.ID), Checks: s.defaultChecks(x)})
 		case st == domain.StatusPRReady && x.PR != nil:
 			a.Needs = true
 			needs = append(needs, PhoneItem{Kind: "merge", ID: string(x.ID), Name: x.Name, Role: string(x.Role), Mission: x.Mission, Text: x.PR.Title, At: x.ActivityAt, PR: toPhonePR(x.PR)})
@@ -725,6 +737,9 @@ func (s *Server) phoneMission(w http.ResponseWriter, r *http.Request) {
 		"title": firstLineOf(x.Prompt), "attention": x.Attention, "activity": string(x.Activity), "chat": []chatlog.Item{}}
 	if x.Asking != nil {
 		out["asking"] = x.Asking
+	}
+	if x.SignOff != nil {
+		out["signOff"], out["inPlan"], out["checks"] = x.SignOff, s.planOf(r.Context(), x.ID), s.defaultChecks(x)
 	}
 	if path := s.transcriptFor(x); path != "" {
 		l := s.chats.get(x.ID)
@@ -926,4 +941,27 @@ func (s *Server) phonePRs(w http.ResponseWriter, r *http.Request) {
 		return out[i].URL < out[j].URL
 	})
 	writeJSON(w, 200, map[string]any{"prs": out})
+}
+
+// phoneSignOff approves a finished Dev's changes or asks for changes.
+func (s *Server) phoneSignOff(w http.ResponseWriter, r *http.Request) {
+	x, ok := s.phoneSession(w, r)
+	if !ok {
+		return
+	}
+	var req SignOffRequest
+	if err := decode(r, &req); err != nil {
+		writeErr(w, err)
+		return
+	}
+	res, err := s.answerSignOff(r.Context(), string(x.ID), req)
+	if errors.Is(err, errNoSignOff) {
+		writeJSON(w, http.StatusConflict, errorBody{Error: x.Name + " is not waiting for your sign-off any more"})
+		return
+	}
+	if err != nil {
+		writeErr(w, err)
+		return
+	}
+	writeJSON(w, 200, map[string]any{"status": "sent", "started": res.Started, "plan": res.Plan, "messages": res.Messages})
 }

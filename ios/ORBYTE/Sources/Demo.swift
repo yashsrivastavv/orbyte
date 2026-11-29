@@ -106,6 +106,7 @@ enum Demo {
         }
         needs.append(#"{"kind":"merge","id":"s-forge","name":"Forge","role":"dev","mission":"PAY-142","text":"Retry failed webhook deliveries with backoff","at":"\#(ago(14))","pr":\#(pr318)}"#)
         if !few {
+            needs.append(#"{"kind":"signoff","id":"s-pixel","name":"Pixel","role":"dev","mission":"PAY-150","text":"Paginate the ledger export","at":"\#(ago(3))","checks":["qa","review"],"signOff":{"head":"afb53fb","summary":"Done: the ledger export now pages through **10,000 rows at a time** and streams each page, so big merchants no longer time out.\n\n- `ExportLedger` takes a cursor and a page size.\n- Tests cover an empty ledger, one page, and many pages.","commits":["afb53fb Stream each page of the export","5433cf3 Page the ledger query with a cursor"],"files":[{"path":"ledger/export.go","added":88,"deleted":21},{"path":"ledger/export_test.go","added":64,"deleted":0}],"added":152,"deleted":21}}"#)
             needs.append(#"{"kind":"question","id":"s-anvil","name":"Anvil","role":"dev","mission":"PAY-147","text":"The flaky test depends on wall-clock time. Freeze the clock in the test, or make the retry window configurable?","at":"\#(ago(22))"}"#)
         }
         var crew = [

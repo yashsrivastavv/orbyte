@@ -52,6 +52,9 @@ type Manager struct {
 	// Models is the default model per role ("" key: every role), from
 	// ORBYTE_MODEL and ORBYTE_MODEL_<ROLE>.
 	Models map[domain.Role]string
+	// SignOffGate, without Settings, makes finished Dev work wait for your
+	// approval before QA or Review (Settings: on by default).
+	SignOffGate bool
 	// TrustFolder marks a folder ORBYTE made as trusted in Claude Code, so
 	// the agent does not stop at "Do you trust this folder?". Nil: skip.
 	TrustFolder func(dir string) error
@@ -191,8 +194,9 @@ func (m Manager) Spawn(ctx context.Context, req SpawnRequest) (domain.Session, e
 	if err != nil {
 		return fail("worktree", err)
 	}
+	base, _ := workspace.HeadCommit(ctx, wt.Path) // what its changes are measured against
 	rec, err = m.Store.Update(ctx, id, func(s *domain.Session) error {
-		s.Worktree, s.Branch = wt.Path, wt.Branch
+		s.Worktree, s.Branch, s.BaseCommit = wt.Path, wt.Branch, base
 		return nil
 	})
 	if err != nil {
@@ -699,7 +703,8 @@ with orbyte send; otherwise tell the user exactly what they need to decide.
 ORBYTE itself sends CI failures and review comments to the Dev agent, and sends a PR back to its Review agent after
 the Dev pushes fixes, so you need not do those. Hand Dev work to QA or Review when the user asks or it is clearly
 next, unless the user said to skip them.
-Do not approve plans, merge, or stop agents unless the user asked you to.
+Do not approve plans, merge, or stop agents unless the user asked you to. When a Dev agent finishes, the user signs off
+its changes before QA or Review (status sign_off): never approve that for them; point them to it.
 
 Before you start work, check whether it was done or started before: run orbyte ls --all --json and look for the same
 ticket, branch, PR or task. If an agent has it, read its history (orbyte history <name>). If it is still running, send
@@ -976,4 +981,13 @@ func (m Manager) Delete(ctx context.Context, ref string, removeWorktree bool) (D
 		}
 	}
 	return res, m.Store.Delete(ctx, s.ID)
+}
+
+// SignOffOn reports whether a finished Dev's changes wait for your approval
+// before going to QA or Review.
+func (m Manager) SignOffOn() bool {
+	if m.Settings != nil {
+		return m.Settings.SignOff()
+	}
+	return m.SignOffGate
 }

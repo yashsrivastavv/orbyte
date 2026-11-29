@@ -62,6 +62,7 @@ struct StatusInfo {
         case "ci_pending": self.init("CI running", .yellow, "clock.fill")
         case "ci_failed": self.init("CI failed", .red, "xmark.octagon.fill")
         case "pr_ready": self.init("Ready to merge", .accentColor, "checkmark.seal.fill")
+        case "sign_off": self.init("Sign-off", .orange, "signature")
         case "done": self.init("Done", .green, "checkmark.circle.fill")
         case "exited": self.init("Stopped", .secondary, "stop.circle.fill")
         default: self.init(status.replacingOccurrences(of: "_", with: " ").capitalized, .gray, "circle")

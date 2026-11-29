@@ -49,6 +49,10 @@ func (f *alertFeed) notes(sessions []domain.Session, plans []domain.Plan, link f
 			}
 			out = append(out, notify.Note{Title: s.Name + " needs you", Body: body + " (" + who + ")",
 				Urgent: true, Tag: "raising_hand", Link: link("/m/" + string(s.ID))})
+		case st == domain.StatusSignOff && was != st && s.SignOff != nil:
+			out = append(out, notify.Note{Title: s.Name + " is done: approve its changes",
+				Body:   fmt.Sprintf("%d commit(s), +%d −%d (%s). Approve to send it to QA and Review, or ask for changes.", len(s.SignOff.Commits)+s.SignOff.More, s.SignOff.Added, s.SignOff.Deleted, who),
+				Urgent: true, Tag: "memo", Link: link("/m/" + string(s.ID))})
 		case st == domain.StatusPRReady && was != st && s.PR != nil:
 			out = append(out, notify.Note{Title: "Ready to merge: " + s.PR.Title,
 				Body: fmt.Sprintf("#%d by %s: CI passed", s.PR.Number, who), Tag: "white_check_mark", Link: link("/m/" + string(s.ID))})

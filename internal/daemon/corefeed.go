@@ -64,6 +64,8 @@ func (f *coreFeed) events(sessions []domain.Session, plans []domain.Plan) []stri
 				out = append(out, who+": CI failed on "+pr+"; the failing log was sent to "+s.Name+".")
 			case domain.StatusConflict:
 				out = append(out, who+": "+pr+" has merge conflicts; "+s.Name+" was asked to rebase.")
+			case domain.StatusSignOff:
+				out = append(out, who+" finished; its changes wait for the user's sign-off before QA or Review.")
 			case domain.StatusPRReady:
 				out = append(out, who+": "+pr+" is green and ready for review or merge.")
 			case domain.StatusMerged:

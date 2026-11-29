@@ -86,6 +86,27 @@ type Asking struct {
 	At       time.Time `json:"at"`
 }
 
+// SignOff is a Dev agent's finished work, summarised for your approval.
+type SignOff struct {
+	Head    string       `json:"head"`
+	Summary string       `json:"summary,omitempty"` // the Dev's own last message
+	Commits []string     `json:"commits,omitempty"`
+	More    int          `json:"more,omitempty"` // commits not listed
+	Files   []FileChange `json:"files,omitempty"`
+	Added   int          `json:"added"`
+	Deleted int          `json:"deleted"`
+	Dirty   bool         `json:"dirty,omitempty"`
+	At      time.Time    `json:"at"`
+}
+
+// FileChange is one changed file in a SignOff.
+type FileChange struct {
+	Path    string `json:"path"`
+	Added   int    `json:"added"`
+	Deleted int    `json:"deleted"`
+	Binary  bool   `json:"binary,omitempty"`
+}
+
 // Session is the durable record of one crew member working on one mission.
 // Only facts are stored here; display status is derived by Status().
 type Session struct {
@@ -106,13 +127,20 @@ type Session struct {
 	Terminated    bool `json:"terminated"`
 	// RemoteURL is the repo's origin remote, captured at spawn.
 	RemoteURL string `json:"remoteUrl,omitempty"`
-	// PR is the pull/merge request opened from this session's branch.
 	// ReviewedHead is the PR head commit its Review agent last looked at;
 	// a newer push sends the work back for another look.
 	ReviewedHead string `json:"reviewedHead,omitempty"`
 	// Asking: Claude Code is showing a menu before the agent runs.
-	Asking *Asking      `json:"asking,omitempty"`
-	PR     *PullRequest `json:"pr,omitempty"`
+	Asking *Asking `json:"asking,omitempty"`
+	// BaseCommit is the commit a Dev agent's branch started from: what its
+	// changes are measured against.
+	BaseCommit string `json:"baseCommit,omitempty"`
+	// SignOff: the Dev finished and its changes wait for your approval
+	// before QA or Review. ApprovedHead is the last commit you approved.
+	SignOff      *SignOff `json:"signOff,omitempty"`
+	ApprovedHead string   `json:"approvedHead,omitempty"`
+	// PR is the pull/merge request opened from this session's branch.
+	PR *PullRequest `json:"pr,omitempty"`
 	// LastNudge is the signature of the last CI failure sent to the agent.
 	LastNudge string `json:"lastNudge,omitempty"`
 	// SeenComments are review comment ids already sent to the agent.
@@ -164,6 +192,9 @@ const (
 	StatusPRReady    Status = "pr_ready" // CI passing, waiting for review/merge
 	StatusMerged     Status = "merged"
 	StatusConflict   Status = "merge_conflict"
+	// StatusSignOff: the Dev is done; its changes wait for your approval
+	// before QA or Review.
+	StatusSignOff Status = "sign_off"
 )
 
 // Status derives the display status from durable facts.
@@ -181,6 +212,8 @@ func (s Session) Status() Status {
 		return StatusNeedsInput
 	case s.Activity == ActivityActive:
 		return StatusWorking
+	case s.SignOff != nil:
+		return StatusSignOff
 	case s.PR != nil && s.PR.State == PROpen && s.PR.Conflict:
 		return StatusConflict
 	case s.PR != nil && s.PR.State == PROpen:

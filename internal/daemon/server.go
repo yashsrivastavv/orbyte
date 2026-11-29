@@ -39,6 +39,10 @@ type SessionDTO struct {
 	Attach    []string      `json:"attach,omitempty"`
 	// Watch: why the PR cannot be watched, or what feedback is held back.
 	Watch observe.Watch `json:"watch"`
+	// With a sign-off waiting: the plan that carries on once you approve,
+	// and what approving sends the work to by default.
+	InPlan string   `json:"inPlan,omitempty"`
+	Checks []string `json:"checks,omitempty"`
 }
 
 // Tracker is the issue-tracker port (Jira today).
@@ -134,8 +138,8 @@ func (s *Server) tracker() (Tracker, error) {
 // Jira and, if enabled, starts a Review agent for Dev work.
 func (s *Server) OnNewPR(ctx context.Context, x domain.Session, pr domain.PullRequest) {
 	s.AnnouncePR(ctx, x, pr)
-	if !s.autoReview() || x.Role != domain.RoleDev {
-		return
+	if !s.autoReview() || x.Role != domain.RoleDev || s.Sessions.SignOffOn() {
+		return // with sign-off on, Review starts when you approve
 	}
 	if st := s.Sessions.Settings; st != nil && st.Repo(x.RepoPath).SkipReview {
 		return
@@ -196,6 +200,9 @@ func (s *Server) autoReview() bool {
 
 func (s *Server) dto(x domain.Session) SessionDTO {
 	d := SessionDTO{Session: x, Status: x.Status(), RoleLabel: x.Role.Label(), Hands: x.Hands(), Usage: x.TotalUsage()}
+	if x.SignOff != nil {
+		d.InPlan, d.Checks = s.planOf(context.Background(), x.ID), s.defaultChecks(x)
+	}
 	if !x.Terminated && x.Runtime != "" {
 		d.Attach = s.Sessions.Runtime.AttachArgv(x.Runtime)
 	}
@@ -531,6 +538,7 @@ func (s *Server) Handler() http.Handler {
 	s.planRoutes(mux)
 	s.settingsRoutes(mux)
 	s.chatRoutes(mux)
+	s.signOffRoutes(mux)
 	s.phoneRoutes(mux)
 	if s.UI != nil {
 		mux.Handle("GET /", s.UI)
@@ -648,6 +656,7 @@ func (s *Server) Reap(ctx context.Context) {
 		s.Plans.Advance(ctx)
 	}
 	if all, err := s.Sessions.Store.List(ctx); err == nil {
+		s.signOffs(ctx, all)
 		s.reReview(ctx, all)
 	}
 	s.feedCore(ctx)

@@ -432,3 +432,15 @@ html.glass .main, html.glass .mission, html.glass .settings-page { background: v
 .addr-choice input { max-width: 280px; }
 .acts-row { display: flex; gap: 8px; }
 .set-note { padding: 0 20px 12px; }
+
+/* Sign-off: a finished Dev's changes */
+.so-h { font-size: 12px; font-weight: 600; text-transform: uppercase; letter-spacing: .06em; color: var(--mu); margin: 14px 0 6px; }
+.so-summary { background: var(--surf); border: 1px solid var(--line); border-radius: 10px; padding: 10px 12px; max-height: 260px; overflow: auto; font-size: 13.5px; }
+.so-summary > :first-child { margin-top: 0; } .so-summary > :last-child { margin-bottom: 0; }
+.so-list { list-style: none; margin: 0; padding: 0; max-height: 160px; overflow: auto; font-size: 12.5px; }
+.so-list li { display: flex; gap: 10px; justify-content: space-between; padding: 3px 0; border-bottom: 1px solid var(--line); }
+.so-list li:last-child { border-bottom: 0; }
+.so-list .mono { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.so-checks { display: flex; align-items: center; gap: 14px; margin: 14px 0 4px; }
+.check { display: inline-flex; align-items: center; gap: 6px; font-size: 13.5px; cursor: pointer; }
+.modal-in .m-foot { position: sticky; bottom: -20px; margin: 0 -20px -20px; padding: 12px 20px 20px; background: var(--surf); border-top: 1px solid var(--line); }

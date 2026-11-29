@@ -380,7 +380,7 @@ func (m Manager) advance(ctx context.Context, key string) error {
 		if err != nil {
 			continue
 		}
-		t.Status, t.Note = taskState(*t, s)
+		t.Status, t.Note = taskState(*t, s, m.Sessions.SignOffOn())
 	}
 	// 2. Start tasks whose dependencies are all done.
 	for i := range p.Tasks {
@@ -433,10 +433,17 @@ func (m Manager) advance(ctx context.Context, key string) error {
 // Dev work is done when its PR/MR is green or merged (or, with no code host,
 // when the agent finished a turn). QA and Review are done after their first
 // full turn, when they have reported to the Dev agent.
-func taskState(t domain.PlanTask, s domain.Session) (domain.TaskStatus, string) {
+func taskState(t domain.PlanTask, s domain.Session, signOff bool) (domain.TaskStatus, string) {
 	st := s.Status()
+	// With sign-off on, Dev work is done only once you approved what it did
+	// (QA and Review tasks that depend on it start after that).
+	approved := !signOff || t.Role != domain.RoleDev || (s.ApprovedHead != "" && s.SignOff == nil)
 	switch {
-	case st == domain.StatusMerged || st == domain.StatusPRReady:
+	case st == domain.StatusMerged:
+		return domain.TaskDone, ""
+	case !approved && !s.Terminated && s.Activity != domain.ActivityExited:
+		return domain.TaskRunning, ""
+	case st == domain.StatusPRReady:
 		return domain.TaskDone, ""
 	case t.Role != domain.RoleDev && s.Turns > 0 && s.Activity == domain.ActivityIdle:
 		return domain.TaskDone, ""

@@ -13,6 +13,7 @@ struct AgentView: View {
     @State private var sending = false
     @State private var answering: String?
     @State private var safari: WebLink?
+    @State private var signingOff = false
     @FocusState private var typing: Bool
 
     private var agent: Agent? { mission?.agent }
@@ -26,6 +27,16 @@ struct AgentView: View {
             ScrollView {
                 LazyVStack(alignment: .leading, spacing: 10) {
                     if let mission { MissionHeader(mission: mission, safari: $safari) }
+                    if let so = mission?.signOff {
+                        Card {
+                            Label("\(name) is done: approve its changes?", systemImage: "signature")
+                                .font(.subheadline.weight(.semibold)).foregroundStyle(.orange)
+                            Text(so.line).font(.footnote).foregroundStyle(.secondary)
+                            Button { signingOff = true } label: { Text("Review changes").frame(maxWidth: .infinity) }
+                                .buttonStyle(.borderedProminent)
+                                .controlSize(.large)
+                        }
+                    }
                     if let error { ErrorBanner(text: error).padding(.horizontal, -16) }
                     if let chat = mission?.chat, chat.isEmpty {
                         Text("No conversation yet.").font(.subheadline).foregroundStyle(.secondary)
@@ -65,6 +76,12 @@ struct AgentView: View {
             }
         }
         .sheet(item: $safari) { SafariView(url: $0.url).ignoresSafeArea() }
+        .sheet(isPresented: $signingOff, onDismiss: { Task { await load() } }) {
+            if let m = mission, let info = m.signOff {
+                SignOffView(agentID: agentID, name: name, info: info, inPlan: m.inPlan, defaultChecks: m.checks ?? ["qa", "review"])
+                    .environmentObject(live)
+            }
+        }
         .task(id: agentID) {
             while !Task.isCancelled {
                 await load()

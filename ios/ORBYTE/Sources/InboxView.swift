@@ -71,6 +71,7 @@ struct NeedCard: View {
     @State private var busy: String?
     @State private var failure: String?
     @State private var safari: WebLink?
+    @State private var signingOff = false
 
     var body: some View {
         Card {
@@ -87,6 +88,12 @@ struct NeedCard: View {
         .contentShape(Rectangle())
         .onTapGesture { open() }
         .sheet(item: $safari) { SafariView(url: $0.url).ignoresSafeArea() }
+        .sheet(isPresented: $signingOff) {
+            if let info = item.signOff, let id = item.id {
+                SignOffView(agentID: id, name: item.name ?? "Dev", info: info, inPlan: item.inPlan, defaultChecks: item.checks ?? ["qa", "review"])
+                    .environmentObject(live)
+            }
+        }
     }
 
     private var header: some View {
@@ -113,6 +120,10 @@ struct NeedCard: View {
                 Spacer()
             }
         }
+        if let so = item.signOff {
+            Label(so.line, systemImage: "doc.text.magnifyingglass")
+                .font(.footnote).foregroundStyle(.secondary)
+        }
         if let plan = item.plan {
             let n = plan.tasks?.count ?? 0
             Label("\(n) task\(n == 1 ? "" : "s") · \(plan.repo)", systemImage: "list.bullet.rectangle")
@@ -128,6 +139,10 @@ struct NeedCard: View {
                 button("Always", choice: "always", prominent: false)
                 button("Allow", choice: "allow", prominent: true)
             }
+        case "signoff":
+            Button { signingOff = true } label: { Text("Review changes").frame(maxWidth: .infinity) }
+                .buttonStyle(.borderedProminent)
+                .controlSize(.large)
         case "choice":
             VStack(spacing: 8) {
                 ForEach(Array((item.options ?? []).enumerated()), id: \.offset) { i, option in

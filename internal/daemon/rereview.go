@@ -12,6 +12,9 @@ import (
 // hand after a crew update. One look per new head commit; nothing happens
 // while either of them is busy.
 func (s *Server) reReview(ctx context.Context, all []domain.Session) {
+	if s.Sessions.SignOffOn() {
+		return // you approve each round; approving asks the reviewer to look again
+	}
 	for _, dev := range all {
 		if dev.Role != domain.RoleDev || dev.Terminated || dev.Archived || dev.PR == nil ||
 			dev.PR.State != domain.PROpen || dev.PR.HeadSHA == "" {

@@ -42,6 +42,10 @@ struct NeedItem: Decodable, Hashable, Identifiable {
     var plan: Plan?
     /// For a choice: Claude Code's menu before the agent starts.
     var options: [String]?
+    /// For a signoff: the finished Dev's changes, its plan, default checks.
+    var signOff: SignOffInfo?
+    var inPlan: String?
+    var checks: [String]?
 
     /// Stable across refreshes, so lists animate instead of flashing.
     var stableID: String { kind + ":" + (id ?? plan?.key ?? mission ?? text) }
@@ -131,6 +135,30 @@ struct ChatItem: Decodable, Hashable {
     var updates: [String]?
 }
 
+/// A finished Dev agent's changes, waiting for your approval.
+struct SignOffInfo: Decodable, Hashable {
+    struct File: Decodable, Hashable {
+        var path: String
+        var added: Int
+        var deleted: Int
+        var binary: Bool?
+    }
+    var head: String
+    var summary: String?
+    var commits: [String]?
+    var more: Int?
+    var files: [File]?
+    var added: Int
+    var deleted: Int
+    var dirty: Bool?
+    var at: Date?
+
+    var line: String {
+        let n = (commits?.count ?? 0) + (more ?? 0), f = files?.count ?? 0
+        return "\(n) commit\(n == 1 ? "" : "s") · \(f) file\(f == 1 ? "" : "s") · +\(added) −\(deleted)"
+    }
+}
+
 /// A Claude Code menu shown before an agent starts (folder trust, MCP servers).
 struct Asking: Decodable, Hashable {
     var question: String
@@ -143,6 +171,9 @@ struct Mission: Decodable {
     var attention: String?
     var activity: String?
     var asking: Asking?
+    var signOff: SignOffInfo?
+    var inPlan: String?
+    var checks: [String]?
     var chat: [ChatItem]
 }
 
@@ -196,7 +227,7 @@ struct API {
 
     private struct ErrorBody: Decodable { var error: String? }
 
-    private func request(_ method: String, _ path: String, body: [String: String]? = nil) async throws -> Data {
+    private func request(_ method: String, _ path: String, body: [String: Any]? = nil) async throws -> Data {
         if Demo.isDemo(host) {
             try await Task.sleep(nanoseconds: 150_000_000)
             return Demo.respond(method, path)
@@ -248,6 +279,11 @@ struct API {
 
     func approve(_ key: String) async throws -> Plan {
         try API.decoder.decode(Plan.self, from: try await request("POST", "api/plans/\(key)/approve", body: [:]))
+    }
+
+    /// Approve a finished Dev's changes (send: "qa", "review") or ask for changes.
+    func signOff(_ id: String, action: String, send: [String] = [], note: String = "") async throws {
+        _ = try await request("POST", "api/missions/\(id)/signoff", body: ["action": action, "send": send, "note": note])
     }
 
     func revise(_ key: String, feedback: String) async throws -> Plan {

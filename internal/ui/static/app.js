@@ -56,10 +56,12 @@ const STATUS = {
   pr_open: ["PR open", ""], ci_pending: ["CI running", ""], ci_failed: ["CI failed, sent back to the agent", "bad"],
   pr_ready: ["CI green, ready for review or merge", "good"], merged: ["Merged", "good"],
   merge_conflict: ["Merge conflict, rebase requested", "bad"],
+  sign_off: ["Done, waiting for your sign-off", "attn"],
 };
 
 function column(s) {
   if (s.status === "merged" || s.terminated) return "done";
+  if (s.status === "sign_off") return "dev";
   if (s.pr && s.pr.state === "open") return s.status === "pr_ready" ? "ready" : "review";
   if (s.role === "qa") return "qa";
   if (s.role === "review") return "review";
@@ -157,6 +159,7 @@ function needItems() {
   for (const s of visible()) {
     if (s.terminated) continue;
     if (s.status === "needs_input") items.push({ kind: "agent", s, at: s.activityAt });
+    else if (s.status === "sign_off" && s.signOff) items.push({ kind: "signoff", s, at: s.signOff.at });
     else if (s.status === "pr_ready" && s.pr) items.push({ kind: "merge", s, at: s.activityAt });
   }
   return items.sort((a, b) => new Date(a.at) - new Date(b.at));
@@ -271,6 +274,14 @@ function needRow(n) {
       h("div", { class: "acts" }, h("button", { class: "btn", type: "button", onclick: () => planDialog(p.key) }, "Review plan")));
   }
   const s = n.s;
+  if (n.kind === "signoff") {
+    return h("div", { class: "needs-row" },
+      h("span", { class: "kind" }, av(s), "Sign-off"),
+      h("div", { class: "what" },
+        h("span", {}, s.name + " finished " + title(s)),
+        h("span", { class: "meta" }, (s.mission ? h("span", { class: "mono" }, s.mission) : null), (s.mission ? " · " : "") + changeLine(s.signOff) + " · waiting " + ago(n.at))),
+      h("div", { class: "acts" }, h("button", { class: "btn btn-p", type: "button", onclick: () => signOffDialog(s.id) }, "Review changes")));
+  }
   if (n.kind === "merge") {
     return h("div", { class: "needs-row" },
       h("span", { class: "kind" }, av({ letter: "✓" }, "r-ok"), "Merge"),
@@ -322,6 +333,59 @@ function planCard(p) {
     tone === "attn" ? h("span", { class: "tag tag-you" }, h("span", { class: "dot" }), label) : null,
     h("span", { class: "foot" }, av({ name: "Core", role: "core" }),
       h("span", {}, "Core · " + (p.tasks && p.tasks.length ? (p.status === "approved" ? done + " of " + p.tasks.length + " tasks done" : p.tasks.length + " tasks proposed") : label))));
+}
+
+function changeLine(so) {
+  const n = (so.commits || []).length + (so.more || 0), f = (so.files || []).length;
+  return n + " commit" + (n === 1 ? "" : "s") + " · " + f + " file" + (f === 1 ? "" : "s") + " · +" + so.added + " −" + so.deleted;
+}
+
+// A finished Dev's changes: approve them (and choose QA and Review), or send
+// the agent back with notes.
+function signOffDialog(id) {
+  const s = sessions.find((x) => x.id === id);
+  if (!s || !s.signOff) return;
+  const so = s.signOff;
+  const checks = new Set(s.checks || ["qa", "review"]);
+  const box = (role, label) => {
+    const c = h("input", { type: "checkbox", id: "so-" + role });
+    c.checked = checks.has(role);
+    c.addEventListener("change", () => { c.checked ? checks.add(role) : checks.delete(role); ok(); });
+    return h("label", { class: "check", for: "so-" + role }, c, " " + label);
+  };
+  const note = h("textarea", { id: "so-note", placeholder: "Optional for approving: anything QA or Review should look at. Needed for asking for changes: what " + s.name + " should change." });
+  const files = (so.files || []).map((f) => h("li", {}, h("span", { class: "mono" }, f.path),
+    h("span", { class: "meta" }, f.binary ? " binary" : " +" + f.added + " −" + f.deleted)));
+  const body = [
+    h("p", { class: "meta" }, (s.mission ? s.mission + " · " : "") + changeLine(so) + (s.pr ? " · " : ""),
+      s.pr ? h("a", { href: s.pr.url, target: "_blank", rel: "noopener" }, prLabel(s.pr) + " on " + (s.pr.provider === "gitlab" ? "GitLab" : "GitHub")) : null),
+    so.dirty ? h("p", { class: "meta bad-tx" }, "Some of these changes are not committed yet.") : null,
+    h("h3", { class: "so-h" }, s.name + "'s summary"),
+    so.summary ? h("div", { class: "so-summary" }, md(so.summary)) : h("p", { class: "meta" }, s.name + " did not write a summary. The commits and files are below."),
+    h("h3", { class: "so-h" }, "Commits"),
+    h("ul", { class: "so-list" }, (so.commits || []).map((c) => h("li", { class: "mono" }, c)), so.more ? h("li", { class: "meta" }, "and " + so.more + " more") : null),
+    h("h3", { class: "so-h" }, "Files"),
+    h("ul", { class: "so-list" }, files),
+    s.inPlan
+      ? h("p", { class: "meta" }, "Approving lets plan " + s.inPlan + " carry on: its QA and Review tasks start next. Checkers already on this work are asked to look again.")
+      : h("div", { class: "so-checks" }, h("span", { class: "meta" }, "Then send it to"), box("qa", "QA"), box("review", "Review")),
+    field("so-note", "Note", note),
+    h("div", { class: "actions" }, h("button", { class: "btn", type: "button", onclick: () => act(async () => {
+      if (!note.value.trim()) throw new Error("Write what " + s.name + " should change.");
+      await api("POST", `/api/v1/sessions/${s.id}/signoff`, { action: "changes", note: note.value.trim() });
+      closeModal();
+    }, "Sent back to " + s.name) }, "Ask for changes")),
+  ];
+  const ok = () => {
+    const both = checks.has("qa") && checks.has("review");
+    $("m-ok").textContent = s.inPlan ? "Approve" : both ? "Approve, send to QA & Review" : checks.has("qa") ? "Approve, send to QA" : checks.has("review") ? "Approve, send to Review" : "Approve, no checks";
+  };
+  modal(s.name + " is done: approve its changes?", body, "Approve", async () => {
+    const res = await api("POST", `/api/v1/sessions/${s.id}/signoff`, { action: "approve", send: [...checks], note: note.value.trim() });
+    closeModal();
+    flash(res.plan ? "Approved. Plan " + res.plan + " carries on." : res.started && res.started.length ? "Approved. " + res.started.join(", ") + "." : "Approved.");
+  });
+  ok();
 }
 
 function planDialog(key) {
@@ -638,6 +702,7 @@ function needsOf(s) {
     const permission = s.activity === "blocked" || /permission|wants to use/i.test(why);
     return { why, permission };
   }
+  if (s.status === "sign_off" && s.signOff) return { why: "Done: " + changeLine(s.signOff) + ". Approve before QA and Review.", signoff: true };
   if (s.status === "pr_ready" && s.pr) return { why: "CI is green on " + prLabel(s.pr) + ". Review it and merge when you are happy.", pr: true };
   return null;
 }
@@ -767,6 +832,8 @@ function fillDrawer() {
       ...(need.pr
         ? [!missionGroup(s).some((x) => x.role === "review" && !x.terminated) ? h("button", { class: "btn", type: "button", onclick: () => handOver(s.id, "review") }, "Start a review") : null,
            h("a", { class: "btn btn-p", href: s.pr.url, target: "_blank", rel: "noopener" }, "Open " + prLabel(s.pr))]
+        : need.signoff
+          ? [h("button", { class: "btn btn-p", type: "button", onclick: () => signOffDialog(s.id) }, "Review changes")]
         : need.asking
           ? askingBtns(s, need.asking)
           : need.permission
@@ -1106,7 +1173,7 @@ function flash(msg, bad) {
 let modalSubmit = null;
 function modal(titleText, body, okText, onSubmit) {
   $("m-title").textContent = titleText;
-  $("m-body").replaceChildren(...[].concat(body));
+  $("m-body").replaceChildren(...[].concat(body).filter((x) => x != null));
   $("m-ok").textContent = okText;
   $("m-ok").hidden = !onSubmit;
   $("m-err").textContent = "";
@@ -1394,6 +1461,7 @@ function renderSettings(savedNote) {
       h("div", { class: "lbl" }, h("label", { for: "s-model-" + (role || "all") }, role ? label : "Model"),
         h("span", { class: "meta" }, role ? "Overrides the model above for " + (role === "core" ? "Core" : label) + "." : "Passed to Claude Code as --model; your own Claude Code default is unchanged.")),
       modelSelect(role))),
+    row("s-signoff", "Approve Dev work before QA and Review", "When a Dev agent finishes, you see its summary, commits and files and approve them before QA or Review starts, or send it back with notes.", toggle("s-signoff", f.signOff ?? v.effective.signOff, (x) => { f.signOff = x; }), "signOff", true),
     row("s-review", "Review every new PR", "Start a Review agent when a Dev agent opens a pull request.", toggle("s-review", f.autoReview ?? v.effective.autoReview, (x) => { f.autoReview = x; }), "autoReview", true),
     row("s-core", "Start Core with ORBYTE", "Core starts when the daemon starts. Takes effect on restart.", toggle("s-core", f.coreAutostart ?? v.effective.coreAutostart, (x) => { f.coreAutostart = x; }), "coreAutostart", true),
     row("s-core-live", "Live crew updates in Core's chat", "Off: Core hears what changed in the crew with your next message, so its chat stays yours. On: ORBYTE types each update into Core's chat as it happens, and Core reacts on its own (uses more tokens).", toggle("s-core-live", f.coreLive ?? v.effective.coreLive, (x) => { f.coreLive = x; }), "coreLive", true));

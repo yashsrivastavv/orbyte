@@ -189,6 +189,12 @@ function needCard(n) {
         h("a", { class: "btn", href: "/m/" + n.id, "data-go": true }, "Open mission"),
         pr.url ? h("a", { class: "btn btn-p", href: pr.url, target: "_blank", rel: "noopener" }, "Merge on " + (pr.provider === "gitlab" ? "GitLab" : "GitHub")) : null));
   }
+  if (n.kind === "signoff") {
+    return h("article", { class: "item attn" },
+      h("div", { class: "item-h" }, h("span", { class: "kind" }, av(n.name, n.role), n.name + " · done, sign-off"), when),
+      h("a", { class: "item-body", href: "/m/" + n.id, "data-go": true }, h("span", {}, n.text), h("span", { class: "meta" }, changeLine(n.signOff))),
+      h("div", { class: "acts" }, h("a", { class: "btn btn-p", href: "/m/" + n.id, "data-go": true }, "Review changes")));
+  }
   if (n.kind === "choice") {
     return h("article", { class: "item attn" },
       h("div", { class: "item-h" }, h("span", { class: "kind" }, av(n.name, n.role), n.name + " · before it starts"), when),
@@ -202,6 +208,46 @@ function needCard(n) {
     h("div", { class: "acts" }, n.kind === "permission"
       ? [answerBtn(n.id, "deny", "Deny"), answerBtn(n.id, "allow", "Allow once", true)]
       : [h("a", { class: "btn btn-p", href: "/m/" + n.id, "data-go": true }, "Answer")]));
+}
+
+function changeLine(so) {
+  if (!so) return "";
+  const n = (so.commits || []).length + (so.more || 0), f = (so.files || []).length;
+  return n + " commit" + (n === 1 ? "" : "s") + " · " + f + " file" + (f === 1 ? "" : "s") + " · +" + so.added + " −" + so.deleted;
+}
+
+// A finished Dev's changes on the mission page: approve or send back.
+function signOffPanel(a, m) {
+  const so = m.signOff, checks = new Set(m.checks || ["qa", "review"]);
+  const note = h("textarea", { class: "note", rows: "3", placeholder: "Note: for QA/Review when approving, or what to change" });
+  const box = (role, label) => {
+    const c = h("input", { type: "checkbox" });
+    c.checked = checks.has(role);
+    c.addEventListener("change", () => { c.checked ? checks.add(role) : checks.delete(role); });
+    return h("label", { class: "check" }, c, " " + label);
+  };
+  const send = async (body, label, btn) => {
+    btn.disabled = true;
+    try {
+      const r = await api("POST", "/api/missions/" + a.id + "/signoff", body);
+      toast(r.plan ? "Approved. Plan " + r.plan + " carries on." : (r.started || []).length ? "Approved. " + r.started.join(", ") : label);
+    } catch (x) { if (!failed(x)) toast(x.message); }
+    route();
+  };
+  const approve = h("button", { class: "btn btn-p", type: "button" }, "Approve");
+  approve.onclick = () => send({ action: "approve", send: m.inPlan ? ["qa", "review"] : [...checks], note: note.value.trim() }, "Approved", approve);
+  const back = h("button", { class: "btn", type: "button" }, "Ask for changes");
+  back.onclick = () => { if (!note.value.trim()) { toast("Write what to change first"); note.focus(); return; } send({ action: "changes", note: note.value.trim() }, "Sent back to " + a.name, back); };
+  return h("div", { class: "callout so", role: "status" },
+    h("b", {}, a.name + " is done: approve its changes?"),
+    h("span", { class: "meta" }, changeLine(so)),
+    so.summary ? h("div", { class: "so-summary" }, inline(so.summary)) : null,
+    h("details", {}, h("summary", {}, "Commits and files"),
+      h("ul", { class: "so-list" }, (so.commits || []).map((c) => h("li", { class: "mono" }, c))),
+      h("ul", { class: "so-list" }, (so.files || []).map((f) => h("li", {}, h("span", { class: "mono" }, f.path), h("span", { class: "meta" }, f.binary ? " binary" : " +" + f.added + " −" + f.deleted))))),
+    m.inPlan ? h("span", { class: "meta" }, "Approving lets plan " + m.inPlan + " carry on.") : h("div", { class: "acts" }, h("span", { class: "meta" }, "Then:"), box("qa", "QA"), box("review", "Review")),
+    note,
+    h("div", { class: "acts" }, back, approve));
 }
 
 // The options of a Claude Code menu; the first is its default.
@@ -222,6 +268,7 @@ const STATUS = {
   working: ["Working", "ok"], starting: ["Starting", ""], idle: ["Idle", ""], needs_input: ["Waiting on you", "you"],
   pr_ready: ["Ready to merge", "you"], ci_failed: ["Fixing CI", "bad"], ci_pending: ["CI running", ""],
   merge_conflict: ["Resolving a conflict", "bad"], pr_open: ["PR open", ""], exited: ["Stopped", "bad"], merged: ["Merged", "ok"],
+  sign_off: ["Done, waiting for your sign-off", "you"],
 };
 
 function crewList(crew) {
@@ -257,7 +304,9 @@ function renderMission(m) {
     h("h2", {}, m.title || a.name),
     h("span", { class: "meta" }, label),
   ];
-  if (a.status === "needs_input" && m.asking) {
+  if (a.status === "sign_off" && m.signOff) {
+    parts.push(signOffPanel(a, m));
+  } else if (a.status === "needs_input" && m.asking) {
     parts.push(h("div", { class: "callout", role: "status" },
       h("b", {}, "Claude Code asks before " + a.name + " can start"), h("span", {}, m.asking.question),
       h("div", { class: "acts acts-col" }, choiceBtns(a.id, m.asking.options || []))));

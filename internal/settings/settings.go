@@ -29,7 +29,10 @@ type File struct {
 	CoreAutostart *bool             `json:"coreAutostart,omitempty"`
 	// CoreLive types crew updates into Core's chat as they happen. Off: Core
 	// gets what changed with your next message to it.
-	CoreLive     *bool           `json:"coreLive,omitempty"`
+	CoreLive *bool `json:"coreLive,omitempty"`
+	// SignOff makes a finished Dev agent's changes wait for your approval
+	// before QA or Review (on unless set to false).
+	SignOff      *bool           `json:"signOff,omitempty"`
 	Jira         Jira            `json:"jira,omitempty"`
 	GitLabURL    string          `json:"gitlabUrl,omitempty"`
 	GitHubAPIURL string          `json:"githubApiUrl,omitempty"`
@@ -86,6 +89,7 @@ var Env = map[string]string{
 	"autoReview":       "ORBYTE_AUTO_REVIEW",
 	"coreAutostart":    "ORBYTE_CORE",
 	"coreLive":         "ORBYTE_CORE_LIVE",
+	"signOff":          "ORBYTE_SIGN_OFF",
 	"jira.url":         "ORBYTE_JIRA_URL",
 	"jira.email":       "ORBYTE_JIRA_EMAIL",
 	"jira.jql":         "ORBYTE_JIRA_JQL",
@@ -155,6 +159,10 @@ func (f File) clone() File {
 	if f.CoreLive != nil {
 		v := *f.CoreLive
 		out.CoreLive = &v
+	}
+	if f.SignOff != nil {
+		v := *f.SignOff
+		out.SignOff = &v
 	}
 	if f.Jira.AutoPlan != nil {
 		v := *f.Jira.AutoPlan
@@ -363,6 +371,16 @@ func (st *Store) CoreLive() bool {
 	}
 	f := st.File()
 	return f.CoreLive != nil && *f.CoreLive
+}
+
+// SignOff reports whether a finished Dev's changes wait for your approval
+// before QA or Review (on by default).
+func (st *Store) SignOff() bool {
+	if v, ok := st.env("signOff"); ok {
+		return v == "1" || strings.EqualFold(v, "true")
+	}
+	f := st.File()
+	return f.SignOff == nil || *f.SignOff
 }
 
 // Repo returns the preferences for a repository path.

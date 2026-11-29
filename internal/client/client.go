@@ -317,3 +317,10 @@ func (c Client) Chat(ctx context.Context, ref string, rev int64) (daemon.ChatDTO
 	var out daemon.ChatDTO
 	return out, c.do(ctx, "GET", "/api/v1/sessions/"+esc(ref)+"/chat?rev="+strconv.FormatInt(rev, 10), nil, &out)
 }
+
+// SignOff approves a finished Dev agent's changes (sending them to the
+// checkers named in send) or asks it for changes.
+func (c Client) SignOff(ctx context.Context, ref string, req daemon.SignOffRequest) (daemon.SignOffResult, error) {
+	var out daemon.SignOffResult
+	return out, c.do(ctx, "POST", "/api/v1/sessions/"+esc(ref)+"/signoff", req, &out)
+}

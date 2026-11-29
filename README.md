@@ -83,6 +83,7 @@ merge land in one "Needs you" list, with desktop and phone notifications when so
 | Review feedback | New PR/MR comments go to the agent that wrote the code, one at a time; it fixes, replies in the thread and resolves it with gh or glab; merge conflicts trigger a rebase request |
 | Core, the orchestrator | One permanent agent you talk to (`orbyte core "…"` or Talk to Core in the app). It starts, instructs and hands off workers through the `orbyte` CLI, and ORBYTE tells it whenever a worker needs input, fails CI, finishes, gets a green PR or merges. It resumes its conversation after a restart and routes follow-ups to the agent that had the work |
 | Core planner | `orbyte plan start --issue PAY-142`: Core reads the ticket and code and proposes Dev, QA and Review tasks; nothing starts until you approve; each task starts when the ones it depends on are done |
+| Your sign-off | When a Dev agent finishes, Needs you shows its own summary, its commits and the files it changed. Approve and choose QA, Review or both, or ask for changes with a note; nothing goes to QA or Review before you approve (in a plan, approving lets the plan carry on). Turn it off in Settings › Agents (`ORBYTE_SIGN_OFF=0`) |
 | QA and Review agents | `orbyte qa Forge` and `orbyte review Forge` start an agent on Forge's branch that sends its findings to Forge (`ORBYTE_AUTO_REVIEW=1` reviews every new PR) |
 | Token usage | Tokens per agent (`orbyte ls`) and per mission (UI), read from each agent's Claude Code transcript |
 | Desktop UI | `orbyte ui` (or the macOS app) opens the mission board: every agent by column, a Needs you list, drag a card to QA or Review, each agent's live terminal or the same session as a chat, message, rename, stop, archive, open PR; light and dark themes |
@@ -285,8 +286,8 @@ last message (a worker needs input, fails CI, gets review comments or conflicts,
 has a green PR, merges or exits, a plan is proposed or done) goes to Core along with your next
 message, and the chat shows it as one collapsed line above your words. Meanwhile ORBYTE handles
 the routine reactions itself, as Agent Orchestrator does: CI failures and review comments go
-straight to the Dev agent, and once the Dev pushes fixes and finishes its turn, the PR goes back to
-its Review agent for another look. Anything that needs you reaches you as an alert and in Needs you.
+straight to the Dev agent, and once the Dev pushes fixes and finishes its turn (and you sign off on
+them), the PR goes back to its Review agent for another look. Anything that needs you reaches you as an alert and in Needs you.
 To have Core told about every change as it happens and react on its own (more tokens), turn on
 Settings › Agents › Live crew updates in Core's chat (`ORBYTE_CORE_LIVE=1`). Core does not count
 toward `ORBYTE_MAX_AGENTS`; `ORBYTE_CORE=1` starts it with the daemon.
@@ -529,7 +530,8 @@ addresses and Start Core apply when ORBYTE restarts (Settings has a Restart butt
 | `ORBYTE_MAX_AGENTS` | `6` | how many worker agents may run at once (`0` = no limit); Core does not count |
 | `ORBYTE_MODEL` | Claude's default | model for every agent (`opus`, `sonnet`, `haiku`, `fable` or an id), passed as `--model` so your own Claude Code default is untouched |
 | `ORBYTE_MODEL_DEV`, `_QA`, `_REVIEW`, `_CORE` | `ORBYTE_MODEL` | model for one role, e.g. `ORBYTE_MODEL_REVIEW=sonnet` |
-| `ORBYTE_AUTO_REVIEW` | off | `1`: start a Review agent whenever a Dev agent's PR/MR opens |
+| `ORBYTE_AUTO_REVIEW` | off | `1`: start a Review agent whenever a Dev agent's PR/MR opens (with sign-off on, you choose when you approve) |
+| `ORBYTE_SIGN_OFF` | on | `0`: finished Dev work goes on to QA and Review without your approval |
 | `ORBYTE_CORE_LIVE` | off | `1`: type each crew update into Core's chat as it happens, instead of with your next message |
 
 ## Roadmap
