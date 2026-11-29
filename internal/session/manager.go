@@ -545,6 +545,13 @@ func (m Manager) ResidentCore(ctx context.Context) (domain.Session, bool) {
 // Core works from ~/.orbyte/worktrees/_core (inside the folder Claude already
 // trusts) and drives the crew through the orbyte CLI.
 func (m Manager) StartCore(ctx context.Context) (domain.Session, error) {
+	return m.StartCoreWith(ctx, false)
+}
+
+// StartCoreWith is StartCore; unless fresh, a new Core resumes the last
+// Core's conversation, so it still knows what you told it and what the crew
+// did. fresh starts it with an empty conversation.
+func (m Manager) StartCoreWith(ctx context.Context, fresh bool) (domain.Session, error) {
 	if s, ok := m.ResidentCore(ctx); ok {
 		return s, nil
 	}
@@ -572,12 +579,20 @@ func (m Manager) StartCore(ctx context.Context) (domain.Session, error) {
 		Worktree: dir, Runtime: tmux.SessionName(string(id)), Model: m.modelFor(domain.RoleCore, ""),
 		Activity: domain.ActivityStarting, ActivityAt: now, CreatedAt: now, UpdatedAt: now,
 	}
-	rec.AddEvent("spawn", "", "Core is online and watching the crew")
+	cfg := claudecode.LaunchConfig{Name: name, Role: domain.RoleCore, Prompt: CoreManual, Model: rec.Model}
+	if prev, ok := lastCoreTranscript(all); ok && !fresh {
+		cfg.Resume = strings.TrimSuffix(filepath.Base(prev), ".jsonl")
+		cfg.Prompt = CoreResumed
+		rec.Transcript = prev
+		rec.AddEvent("spawn", "", "Core is back, with its earlier conversation")
+	} else {
+		rec.AddEvent("spawn", "", "Core is online and watching the crew")
+	}
 	if err := m.Store.Create(ctx, rec); err != nil {
 		return domain.Session{}, err
 	}
 	env := map[string]string{"ORBYTE_SESSION_ID": string(id), "ORBYTE_ADDR": m.Addr, "ORBYTE_AGENT_NAME": name}
-	argv := m.Agent.LaunchCommand(claudecode.LaunchConfig{Name: name, Role: domain.RoleCore, Prompt: CoreManual, Model: rec.Model})
+	argv := m.Agent.LaunchCommand(cfg)
 	if err := m.Runtime.Create(ctx, rec.Runtime, dir, env, argv); err != nil {
 		_, _ = m.Lifecycle.MarkTerminated(ctx, id)
 		return domain.Session{}, fmt.Errorf("start Core: %w", err)
@@ -585,12 +600,40 @@ func (m Manager) StartCore(ctx context.Context) (domain.Session, error) {
 	return m.Store.Get(ctx, id)
 }
 
+// lastCoreTranscript finds the conversation of the most recent Core that
+// still has its transcript on disk.
+func lastCoreTranscript(all []domain.Session) (string, bool) {
+	var best domain.Session
+	for _, s := range all {
+		if s.Role != domain.RoleCore || !s.Resident || s.Transcript == "" {
+			continue
+		}
+		if _, err := os.Stat(s.Transcript); err != nil {
+			continue
+		}
+		if best.ID == "" || s.CreatedAt.After(best.CreatedAt) {
+			best = s
+		}
+	}
+	return best.Transcript, best.ID != ""
+}
+
+// CoreResumed is Core's first message when it comes back with its earlier
+// conversation: what may have changed, and its instructions again (they may
+// be newer than the ones above).
+const CoreResumed = `ORBYTE restarted you. Your earlier conversation with the user is above, but the crew may have changed
+since: agents may have finished, stopped or been added. Check with orbyte ls --all --json before you rely on what you
+remember. Your instructions follow; where they differ from earlier ones, these win.
+
+` + CoreManual
+
 // CoreManual is the resident Core's first message: how to run the crew.
 const CoreManual = `You are Core, the orchestrator of the ORBYTE crew on this computer. The user talks to you, and you run the crew.
 Never edit code, commit, or open pull requests yourself: every implementation, test and review is done by a worker agent you start or instruct.
 
 Your tools are these shell commands:
-- orbyte ls --json                      every agent: name, role, status, mission, PR or MR, branch, tokens
+- orbyte ls --json [--all]              every agent: name, role, status, mission, PR or MR, branch, tokens (--all: stopped ones too)
+- orbyte history <name> [--last N]      an agent's conversation: its task, messages, replies and the tools it ran (stopped agents too)
 - orbyte peek <name> [--lines 60]       read the end of an agent's terminal
 - orbyte spawn --repo <absolute path> [--role dev|qa|review] [--issue KEY] [--mission KEY] "<task>"
 - orbyte send <name> "<message>"        instruct a worker (typed into its terminal)
@@ -609,6 +652,11 @@ or conflicts, finishes a turn, has a green PR, merges, or exits, and when a plan
 When an update arrives: if you can unblock the worker from context, do it with orbyte send; otherwise tell the user
 exactly what they need to decide. Hand Dev work to QA or Review when it is ready, unless the user said to skip them.
 Do not approve plans, merge, or stop agents unless the user asked you to.
+
+Before you start work, check whether it was done or started before: run orbyte ls --all --json and look for the same
+ticket, branch, PR or task. If an agent has it, read its history (orbyte history <name>). If it is still running, send
+the request to that agent with orbyte send instead of starting another. If it has stopped, start a new agent and put
+what the old one did (from its history) in the new task. Tell the user which you did and why.
 
 Choosing the repository: every spawn and plan needs --repo with the absolute path of the repository the user means
 for that work. Never reuse another mission's repository, and never use your own folder. When the user names a repo or a

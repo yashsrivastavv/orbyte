@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"regexp"
 	"strings"
 
 	"github.com/yashsrivastavv/orbyte/internal/domain"
@@ -27,7 +28,14 @@ type LaunchConfig struct {
 	// Continue resumes the worktree's last conversation instead of starting
 	// a new one (used to switch a running agent's model).
 	Continue bool
+	// Resume reopens one earlier conversation by its Claude Code session id
+	// and, with Prompt, sends Prompt into it (used to bring Core back with
+	// what it knew).
+	Resume string
 }
+
+// resumeID is the shape of a Claude Code session id (a transcript's file name).
+var resumeID = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9-]{7,63}$`)
 
 // ValidModel accepts an alias (opus, sonnet, haiku, fable, default, ...) or a
 // full model id. It can never look like a flag.
@@ -77,6 +85,9 @@ func (a Adapter) LaunchCommand(cfg LaunchConfig) []string {
 	}
 	if cfg.Continue {
 		return append(argv, "--continue")
+	}
+	if cfg.Resume != "" && resumeID.MatchString(cfg.Resume) {
+		argv = append(argv, "--resume", cfg.Resume)
 	}
 	if strings.TrimSpace(cfg.Prompt) != "" {
 		argv = append(argv, cfg.Prompt)

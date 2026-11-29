@@ -44,7 +44,7 @@ func TestResidentCoreWatchesTheCrew(t *testing.T) {
 	if _, err := c.Core(ctx); err == nil {
 		t.Fatal("no Core yet")
 	}
-	core, err := c.StartCore(ctx)
+	core, err := c.StartCore(ctx, false)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -54,7 +54,7 @@ func TestResidentCoreWatchesTheCrew(t *testing.T) {
 	if _, err := os.Stat(filepath.Join(data, "wt", "_core", claudecode.SettingsFile)); err != nil {
 		t.Fatal("Core needs hooks in its folder")
 	}
-	if again, _ := c.StartCore(ctx); again.ID != core.ID {
+	if again, _ := c.StartCore(ctx, false); again.ID != core.ID {
 		t.Fatal("starting Core twice returns the same Core")
 	}
 	lc.ApplyActivity(ctx, core.ID, domain.ActivityIdle) // Core is ready
@@ -98,4 +98,47 @@ func waitScreen(t *testing.T, rt tmux.Runtime, name, want string) string {
 	}
 	t.Fatalf("screen never showed %q:\n%s", want, s)
 	return s
+}
+
+// A new Core picks up the last Core's conversation, unless asked for a fresh one.
+func TestCoreResumesItsConversation(t *testing.T) {
+	if _, err := exec.LookPath("tmux"); err != nil {
+		t.Skip("tmux not installed")
+	}
+	ctx := context.Background()
+	data := t.TempDir()
+	st, _ := store.OpenFile(filepath.Join(data, "s.json"))
+	rt := tmux.Runtime{Socket: fmt.Sprintf("orbyte-core-r-%d", time.Now().UnixNano())}
+	t.Cleanup(func() { exec.Command("tmux", "-L", rt.Socket, "kill-server").Run() })
+	srv := &daemon.Server{Log: slog.New(slog.NewTextHandler(io.Discard, nil)), Sessions: session.Manager{Store: st, Lifecycle: lifecycle.Manager{Store: st},
+		Worktrees: workspace.Manager{Root: filepath.Join(data, "wt")}, Runtime: rt,
+		Agent: claudecode.Adapter{Command: []string{"sh", "-c", "cat"}}, OrbyteBin: "/x/orbyte"}}
+	ts := httptest.NewServer(srv.Handler())
+	defer ts.Close()
+	c := client.Client{Base: ts.URL, HTTP: ts.Client()}
+
+	tr := filepath.Join(data, "5f1c2a90-aaaa-bbbb-cccc-0123456789ab.jsonl")
+	os.WriteFile(tr, []byte("{}\n"), 0o600)
+	old := domain.Session{ID: "c-old", Name: "Core", Role: domain.RoleCore, Resident: true, Terminated: true,
+		Transcript: tr, CreatedAt: time.Now().Add(-time.Hour)}
+	if err := st.Create(ctx, old); err != nil {
+		t.Fatal(err)
+	}
+	core, err := c.StartCore(ctx, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if core.Transcript != tr || !strings.Contains(core.Events[0].Text, "earlier conversation") {
+		t.Fatalf("Core did not resume: %+v", core.Session)
+	}
+	if _, err := c.Kill(ctx, string(core.ID), false); err != nil {
+		t.Fatal(err)
+	}
+	fresh, err := c.StartCore(ctx, true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if fresh.Transcript != "" || strings.Contains(fresh.Events[0].Text, "earlier") {
+		t.Fatalf("--fresh resumed anyway: %+v", fresh.Session)
+	}
 }

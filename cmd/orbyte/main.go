@@ -47,10 +47,12 @@ Usage:
   orbyte start                         run the daemon (foreground)
   orbyte ui                            open the mission board (http://127.0.0.1:7733)
   orbyte stop                          stop the daemon (agents keep running in tmux)
-  orbyte core start                    start Core, the orchestrator you talk to
+  orbyte core start [--fresh]          start Core, the orchestrator you talk to (it keeps its last
+                                       conversation; --fresh starts it with none)
   orbyte core "<message>"              tell Core what you want; it runs the crew
   orbyte core attach | stop            open Core's terminal, or stop Core
   orbyte peek <name> [--lines N]       print the end of an agent's terminal
+  orbyte history <name> [--last N]     print an agent's conversation (task, messages, replies, tools)
   orbyte spawn [flags] "<task>"        start a crew member on a task
       --repo <path>   repository (default: current directory)
       --role <role>   dev | qa | review | core (default: dev)
@@ -165,6 +167,8 @@ func run(args []string) error {
 		return runRepos(ctx, c, rest)
 	case "core":
 		return runCore(ctx, c, rest)
+	case "history":
+		return runHistory(ctx, c, rest)
 	case "peek":
 		fs := flag.NewFlagSet("peek", flag.ContinueOnError)
 		lines := fs.Int("lines", 60, "how many lines from the end")
@@ -439,11 +443,12 @@ func runList(ctx context.Context, c client.Client, args []string) error {
 
 func runCore(ctx context.Context, c client.Client, args []string) error {
 	if len(args) == 0 {
-		return usageError{`usage: orbyte core start | orbyte core "<message>" | orbyte core attach | orbyte core stop`}
+		return usageError{`usage: orbyte core start [--fresh] | orbyte core "<message>" | orbyte core attach | orbyte core stop`}
 	}
 	switch args[0] {
 	case "start":
-		s, err := c.StartCore(ctx)
+		fresh := len(args) > 1 && args[1] == "--fresh"
+		s, err := c.StartCore(ctx, fresh)
 		if err != nil {
 			return err
 		}
@@ -470,7 +475,7 @@ func runCore(ctx context.Context, c client.Client, args []string) error {
 	}
 	s, err := c.Core(ctx)
 	if err != nil {
-		if s, err = c.StartCore(ctx); err != nil {
+		if s, err = c.StartCore(ctx, false); err != nil {
 			return err
 		}
 		fmt.Print("Starting Core")
@@ -487,6 +492,64 @@ func runCore(ctx context.Context, c client.Client, args []string) error {
 		return err
 	}
 	fmt.Printf("Sent to %s. Its answer appears in the app, or with: orbyte peek %s\n", s.Name, s.Name)
+	return nil
+}
+
+func runHistory(ctx context.Context, c client.Client, args []string) error {
+	fs := flag.NewFlagSet("history", flag.ContinueOnError)
+	last := fs.Int("last", 40, "how many entries from the end (0: all ORBYTE keeps)")
+	pos, err := parseInterspersed(fs, args)
+	if err != nil {
+		return err
+	}
+	if len(pos) != 1 {
+		return usageError{"usage: orbyte history <name|id> [--last N]"}
+	}
+	res, err := c.Chat(ctx, pos[0], 0)
+	if err != nil {
+		return err
+	}
+	if len(res.Items) == 0 {
+		fmt.Println(res.Note)
+		return nil
+	}
+	items := res.Items
+	if *last > 0 && len(items) > *last {
+		items = items[len(items)-*last:]
+		fmt.Printf("(last %d entries; --last 0 for all)\n\n", *last)
+	} else if res.More {
+		fmt.Print("(older entries are not kept here)\n\n")
+	}
+	name := pos[0]
+	if s, err := c.Get(ctx, pos[0]); err == nil {
+		name = s.Name
+	}
+	clip := func(t string) string {
+		if len(t) > 1500 {
+			return t[:1500] + " …"
+		}
+		return t
+	}
+	for _, it := range items {
+		switch it.Kind {
+		case "user":
+			label := it.From
+			if it.Task {
+				label = "Task from " + it.From
+			}
+			fmt.Printf("[%s] %s\n\n", label, clip(it.Text))
+		case "assistant":
+			fmt.Printf("%s: %s\n\n", name, clip(it.Text))
+		case "tool":
+			mark := ""
+			if it.Error {
+				mark = "  (failed)"
+			}
+			fmt.Printf("  · %s %s%s\n", it.Tool, it.Input, mark)
+		default:
+			fmt.Printf("  -- %s\n", it.Text)
+		}
+	}
 	return nil
 }
 

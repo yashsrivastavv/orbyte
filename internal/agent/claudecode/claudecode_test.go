@@ -25,6 +25,20 @@ func TestLaunchCommandIncludesRolePrompt(t *testing.T) {
 	}
 }
 
+func TestLaunchCommandResumes(t *testing.T) {
+	a := Adapter{Command: []string{"claude"}}
+	argv := a.LaunchCommand(LaunchConfig{Role: domain.RoleCore, Resume: "5f1c2a90-aaaa-bbbb-cccc-0123456789ab", Prompt: "you were restarted"})
+	if got := strings.Join(argv[len(argv)-3:], " "); got != "--resume 5f1c2a90-aaaa-bbbb-cccc-0123456789ab you were restarted" {
+		t.Fatalf("argv %q", argv)
+	}
+	// Anything that is not a session id is never passed on.
+	for _, bad := range []string{"--dangerously-skip-permissions", "../x", "a b"} {
+		if strings.Contains(strings.Join(a.LaunchCommand(LaunchConfig{Resume: bad}), " "), "--resume") {
+			t.Fatalf("resume %q passed", bad)
+		}
+	}
+}
+
 func TestInstallHooksKeepsUserHooks(t *testing.T) {
 	wt := t.TempDir()
 	path := filepath.Join(wt, SettingsFile)

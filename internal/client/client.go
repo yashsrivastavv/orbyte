@@ -294,9 +294,9 @@ func (c Client) Shutdown(ctx context.Context, out any) error {
 }
 
 // StartCore starts the resident Core orchestrator (or returns the running one).
-func (c Client) StartCore(ctx context.Context) (daemon.SessionDTO, error) {
+func (c Client) StartCore(ctx context.Context, fresh bool) (daemon.SessionDTO, error) {
 	var out daemon.SessionDTO
-	return out, c.do(ctx, "POST", "/api/v1/core", map[string]string{}, &out)
+	return out, c.do(ctx, "POST", "/api/v1/core", map[string]bool{"fresh": fresh}, &out)
 }
 
 // Core returns the running resident Core.

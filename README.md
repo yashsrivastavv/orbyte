@@ -233,6 +233,16 @@ input, fails CI, gets review comments or conflicts, finishes a turn, has a green
 exits, or a plan is proposed or done. Updates wait while Core itself is waiting on you. Core does
 not count toward `ORBYTE_MAX_AGENTS`; `ORBYTE_CORE=1` starts it with the daemon.
 
+**Core remembers.** When Core restarts it resumes its last conversation, so it still knows what you
+asked and decided (`orbyte core start --fresh` starts it with none). Before starting work it checks
+whether an agent already has that ticket, branch or PR: a running one gets your request with
+`orbyte send`; for a stopped one, Core reads its conversation with `orbyte history <name>` and passes
+what it did on to the new agent. You can read any agent's conversation the same way:
+
+```sh
+orbyte history Anvil --last 20     # its task, messages, replies and the tools it ran
+```
+
 ## Planning with Core
 
 ```sh

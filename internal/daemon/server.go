@@ -445,7 +445,14 @@ func (s *Server) Handler() http.Handler {
 	})
 	mux.HandleFunc("GET /api/v1/events", s.events)
 	mux.HandleFunc("POST /api/v1/core", func(w http.ResponseWriter, r *http.Request) {
-		x, err := s.Sessions.StartCore(r.Context())
+		var req struct{ Fresh bool } // fresh: forget the last Core's conversation
+		if r.ContentLength != 0 {
+			if err := decode(r, &req); err != nil {
+				writeErr(w, err)
+				return
+			}
+		}
+		x, err := s.Sessions.StartCoreWith(r.Context(), req.Fresh)
 		if err != nil {
 			writeErr(w, err)
 			return
