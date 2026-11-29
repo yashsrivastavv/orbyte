@@ -29,6 +29,8 @@ type Runtime interface {
 	Kill(ctx context.Context, name string) error
 	AttachArgv(name string) []string
 	Capture(ctx context.Context, name string) (string, error)
+	// Screen is what is visible right now, without scrollback.
+	Screen(ctx context.Context, name string) (string, error)
 }
 
 // Manager owns session commands. Activity facts go through Lifecycle.

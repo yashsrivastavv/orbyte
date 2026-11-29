@@ -113,7 +113,8 @@ func (m Manager) watchStartup(ctx context.Context, s domain.Session) {
 	if s.Activity != domain.ActivityStarting && s.Asking == nil {
 		return
 	}
-	screen, err := m.Runtime.Capture(ctx, s.Runtime)
+	// Only the visible screen: an answered menu may linger in scrollback.
+	screen, err := m.Runtime.Screen(ctx, s.Runtime)
 	if err != nil {
 		return
 	}

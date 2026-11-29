@@ -261,8 +261,9 @@ func TestStartupMenuNeedsYou(t *testing.T) {
 	st, _ := store.OpenFile(filepath.Join(data, "s.json"))
 	rt := tmux.Runtime{Socket: fmt.Sprintf("orbyte-menu-%d", time.Now().UnixNano())}
 	t.Cleanup(func() { exec.Command("tmux", "-L", rt.Socket, "kill-server").Run() })
-	// A stand-in for Claude Code: the trust menu, then (after "1") a prompt.
-	fake := `printf '\n Do you trust the files in this folder?\n\n /x/worktree\n\n ❯ 1. Yes, proceed\n   2. No, exit\n\n Enter to confirm · Esc to exit\n'; read -rsn1 k; clear; echo "chose $k"; exec cat`
+	// A stand-in for Claude Code: the trust menu, then (after "1") it scrolls
+	// up out of view, still in the scrollback, as Claude's own screen does.
+	fake := `printf '\n Do you trust the files in this folder?\n\n /x/worktree\n\n ❯ 1. Yes, proceed\n   2. No, exit\n\n Enter to confirm · Esc to exit\n'; read -rsn1 k; for i in $(seq 1 80); do echo; done; echo "chose $k"; exec cat`
 	var trusted []string
 	srv := &daemon.Server{Log: slog.New(slog.NewTextHandler(io.Discard, nil)), PhoneDir: data,
 		Sessions: session.Manager{Store: st, Lifecycle: lifecycle.Manager{Store: st},

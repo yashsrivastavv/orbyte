@@ -215,6 +215,12 @@ func (r Runtime) Capture(ctx context.Context, name string) (string, error) {
 	return r.run(ctx, "capture-pane", "-p", "-J", "-S", "-200", "-t", "="+name+":")
 }
 
+// Screen returns only what is visible in the pane now, without scrollback:
+// a menu that was answered and scrolled away is not on it.
+func (r Runtime) Screen(ctx context.Context, name string) (string, error) {
+	return r.run(ctx, "capture-pane", "-p", "-J", "-t", "="+name+":")
+}
+
 // Kill ends the session. Killing a session that is already gone is not an error.
 func (r Runtime) Kill(ctx context.Context, name string) error {
 	alive, err := r.Alive(ctx, name)
