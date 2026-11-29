@@ -425,6 +425,10 @@ separate listener on an address of your private network; the loopback API stays 
 **iPhone app.** `ios/ORBYTE` is a native SwiftUI app: what needs you with Allow and Deny in place,
 the crew, each agent's conversation, and plans to approve. It pairs by scanning that QR code, keeps
 each computer's device token in the Keychain, and switches between your paired computers.
+<p align="center">
+  <img src="assets/ui-iphone.png" alt="The ORBYTE iPhone app, four screens: Needs you with a permission prompt, a plan and a PR ready to merge; Bolt's conversation with tool calls and a permission bar; Core's plan for PAY-151 with Approve and start; and the crew with each agent's status" width="100%">
+</p>
+
 Build it with Xcode and XcodeGen (`ios/ORBYTE/build.sh`); see [ios/ORBYTE/README.md](ios/ORBYTE/README.md).
 For HTTPS, which iOS prefers, put Tailscale Serve in front: turn the phone app on at `127.0.0.1:7734`,
 run `tailscale serve --bg 7734`, and set **Phone URL** (`ORBYTE_PHONE_URL`) to the

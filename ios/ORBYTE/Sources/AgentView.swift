@@ -128,7 +128,7 @@ struct AgentView: View {
             .frame(maxWidth: .infinity)
         }
         .modifier(Prominence(prominent: prominent))
-        .tint(choice == "deny" ? .red : nil)
+        .tint(choice == "deny" ? Color.red : Color.accentColor)
         .controlSize(.large)
         .disabled(answering != nil)
     }
