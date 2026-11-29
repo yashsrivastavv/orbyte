@@ -1061,9 +1061,6 @@ func runStart(cfg config.Config) error {
 	srv.IntakePath = filepath.Join(cfg.DataDir, "intake.json")
 	srv.PhoneDir = cfg.DataDir
 	phoneAddr := prefs.Value("remote.addr", "")
-	if phoneAddr != "" {
-		srv.PhoneURL = strings.TrimRight(prefs.Value("remote.url", "http://"+phoneAddr), "/")
-	}
 	srv.Connections = connections(cfg, srv, agent)
 	srv.JiraToken = cfg.Jira.Token
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
@@ -1071,13 +1068,8 @@ func runStart(cfg config.Config) error {
 	srv.Shutdown = stop
 	restart := false
 	srv.Restart = func() { restart = true; stop() }
-	if phoneAddr != "" {
-		go func() {
-			if err := srv.RunPhone(ctx, phoneAddr, ui.PhoneHandler()); err != nil {
-				log.Warn("phone app not started", "addr", phoneAddr, "err", err)
-			}
-		}()
-	}
+	srv.ApplyPhoneSettings() // works out the phone URL
+	srv.StartPhone(ctx, phoneAddr, ui.PhoneHandler())
 	log.Info("state", "dir", cfg.DataDir, "crew", crewSummary(ctx, st))
 	if err := srv.Run(ctx, cfg.Addr); err != nil || !restart {
 		return err

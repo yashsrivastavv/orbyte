@@ -1228,13 +1228,21 @@ function closeSettings() { showPage("board"); render(); }
 
 let phoneData = null;
 
-// The Phone section: the listener's address, pairing, and paired phones.
+// The Phone section: turn the phone app on, pair a phone by QR code, and
+// manage paired phones. Changes apply at once; no restart.
+let pairAfterRender = false;
+
 function phoneSection(f, row, text, conn) {
-  const p = phoneData || { devices: [] };
-  const addr = text("s-remote", f.remote.addr, "100.64.0.5:7734", (x) => { f.remote.addr = x; });
+  const p = phoneData || { devices: [], suggest: [] };
+  // The address is saved in Settings too: reload both so a later Save keeps it.
+  const refresh = async (x) => {
+    phoneData = x || await api("GET", "/api/v1/phone");
+    try { settingsData = await api("GET", "/api/v1/settings"); } catch { /* keep the old copy */ }
+    renderSettings();
+  };
   const pairBox = h("div", { class: "pair-box", id: "pair-box", hidden: true });
-  const pairBtn = h("button", { class: "btn", type: "button" }, "Pair a phone");
-  pairBtn.addEventListener("click", async () => {
+
+  const pair = async () => {
     try {
       const x = await api("POST", "/api/v1/phone/pair", {});
       pairBox.hidden = false;
@@ -1242,25 +1250,50 @@ function phoneSection(f, row, text, conn) {
         x.qr ? h("img", { class: "pair-qr", src: "data:image/svg+xml;charset=utf-8," + encodeURIComponent(x.qr), alt: "QR code for the pairing link", width: "220", height: "220" }) : null,
         h("span", { class: "meta" }, "Scan it with the ORBYTE iPhone app, or with the phone's camera to pair in the browser. It works once, for 10 minutes."),
         h("code", { class: "code pair-link" }, x.url),
-        h("span", { class: "meta" }, "Or open ", h("code", {}, p.url), " and enter the code"),
+        h("span", { class: "meta" }, "Or open ", h("code", {}, x.url.split("/pair")[0]), " on the phone and enter the code"),
         h("span", { class: "pair-code mono" }, x.code));
+      pairBox.scrollIntoView({ block: "nearest", behavior: "smooth" });
     } catch (e) { flash(e.message, true); }
-  });
+  };
+  const enable = async (addr) => {
+    try { pairAfterRender = true; await refresh(await api("POST", "/api/v1/phone/enable", { addr })); }
+    catch (e) { pairAfterRender = false; flash(e.message, true); }
+  };
+
+  let body;
+  if (p.listening && pairAfterRender) { pairAfterRender = false; setTimeout(pair, 0); }
+  if (p.listening) {
+    const off = h("button", { class: "btn", type: "button", onclick: async () => {
+      try { await refresh(await api("POST", "/api/v1/phone/disable", {})); flash("Phone app turned off"); } catch (e) { flash(e.message, true); }
+    } }, "Turn off");
+    body = [
+      conn(true, "Phone app on", [h("code", {}, p.url)]),
+      h("div", { class: "set-row" },
+        h("div", { class: "lbl" }, h("span", {}, "Pair a phone"), h("span", { class: "meta" }, "Shows a QR code for the iPhone app or the phone's camera.")),
+        h("div", { class: "ctl" }, h("div", { class: "acts-row" }, h("button", { class: "btn btn-p", type: "button", onclick: pair }, "Pair a phone"), p.shell ? null : off), pairBox)),
+    ];
+  } else {
+    const custom = h("input", { id: "s-phone-addr", value: p.addr || "", placeholder: "100.64.0.5:7734", autocomplete: "off", spellcheck: "false" });
+    const choices = (p.suggest || []).map((a) => h("div", { class: "addr-choice" },
+      h("div", { class: "lbl" }, h("code", {}, a.addr), h("span", { class: "meta" }, a.label)),
+      h("button", { class: "btn btn-p", type: "button", onclick: () => enable(a.addr) }, "Turn on and pair")));
+    body = [
+      conn(false, "Phone app off", [p.error ? p.error : "Turn it on to pair a phone. Pick an address of this computer your phone can reach."]),
+      p.shell ? h("p", { class: "meta set-note" }, "The address is set in your shell by ", h("code", {}, p.shell), ".")
+        : h("div", { class: "addr-list" }, choices.length ? choices : h("p", { class: "meta" }, "No Tailscale or Wi-Fi address found. Connect to a network, or type an address."),
+          h("div", { class: "addr-choice" }, h("div", { class: "lbl" }, h("label", { for: "s-phone-addr" }, "Another address"), custom),
+            h("button", { class: "btn", type: "button", onclick: () => enable(custom.value.trim()) }, "Turn on"))),
+    ];
+  }
   const devices = (p.devices || []).map((d) => h("div", { class: "set-row" },
     h("div", { class: "lbl" }, h("span", {}, d.name), h("span", { class: "meta" }, "Paired " + clock(d.created) + " · last seen " + ago(d.lastSeen) + " ago")),
     h("div", { class: "ctl inline" }, h("button", { class: "btn", type: "button", onclick: async () => {
-      try { phoneData = await api("DELETE", "/api/v1/phone/devices/" + encodeURIComponent(d.id)); renderSettings(); flash(d.name + " removed"); } catch (e) { flash(e.message, true); }
+      try { await refresh(await api("DELETE", "/api/v1/phone/devices/" + encodeURIComponent(d.id))); flash(d.name + " removed"); } catch (e) { flash(e.message, true); }
     } }, "Remove"))));
-  const status = p.listening
-    ? conn(true, "Phone app on", [h("code", {}, p.url), " · open it on a phone on the same Tailscale network or Wi-Fi"])
-    : conn(false, "Phone app off", [p.error ? p.error : "Set the address below to the computer's Tailscale (or Wi-Fi) address and a port, save, and restart ORBYTE."]);
   return h("section", { class: "set-sec", "aria-labelledby": "s-phone-h" },
     h("header", {}, h("h2", { id: "s-phone-h" }, "Phone"), h("span", { class: "meta" }, "Answer agents, review plans and open merges from your phone. Only paired phones get in.")),
-    status,
-    row("s-remote", "Address", "Where the phone app listens: this computer's Tailscale address is best (traffic stays encrypted), or 127.0.0.1 with Tailscale Serve in front. Never 0.0.0.0. Takes effect on restart.", addr, "remote.addr"),
-    row("s-remote-url", "Phone URL", "Only when phones reach it another way, such as the HTTPS address Tailscale Serve gives it (needed by the iPhone app). Takes effect on restart.", text("s-remote-url", f.remote.url, "https://your-mac.your-tailnet.ts.net", (x) => { f.remote.url = x; }), "remote.url"),
-    p.listening ? h("div", { class: "set-row" }, h("div", { class: "lbl" }, h("span", {}, "Pair a phone"), h("span", { class: "meta" }, "Makes a one-time code. Pushes from ntfy then open the right mission.")),
-      h("div", { class: "ctl" }, pairBtn, pairBox)) : null,
+    ...body,
+    row("s-remote-url", "Phone URL", "Only when phones reach it another way, such as the HTTPS address of Tailscale Serve (best for the iPhone app). Save to apply.", text("s-remote-url", f.remote.url, "https://your-mac.your-tailnet.ts.net", (x) => { f.remote.url = x; }), "remote.url"),
     ...devices);
 }
 
@@ -1416,7 +1449,7 @@ function renderSettings(savedNote) {
     } catch (e) { status.textContent = e.message; status.className = "meta bad-tx"; saveBtn.disabled = false; }
   });
 
-  const restartLabels = { "jira.url": "Jira site", "jira.email": "Jira email", "jira.jql": "Jira tickets", "jira.startStatus": "Jira status", gitlabUrl: "GitLab address", githubApiUrl: "GitHub Enterprise API", coreAutostart: "Start Core", "remote.addr": "Phone address", "remote.url": "Phone URL" };
+  const restartLabels = { "jira.url": "Jira site", "jira.email": "Jira email", "jira.jql": "Jira tickets", "jira.startStatus": "Jira status", gitlabUrl: "GitLab address", githubApiUrl: "GitHub Enterprise API", coreAutostart: "Start Core" };
   const restart = (v.restart || []).length ? h("div", { class: "restart-note", role: "status" },
     h("span", {}, "Saved changes to " + v.restart.map((k) => restartLabels[k] || k).join(", ") + " take effect when ORBYTE restarts. Running agents keep working."),
     h("button", { class: "btn", type: "button", onclick: restartDaemon }, "Restart ORBYTE")) : null;

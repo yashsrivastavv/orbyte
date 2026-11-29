@@ -415,3 +415,11 @@ html.glass .main, html.glass .mission, html.glass .settings-page { background: v
 .pair-link { overflow-wrap: anywhere; user-select: all; }
 .pair-code { font-size: 22px; letter-spacing: .12em; color: var(--tx); user-select: all; }
 .pair-qr { width: 220px; height: 220px; border-radius: 10px; align-self: flex-start; image-rendering: pixelated; }
+.addr-list { display: flex; flex-direction: column; }
+.addr-list > p.meta { margin: 0; padding: 0 18px 12px; }
+.set-row:has(.pair-box:not([hidden])) { align-items: start; }
+.addr-choice { display: flex; align-items: center; gap: 16px; padding: 12px 18px; border-top: 1px solid var(--line); }
+.addr-choice .lbl { flex: 1; display: flex; flex-direction: column; gap: 4px; min-width: 0; }
+.addr-choice input { max-width: 280px; }
+.acts-row { display: flex; gap: 8px; }
+.set-note { padding: 0 20px 12px; }

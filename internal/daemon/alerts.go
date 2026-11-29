@@ -92,8 +92,9 @@ func (s *Server) alert(ctx context.Context, sessions []domain.Session) {
 
 // phoneLink is a link into the phone app for a path, or "" without one.
 func (s *Server) phoneLink(path string) string {
-	if s.PhoneURL == "" {
+	base := s.phoneURL()
+	if base == "" {
 		return ""
 	}
-	return s.PhoneURL + path
+	return base + path
 }

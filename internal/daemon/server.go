@@ -91,6 +91,10 @@ type Server struct {
 	phoneAddr string
 	phoneUp   bool
 	phoneErr  string
+	// the listener's lifetime, so Settings can move it without a restart
+	phoneCtx    context.Context
+	phoneStatic http.Handler
+	phoneStop   func()
 
 	// Notifier sends desktop and phone notifications; nil sends none.
 	Notifier *notify.Notifier

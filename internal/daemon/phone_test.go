@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"io"
 	"log/slog"
+	"net"
 	"net/http"
 	"net/http/cookiejar"
 	"net/http/httptest"
@@ -18,6 +19,7 @@ import (
 	"github.com/yashsrivastavv/orbyte/internal/domain"
 	"github.com/yashsrivastavv/orbyte/internal/lifecycle"
 	"github.com/yashsrivastavv/orbyte/internal/session"
+	"github.com/yashsrivastavv/orbyte/internal/settings"
 	"github.com/yashsrivastavv/orbyte/internal/store"
 	"github.com/yashsrivastavv/orbyte/internal/ui"
 )
@@ -141,5 +143,47 @@ func TestPhoneApp(t *testing.T) {
 	}
 	if code, _ := phoneDo(t, other, "POST", ts.URL+"/pair", map[string]string{"code": pairing}, nil); code != 403 {
 		t.Fatalf("code survived 5 wrong guesses: %d", code)
+	}
+}
+
+// Settings turns the phone app on and off at once, without a restart.
+func TestPhoneOnOffWithoutRestart(t *testing.T) {
+	data := t.TempDir()
+	st, _ := store.OpenFile(filepath.Join(data, "s.json"))
+	prefs, _ := settings.Open(filepath.Join(data, "settings.json"))
+	prefs.WithEnv(func(string) (string, bool) { return "", false })
+	srv := &daemon.Server{Log: slog.New(slog.NewTextHandler(io.Discard, nil)), PhoneDir: data,
+		Sessions: session.Manager{Store: st, Lifecycle: lifecycle.Manager{Store: st}, Settings: prefs}}
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	srv.StartPhone(ctx, "", ui.PhoneHandler())
+	ts := httptest.NewServer(srv.Handler())
+	defer ts.Close()
+
+	ln, _ := net.Listen("tcp", "127.0.0.1:0")
+	addr := ln.Addr().String()
+	ln.Close()
+	code, info := phoneDo(t, ts.Client(), "POST", ts.URL+"/api/v1/phone/enable", map[string]string{"addr": addr}, nil)
+	if code != 200 || info["listening"] != true || info["url"] != "http://"+addr {
+		t.Fatalf("enable: %d %v", code, info)
+	}
+	if resp, err := http.Get("http://" + addr + "/"); err != nil || resp.StatusCode != 200 {
+		t.Fatalf("phone app not served: %v %v", resp, err)
+	}
+	if prefs.File().Remote.Addr != addr {
+		t.Fatal("the address was not saved")
+	}
+	code, pair := phoneDo(t, ts.Client(), "POST", ts.URL+"/api/v1/phone/pair", map[string]string{}, nil)
+	if code != 200 || !strings.HasPrefix(pair["qr"].(string), "<svg") || !strings.HasPrefix(pair["url"].(string), "http://"+addr+"/pair?code=") {
+		t.Fatalf("pair: %d %v", code, pair)
+	}
+	if code, _ := phoneDo(t, ts.Client(), "POST", ts.URL+"/api/v1/phone/enable", map[string]string{"addr": "0.0.0.0:7734"}, nil); code != 400 {
+		t.Fatalf("every-network address accepted: %d", code)
+	}
+	if code, info := phoneDo(t, ts.Client(), "POST", ts.URL+"/api/v1/phone/disable", map[string]string{}, nil); code != 200 || info["listening"] != false {
+		t.Fatalf("disable: %d %v", code, info)
+	}
+	if _, err := http.Get("http://" + addr + "/"); err == nil {
+		t.Fatal("still listening after turning off")
 	}
 }

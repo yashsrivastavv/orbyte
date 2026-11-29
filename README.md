@@ -414,17 +414,18 @@ separate listener on an address of your private network; the loopback API stays 
 
 1. Put the computer and phone on the same [Tailscale](https://tailscale.com) network (best: traffic
    is encrypted and the address is reachable anywhere) or the same Wi-Fi.
-2. In Settings › Phone, set **Address** to the computer's Tailscale address and a port, such as
-   `100.64.0.5:7734` (or `ORBYTE_REMOTE_ADDR`), save, and restart ORBYTE. It never listens on
-   `0.0.0.0`.
-3. Press **Pair a phone**: it shows a QR code. Scan it with the ORBYTE iPhone app (below), or
-   with the phone's camera to open the phone app in the browser, then add it to your home
-   screen. The link and the code are shown too.
+2. Open Settings › Phone. It lists this computer's Tailscale and Wi-Fi addresses: press
+   **Turn on and pair** next to the one your phone can reach. The phone app starts at once, with no
+   restart, and a QR code appears. You can also type another address, or set `ORBYTE_REMOTE_ADDR`.
+   It never listens on `0.0.0.0`.
+3. Scan the QR code with the ORBYTE iPhone app (below), or with the phone's camera to open the
+   phone app in the browser, then add it to your home screen. The link and the code are shown too.
+   **Pair a phone** shows a new code later; **Turn off** stops the listener.
 
 **iPhone app.** `ios/ORBYTE` is a native app that pairs by scanning that QR code, keeps each
 computer's device token in the Keychain, and opens the phone app for any of your paired computers.
 Build it with Xcode and XcodeGen (`ios/ORBYTE/build.sh`); see [ios/ORBYTE/README.md](ios/ORBYTE/README.md).
-For HTTPS, which iOS prefers, put Tailscale Serve in front: set **Address** to `127.0.0.1:7734`,
+For HTTPS, which iOS prefers, put Tailscale Serve in front: turn the phone app on at `127.0.0.1:7734`,
 run `tailscale serve --bg 7734`, and set **Phone URL** (`ORBYTE_PHONE_URL`) to the
 `https://<computer>.<tailnet>.ts.net` address it gives you.
 

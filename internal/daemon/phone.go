@@ -65,6 +65,48 @@ type PhoneInfo struct {
 	Listening bool          `json:"listening"` // the listener is up
 	Error     string        `json:"error,omitempty"`
 	Devices   []PhoneDevice `json:"devices"`
+	// Suggest lists addresses of this computer a phone can reach: Tailscale
+	// first, then the local network.
+	Suggest []PhoneAddr `json:"suggest"`
+	// Shell names the variable when the shell sets the address.
+	Shell string `json:"shell,omitempty"`
+}
+
+// PhoneAddr is one address the phone app could listen on.
+type PhoneAddr struct {
+	Addr  string `json:"addr"`
+	Label string `json:"label"`
+}
+
+// DefaultPhonePort is where the phone app listens unless you say otherwise.
+const DefaultPhonePort = "7734"
+
+// phoneAddrs finds this computer's Tailscale and private-network addresses.
+func phoneAddrs() []PhoneAddr {
+	var ts, lan []PhoneAddr
+	_, cgnat, _ := net.ParseCIDR("100.64.0.0/10")
+	ifaces, _ := net.Interfaces()
+	for _, ifc := range ifaces {
+		if ifc.Flags&net.FlagUp == 0 || ifc.Flags&net.FlagLoopback != 0 {
+			continue
+		}
+		addrs, _ := ifc.Addrs()
+		for _, a := range addrs {
+			ipn, ok := a.(*net.IPNet)
+			if !ok || ipn.IP.To4() == nil {
+				continue
+			}
+			ip := ipn.IP.To4()
+			hp := net.JoinHostPort(ip.String(), DefaultPhonePort)
+			switch {
+			case cgnat.Contains(ip):
+				ts = append(ts, PhoneAddr{hp, "Tailscale (" + ifc.Name + "): works anywhere, encrypted"})
+			case ip.IsPrivate():
+				lan = append(lan, PhoneAddr{hp, "Wi-Fi / local network (" + ifc.Name + "): same network only"})
+			}
+		}
+	}
+	return append(ts, lan...)
 }
 
 func (s *Server) phonePath() string { return filepath.Join(s.PhoneDir, "phones.json") }
@@ -231,10 +273,30 @@ func (s *Server) phoneRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("GET /api/v1/phone", func(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, 200, s.phoneInfo())
 	})
+	// Turn the phone app on (or move it) now, and remember the address.
+	mux.HandleFunc("POST /api/v1/phone/enable", func(w http.ResponseWriter, r *http.Request) {
+		var req struct{ Addr string }
+		if err := decode(r, &req); err != nil {
+			writeErr(w, err)
+			return
+		}
+		if err := s.setPhoneAddr(strings.TrimSpace(req.Addr)); err != nil {
+			writeJSON(w, http.StatusBadRequest, errorBody{Error: err.Error()})
+			return
+		}
+		writeJSON(w, 200, s.phoneInfo())
+	})
+	mux.HandleFunc("POST /api/v1/phone/disable", func(w http.ResponseWriter, r *http.Request) {
+		if err := s.setPhoneAddr(""); err != nil {
+			writeJSON(w, http.StatusBadRequest, errorBody{Error: err.Error()})
+			return
+		}
+		writeJSON(w, 200, s.phoneInfo())
+	})
 	mux.HandleFunc("POST /api/v1/phone/pair", func(w http.ResponseWriter, r *http.Request) {
 		info := s.phoneInfo()
 		if !info.Listening {
-			writeJSON(w, http.StatusConflict, errorBody{Error: "The phone app is off: set its address in Settings and restart ORBYTE."})
+			writeJSON(w, http.StatusConflict, errorBody{Error: "The phone app is off: turn it on in Settings › Phone first."})
 			return
 		}
 		code, exp := s.NewPairing()
@@ -258,16 +320,130 @@ func (s *Server) phoneRoutes(mux *http.ServeMux) {
 
 func (s *Server) phoneInfo() PhoneInfo {
 	s.phoneMu.Lock()
-	info := PhoneInfo{Addr: s.phoneAddr, Listening: s.phoneUp, Error: s.phoneErr}
+	info := PhoneInfo{Addr: s.phoneAddr, Listening: s.phoneUp, Error: s.phoneErr, URL: s.PhoneURL}
 	s.phoneMu.Unlock()
 	if info.Addr != "" {
-		info.URL = s.PhoneURL
 		if info.URL == "" {
 			info.URL = "http://" + info.Addr
 		}
 	}
 	info.Devices = s.PhoneDevices()
+	info.Suggest = phoneAddrs()
+	if s.Sessions.Settings != nil {
+		if name, ok := s.Sessions.Settings.FromShell("remote.addr"); ok {
+			info.Shell = name
+		}
+	}
 	return info
+}
+
+// StartPhone runs the phone app on addr for as long as ctx lasts, or until
+// the address changes; "" turns it off. static serves the app's files.
+func (s *Server) StartPhone(ctx context.Context, addr string, static http.Handler) {
+	s.phoneMu.Lock()
+	s.phoneCtx, s.phoneStatic = ctx, static
+	s.phoneMu.Unlock()
+	s.runPhoneAt(addr)
+}
+
+func (s *Server) runPhoneAt(addr string) {
+	s.phoneMu.Lock()
+	stopOld := s.phoneStop
+	s.phoneStop = nil
+	s.phoneMu.Unlock()
+	if stopOld != nil {
+		stopOld() // waits for the old listener, which takes phoneMu as it ends
+	}
+	s.phoneMu.Lock()
+	base, static := s.phoneCtx, s.phoneStatic
+	s.phoneAddr, s.phoneErr = addr, ""
+	s.phoneMu.Unlock()
+	if addr == "" || base == nil || static == nil {
+		return
+	}
+	ctx, stop := context.WithCancel(base)
+	done := make(chan struct{})
+	s.phoneMu.Lock()
+	s.phoneStop = func() { stop(); <-done }
+	s.phoneMu.Unlock()
+	go func() {
+		defer close(done)
+		if err := s.RunPhone(ctx, addr, static); err != nil {
+			s.Log.Warn("phone app not started", "addr", addr, "err", err)
+		}
+	}()
+	// Let the listener come up (or fail) before anyone asks.
+	for i := 0; i < 20; i++ {
+		s.phoneMu.Lock()
+		up, failed := s.phoneUp, s.phoneErr != ""
+		s.phoneMu.Unlock()
+		if up || failed {
+			return
+		}
+		time.Sleep(25 * time.Millisecond)
+	}
+}
+
+// setPhoneAddr saves the phone app's address and moves the listener there.
+func (s *Server) setPhoneAddr(addr string) error {
+	st := s.Sessions.Settings
+	if st == nil {
+		return errors.New("settings are not available")
+	}
+	if name, ok := st.FromShell("remote.addr"); ok {
+		return fmt.Errorf("the address is set in your shell by %s; change it there", name)
+	}
+	f := st.File()
+	f.Remote.Addr = addr
+	if err := st.Save(f); err != nil {
+		return err
+	}
+	s.applyPhoneURL()
+	s.runPhoneAt(addr)
+	s.phoneMu.Lock()
+	err := s.phoneErr
+	s.phoneMu.Unlock()
+	if err != "" {
+		return errors.New("could not listen on " + addr + ": " + err)
+	}
+	return nil
+}
+
+// applyPhoneURL works out the address phones use from the settings.
+func (s *Server) applyPhoneURL() {
+	st := s.Sessions.Settings
+	if st == nil {
+		return
+	}
+	addr := st.Value("remote.addr", "")
+	url := ""
+	if addr != "" {
+		url = strings.TrimRight(st.Value("remote.url", "http://"+addr), "/")
+	}
+	s.phoneMu.Lock()
+	s.PhoneURL = url
+	s.phoneMu.Unlock()
+}
+
+func (s *Server) phoneURL() string {
+	s.phoneMu.Lock()
+	defer s.phoneMu.Unlock()
+	return s.PhoneURL
+}
+
+// ApplyPhoneSettings follows a settings change without a restart.
+func (s *Server) ApplyPhoneSettings() {
+	if s.Sessions.Settings == nil {
+		return
+	}
+	s.applyPhoneURL()
+	addr := s.Sessions.Settings.Value("remote.addr", "")
+	s.phoneMu.Lock()
+	same := addr == s.phoneAddr
+	s.phoneMu.Unlock()
+	if !same {
+		s.runPhoneAt(addr)
+	}
 }
 
 // RunPhone serves the phone app on addr until ctx ends. It never listens on
@@ -378,8 +554,8 @@ func (s *Server) phoneOrigin(origin, host string) bool {
 	if u.Host == host {
 		return true
 	}
-	if s.PhoneURL != "" {
-		if p, err := url.Parse(s.PhoneURL); err == nil && p.Host == u.Host && p.Scheme == u.Scheme {
+	if base := s.phoneURL(); base != "" {
+		if p, err := url.Parse(base); err == nil && p.Host == u.Host && p.Scheme == u.Scheme {
 			return true
 		}
 	}

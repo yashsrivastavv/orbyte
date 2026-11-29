@@ -40,7 +40,7 @@ type Connections struct {
 }
 
 // RestartKeys are settings read once when the daemon starts.
-var RestartKeys = []string{"jira.url", "jira.email", "jira.jql", "jira.startStatus", "gitlabUrl", "githubApiUrl", "coreAutostart", "remote.addr", "remote.url"}
+var RestartKeys = []string{"jira.url", "jira.email", "jira.jql", "jira.startStatus", "gitlabUrl", "githubApiUrl", "coreAutostart"}
 
 // SettingsSnapshot records the restart-only values the daemon started with.
 func SettingsSnapshot(st *settings.Store) map[string]string {
@@ -185,6 +185,7 @@ func (s *Server) settingsRoutes(mux *http.ServeMux) {
 			writeJSON(w, http.StatusBadRequest, errorBody{Error: err.Error()})
 			return
 		}
+		s.ApplyPhoneSettings()
 		s.Log.Info("settings saved")
 		writeJSON(w, 200, s.settingsView(r))
 	})
