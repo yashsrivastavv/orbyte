@@ -26,19 +26,19 @@ final class DemoFlowTests: XCTestCase {
         let app = launch(["-flow", "-few"])
         let allow = app.buttons["Allow"]
         XCTAssertTrue(allow.waitForExistence(timeout: 20))
-        pause(1.6)
+        pause(1.0)
         allow.tap()
-        pause(1.6)
+        pause(1.2)
         let review = app.buttons["Review plan"]
         XCTAssertTrue(review.waitForExistence(timeout: 10))
         review.tap()
-        pause(2.2)
+        pause(1.4)
         let approve = app.buttons["Approve and start"]
         XCTAssertTrue(approve.waitForExistence(timeout: 10))
         approve.tap()
-        pause(2.4)
+        pause(1.8)
         app.navigationBars.buttons.element(boundBy: 0).tap()
-        pause(2.2)
+        pause(1.6)
     }
 
     /// Settings › Computers and the switcher menu with three computers.

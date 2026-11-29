@@ -72,7 +72,7 @@ enum Demo {
 
     /// In the flow, Bolt's request arrives a few seconds in.
     private static var boltAsks: Bool {
-        with { s in !s.answered && (!flow || Date().timeIntervalSince(s.start) > 2.5) }
+        with { s in !s.answered && (!flow || Date().timeIntervalSince(s.start) > 1.5) }
     }
     private static var planOpen: Bool { with { !$0.approved } }
 
