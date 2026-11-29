@@ -73,12 +73,20 @@ struct SettingsView: View {
                     case .denied:
                         Button {
                             if let url = URL(string: UIApplication.openSettingsURLString) { UIApplication.shared.open(url) }
-                        } label: { Label("Off: turn them on in iOS Settings", systemImage: "bell.slash") }
+                        } label: {
+                            Label { Text("Off: turn them on in iOS Settings").foregroundStyle(Color.primary) } icon: {
+                                Image(systemName: "bell.slash").foregroundStyle(Color.secondary)
+                            }
+                        }
                     default:
                         Button {
                             Notifier.requestPermission()
                             Task { try? await Task.sleep(nanoseconds: 800_000_000); await check() }
-                        } label: { Label("Turn on notifications", systemImage: "bell") }
+                        } label: {
+                            Label { Text("Turn on notifications").foregroundStyle(Color.primary) } icon: {
+                                Image(systemName: "bell").foregroundStyle(Color.accentColor)
+                            }
+                        }
                     }
                 } header: {
                     Text("Notifications")
