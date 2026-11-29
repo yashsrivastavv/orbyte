@@ -56,9 +56,12 @@ worktree with uncommitted changes and never types into an agent that is waiting 
 merge land in one "Needs you" list, with desktop and phone notifications when something new arrives.
 
 <p align="center">
-  <img src="assets/ui-phone.png" alt="ORBYTE on a phone, four screens: Needs you with a PR to merge, a plan to review and a permission request; Bolt's permission prompt with Deny, Allow always and Allow once; Anvil's conversation; and Core's plan for PAY-151 with Approve and start" width="100%">
+  <picture>
+    <source media="(prefers-color-scheme: light)" srcset="assets/ui-iphone-light.png">
+    <img src="assets/ui-iphone.png" alt="The ORBYTE iPhone app, four screens: Needs you with Bolt's permission request, Core's plan for PAY-151 and Forge's PR ready to merge; Bolt's conversation with tool calls and a permission bar; the plan's tasks with Approve and start; and the crew with each agent's status" width="100%">
+  </picture>
 </p>
-<p align="center"><sub>The phone app: what needs you, answering a permission prompt, an agent's conversation, and a plan to approve.</sub></p>
+<p align="center"><sub>The iPhone app: what needs you, answering a permission prompt in an agent's conversation, approving a plan, and the crew.</sub></p>
 
 <p align="center">
   <img src="assets/ui-mission.png" alt="Mission PAY-147 in the dark theme: Anvil's live Claude Code terminal fixing a failing CI run, the pipeline from Plan to Merge with CI failing and sent back, and the hand-offs between Anvil, Lens and ORBYTE" width="100%">
@@ -422,11 +425,26 @@ separate listener on an address of your private network; the loopback API stays 
    phone app in the browser, then add it to your home screen. The link and the code are shown too.
    **Pair a phone** shows a new code later; **Turn off** stops the listener.
 
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: light)" srcset="assets/ui-phone-setup-light.png">
+    <img src="assets/ui-phone-setup.png" alt="Settings › Phone with the phone app off: this computer's Tailscale address 100.101.45.12:7734 and Wi-Fi address 192.168.29.227:7734, each with a Turn on and pair button" width="49%">
+  </picture>
+  <picture>
+    <source media="(prefers-color-scheme: light)" srcset="assets/ui-phone-pair-light.png">
+    <img src="assets/ui-phone-pair.png" alt="Settings › Phone after Turn on and pair: the phone app is on at http://100.101.45.12:7734 and a QR code, the pairing link and the code K7QM-4WZP are shown" width="49%">
+  </picture>
+</p>
+<p align="center"><sub>Settings › Phone: pick an address and press <b>Turn on and pair</b>, then scan the QR code.</sub></p>
+
 **iPhone app.** `ios/ORBYTE` is a native SwiftUI app: what needs you with Allow and Deny in place,
 the crew, each agent's conversation, and plans to approve. It pairs by scanning that QR code, keeps
 each computer's device token in the Keychain, and switches between your paired computers.
 <p align="center">
-  <img src="assets/ui-iphone.png" alt="The ORBYTE iPhone app, four screens: Needs you with a permission prompt, a plan and a PR ready to merge; Bolt's conversation with tool calls and a permission bar; Core's plan for PAY-151 with Approve and start; and the crew with each agent's status" width="100%">
+  <picture>
+    <source media="(prefers-color-scheme: light)" srcset="assets/ui-iphone-pair-light.png">
+    <img src="assets/ui-iphone-pair.png" alt="The iPhone app's pairing screen scanning the QR code, Settings with three paired computers, and the switcher menu at the top of Needs you" width="72%">
+  </picture>
 </p>
 
 Build it with Xcode and XcodeGen (`ios/ORBYTE/build.sh`); see [ios/ORBYTE/README.md](ios/ORBYTE/README.md).

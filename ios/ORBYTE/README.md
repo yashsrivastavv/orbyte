@@ -55,3 +55,11 @@ tailscale serve --bg 7734
 on the computer, and set **Phone URL** in Settings › Phone to the
 `https://<computer>.<tailnet>.ts.net` address it prints. Pair after that, so the
 QR code carries the HTTPS address.
+
+## Screenshots and the demo video
+
+`.github/workflows/media.yml` (run it from the Actions tab) builds the app,
+takes full-size iPhone screenshots of the demo in dark and light, records a
+short demo (a permission request arrives, it's allowed, a plan is approved)
+with the UI test in `UITests/`, trims it with `tools/trim_recording.py`, and
+pushes everything to the `media` branch.
