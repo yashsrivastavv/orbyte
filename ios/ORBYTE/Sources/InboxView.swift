@@ -75,7 +75,7 @@ struct NeedCard: View {
     var body: some View {
         Card {
             header
-            Text(item.kind == "plan" ? (item.plan?.summary ?? item.text) : item.text)
+            MarkdownText(text: item.kind == "plan" ? (item.plan?.summary ?? item.text) : item.text)
                 .font(.body)
                 .lineLimit(item.kind == "permission" ? 6 : 4)
                 .fixedSize(horizontal: false, vertical: true)
@@ -166,6 +166,7 @@ struct NeedCard: View {
             .frame(maxWidth: .infinity)
         }
         .modifier(Prominence(prominent: prominent))
+        .tint(choice == "deny" ? .red : nil)
         .controlSize(.large)
         .disabled(busy != nil)
     }

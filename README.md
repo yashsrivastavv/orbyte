@@ -422,8 +422,9 @@ separate listener on an address of your private network; the loopback API stays 
    phone app in the browser, then add it to your home screen. The link and the code are shown too.
    **Pair a phone** shows a new code later; **Turn off** stops the listener.
 
-**iPhone app.** `ios/ORBYTE` is a native app that pairs by scanning that QR code, keeps each
-computer's device token in the Keychain, and opens the phone app for any of your paired computers.
+**iPhone app.** `ios/ORBYTE` is a native SwiftUI app: what needs you with Allow and Deny in place,
+the crew, each agent's conversation, and plans to approve. It pairs by scanning that QR code, keeps
+each computer's device token in the Keychain, and switches between your paired computers.
 Build it with Xcode and XcodeGen (`ios/ORBYTE/build.sh`); see [ios/ORBYTE/README.md](ios/ORBYTE/README.md).
 For HTTPS, which iOS prefers, put Tailscale Serve in front: turn the phone app on at `127.0.0.1:7734`,
 run `tailscale serve --bg 7734`, and set **Phone URL** (`ORBYTE_PHONE_URL`) to the

@@ -32,8 +32,10 @@ struct PlanView: View {
                     .padding(.vertical, 4)
                 }
                 Section("Tasks · \(plan.tasks?.count ?? 0)") {
-                    ForEach(Array((plan.tasks ?? []).enumerated()), id: \.element.id) { i, t in
-                        TaskRow(index: i + 1, task: t)
+                    let tasks = plan.tasks ?? []
+                    let numbers = Dictionary(tasks.enumerated().map { ($0.element.id, $0.offset + 1) }, uniquingKeysWith: { a, _ in a })
+                    ForEach(Array(tasks.enumerated()), id: \.element.id) { i, t in
+                        TaskRow(index: i + 1, task: t, after: (t.dependsOn ?? []).map { numbers[$0].map(String.init) ?? $0 })
                     }
                 }
             } else if error == nil {
@@ -64,10 +66,9 @@ struct PlanView: View {
                     }
                     .buttonStyle(.borderedProminent)
                     .controlSize(.large)
-                    Button("Ask for changes") { revising = true }
+                    Button { revising = true } label: { Text("Ask for changes").frame(maxWidth: .infinity) }
                         .buttonStyle(.bordered)
                         .controlSize(.large)
-                        .frame(maxWidth: .infinity)
                 }
                 .disabled(approving || sendingFeedback)
                 .padding(.horizontal).padding(.vertical, 10)
@@ -152,6 +153,7 @@ private struct PlanStatus: View {
 private struct TaskRow: View {
     let index: Int
     let task: PlanTask
+    let after: [String]
     @State private var open = false
 
     var body: some View {
@@ -163,8 +165,8 @@ private struct TaskRow: View {
                         Text(task.title).font(.subheadline.weight(.medium)).foregroundStyle(.primary)
                         HStack(spacing: 6) {
                             Text("\(index) · \(Role.label(task.role))").font(.caption).foregroundStyle(.secondary)
-                            if let d = task.dependsOn, !d.isEmpty {
-                                Label("after \(d.joined(separator: ", "))", systemImage: "arrow.turn.down.right")
+                            if !after.isEmpty {
+                                Text("· after \(after.joined(separator: ", "))")
                                     .font(.caption).foregroundStyle(.secondary)
                             }
                         }
