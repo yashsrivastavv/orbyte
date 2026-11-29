@@ -211,7 +211,7 @@ h1, h2, h3 { margin: 0; }
 .chat .c-task .c-toggle { font-size: 12px; }
 .chat .c-assistant .c-body { color: var(--tx); }
 .chat .c-body { overflow-wrap: anywhere; min-width: 0; }
-.chat .c-body p { margin: 0 0 8px; } .chat .c-body p:last-child { margin-bottom: 0; }
+.chat .c-body p { margin: 0 0 8px; white-space: pre-line; } .chat .c-body p:last-child { margin-bottom: 0; }
 .chat .c-body ul, .chat .c-body ol { margin: 0 0 8px; padding-left: 20px; }
 .chat .c-body h4 { margin: 4px 0 6px; font-size: 13.5px; font-weight: 600; }
 .chat .c-body code { font: 12px "Geist Mono", monospace; background: var(--bg); border: 1px solid var(--line); border-radius: 4px; padding: 0 4px; }

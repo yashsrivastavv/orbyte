@@ -17,7 +17,7 @@
   <img alt="platforms" src="https://img.shields.io/badge/platform-macOS%20%7C%20Linux-3DDC97">
   <img alt="agent" src="https://img.shields.io/badge/agent-Claude%20Code-FFB547">
   <img alt="code hosts" src="https://img.shields.io/badge/code%20host-GitHub%20%7C%20GitLab-8A93A6">
-  <img alt="status" src="https://img.shields.io/badge/status-Phase%201%20of%205-C9A2FF">
+  <img alt="status" src="https://img.shields.io/badge/status-Phase%202%20of%205-C9A2FF">
 </p>
 
 <p align="center">
@@ -29,9 +29,9 @@
 </p>
 
 <p align="center">
-  <img src="assets/hero.png" alt="ORBYTE mission board: Jira tickets moving through Planning, Dev, QA, Review and Ready to merge, each in a named agent's hands" width="100%">
+  <img src="assets/ui-board.png" alt="ORBYTE missions board in the dark theme: Core in the sidebar, a Needs you list with a PR to merge, a plan to review and a permission request, then Jira missions in Planning, Dev, QA, Review and CI, Ready to merge and Done" width="100%">
 </p>
-<p align="center"><sub>Design preview. The working mission board is in <code>orbyte ui</code>; see <a href="#desktop-ui">Desktop UI</a>.</sub></p>
+<p align="center"><sub>The missions board in <code>orbyte ui</code> (<a href="assets/ui-board-light.png">light theme</a>). Every mission, whose hands it is in, and what needs you.</sub></p>
 
 ## Why ORBYTE
 
@@ -41,15 +41,19 @@ tests it, Lens reviews it. The board says "In Sentry's hands", not "worker 3". R
 **Jira in, pull request out.** Label a ticket, and ORBYTE builds the agent's task from its summary and
 description, opens the PR or MR on GitHub or GitLab (self-hosted too), and links it on the ticket.
 
-**Failures go back to whoever wrote the code.** A red CI run goes to the same agent with the failing
-job's log attached, without you copying anything. *(CI works today; QA findings and review comments
-follow in Phase 2.)*
+**Failures go back to whoever wrote the code.** A red CI run, a QA finding, a review comment or a merge
+conflict goes to the agent that wrote the code, with the log or the comment attached, without you
+copying anything. It fixes it, replies in the PR thread and resolves it.
+
+**Talk to one agent.** Core, the orchestrator, plans tickets, starts and instructs the crew, and tells
+you only what needs you. It remembers your conversation across restarts and sends follow-ups to the
+agent that already did the work.
 
 **Your code stays safe.** Every agent works in its own git worktree and branch. ORBYTE never deletes a
 worktree with uncommitted changes and never types into an agent that is waiting for you.
 
-**Approve from your phone.** Plans, permission requests and merges land in one "Needs you" list.
-*(Phase 3.)*
+**One list of what needs you.** Plans to approve, permission requests and PRs to merge land in one
+"Needs you" list in the app today, and on your phone later *(Phase 3)*.
 
 <p align="center">
   <img src="assets/mobile.png" alt="ORBYTE mobile: a Needs you list with approve plan, allow and merge actions, and a mission in QA hands" width="80%">
@@ -57,9 +61,9 @@ worktree with uncommitted changes and never types into an agent that is waiting 
 <p align="center"><sub>Design preview of the phone app: everything waiting on you, and who holds each mission.</sub></p>
 
 <p align="center">
-  <img src="assets/mission.png" alt="ORBYTE mission detail: pipeline from Plan to Merge, hand-offs between agents, and the QA agent's live terminal" width="100%">
+  <img src="assets/ui-mission.png" alt="Mission PAY-147 in the dark theme: Anvil's live Claude Code terminal fixing a failing CI run, the pipeline from Plan to Merge with CI failing and sent back, and the hand-offs between Anvil, Lens and ORBYTE" width="100%">
 </p>
-<p align="center"><sub>Design preview of a mission: the pipeline, every hand-off between agents, and the live terminal of whoever holds it.</sub></p>
+<p align="center"><sub>A mission: the pipeline, every hand-off between agents, and the live terminal of whoever holds it. Here ORBYTE sent Anvil the failing CI log and Anvil is fixing it.</sub></p>
 
 ## What works today
 
@@ -69,15 +73,17 @@ worktree with uncommitted changes and never types into an agent that is waiting 
 | Isolation | One git worktree and `orbyte/<id>` branch per agent; worktrees with uncommitted changes are never deleted |
 | Runtime | Claude Code in its own tmux session, started with a role prompt (QA tests and reports, Dev implements) |
 | Live status | Claude Code hooks report `working`, `needs_input`, `idle`; a reaper watches for exited agents |
-| Jira | List tickets by JQL, start an agent from a ticket, optionally move the ticket and comment |
+| Jira | Import tickets by JQL or search, plan or start one in a click, optionally move the ticket and comment |
+| Right repository | The repo picker preselects the checkout a ticket links to; planning a ticket in a different repository is refused |
 | PRs and MRs | GitHub and GitLab (gitlab.com or self-hosted): the agent runs `orbyte pr open`, ORBYTE pushes and opens it, links it on the Jira ticket |
 | CI feedback | Every 30 s ORBYTE checks CI; a failure goes to the agent that wrote the code, with the job's log tail, once per failure |
 | Review feedback | New PR/MR comments go to the agent that wrote the code, one at a time; it fixes, replies in the thread and resolves it with gh or glab; merge conflicts trigger a rebase request |
-| Core, the orchestrator | One permanent agent you talk to (`orbyte core "…"` or Talk to Core in the app). It starts, instructs and hands off workers through the `orbyte` CLI, and ORBYTE tells it whenever a worker needs input, fails CI, finishes, gets a green PR or merges |
+| Core, the orchestrator | One permanent agent you talk to (`orbyte core "…"` or Talk to Core in the app). It starts, instructs and hands off workers through the `orbyte` CLI, and ORBYTE tells it whenever a worker needs input, fails CI, finishes, gets a green PR or merges. It resumes its conversation after a restart and routes follow-ups to the agent that had the work |
 | Core planner | `orbyte plan start --issue PAY-142`: Core reads the ticket and code and proposes Dev, QA and Review tasks; nothing starts until you approve; each task starts when the ones it depends on are done |
 | QA and Review agents | `orbyte qa Forge` and `orbyte review Forge` start an agent on Forge's branch that sends its findings to Forge (`ORBYTE_AUTO_REVIEW=1` reviews every new PR) |
 | Token usage | Tokens per agent (`orbyte ls`) and per mission (UI), read from each agent's Claude Code transcript |
-| Desktop UI | `orbyte ui` opens the mission board: every agent by column, whose hands each task is in, live terminal, message, rename, stop, open PR, start review |
+| Desktop UI | `orbyte ui` (or the macOS app) opens the mission board: every agent by column, a Needs you list, drag a card to QA or Review, each agent's live terminal or the same session as a chat, message, rename, stop, archive, open PR; light and dark themes |
+| Settings | Agent limit, model per role, Jira, code hosts and per-repository defaults in the app; secrets stay in your shell |
 | Control | `send` a message, `attach` to watch or take over, `kill` to stop |
 
 ## Quick start
@@ -132,7 +138,14 @@ export ORBYTE_JIRA_TOKEN=...            # stays in the daemon, never logged
 orbyte start
 ```
 
-Label tickets `orbyte` in Jira, then:
+Label tickets `orbyte` in Jira, or use any JQL in Settings. In the app, **Import from Jira** lists them
+and searches by key or words; each can be planned with Core or started directly.
+
+<p align="center">
+  <img src="assets/ui-jira.png" alt="Import from Jira dialog: a search box, the JQL in use, and four PAY tickets with Plan with Core and Start agent buttons" width="80%">
+</p>
+
+From the CLI:
 
 ```sh
 orbyte jira ls                                   # open tickets labelled "orbyte"
@@ -153,7 +166,7 @@ orbyte ui          # opens http://127.0.0.1:7733 in your browser
 <p align="center">
   <img src="assets/ui-board.png" alt="ORBYTE missions board in dark theme: a Needs you list with a merge, a permission request and a plan review, then columns for Planning, Dev, QA, Review and CI, and Ready to merge" width="100%">
 </p>
-<p align="center"><sub>The missions board (stand-in agents for the screenshot). <a href="assets/ui-board-light.png">Light theme</a>.</sub></p>
+<p align="center"><sub>Screenshots use stand-in agents and a sample Jira project. <a href="assets/ui-board-light.png">Light theme</a>.</sub></p>
 
 Everything waiting on you sits in one **Needs you** list at the top: permission requests you can allow or deny
 in place, plans to review, and PRs ready to merge. The **Light / Dark** switch at the bottom of the sidebar
@@ -172,7 +185,7 @@ good; its git branch stays. From the CLI: `orbyte archive`, `orbyte unarchive`, 
 Click a card to open its mission: whose hands it is in, the pipeline from plan to merge, every hand-off and message (and who sent it), and the agent's terminal with Claude Code's chrome stripped out. When an agent needs you, the page says exactly what for, such as `Wants to use Bash: make migrate-up`, with buttons that answer Claude's permission menu. Claude finishing a turn and sitting at its prompt does not count as needing you.
 
 <p align="center">
-  <img src="assets/ui-mission.png" alt="Mission view for PAY-142: Sentry asks to run docker compose up, with Deny, Allow always and Allow once buttons, the six-step pipeline, Sentry's terminal and the hand-offs" width="100%">
+  <img src="assets/ui-mission.png" alt="Mission PAY-147: Anvil's live terminal fixing a failing CI run, the pipeline and the hand-offs" width="100%">
 </p>
 
 ### Terminal and Chat views
@@ -185,7 +198,7 @@ the agent; the app remembers which view you use. Pickers such as `/model` and pe
 answered with the buttons under either view.
 
 <p align="center">
-  <img src="assets/ui-chat.png" alt="Anvil's mission in the Chat view: Claude's plan with a code block, Edited and Ran tool lines, a PR comment from the user, and Claude's reply" width="100%">
+  <img src="assets/ui-chat.png" alt="Anvil's mission in the Chat view, light theme: Anvil's replies, an ORBYTE message with the failing CI log, and Ran and Edited tool lines" width="100%">
 </p>
 
 ### Typing to an agent
@@ -220,6 +233,10 @@ websites.
 
 ## Talking to Core
 
+<p align="center">
+  <img src="assets/ui-core.png" alt="Core's page in the Chat view: the user asks Core to plan PAY-151, Core checks the crew with orbyte ls, starts the plan, and reports the plan, a permission request and a PR ready to merge" width="100%">
+</p>
+
 ```sh
 orbyte core start                                       # or: Talk to Core in the app
 orbyte core "Plan PAY-151 in ~/code/payments-api, skip QA, start when the plan has one dev task"
@@ -244,6 +261,17 @@ orbyte history Anvil --last 20     # its task, messages, replies and the tools i
 ```
 
 ## Planning with Core
+
+<table>
+  <tr>
+    <td width="50%"><img src="assets/ui-repo.png" alt="Plan with Core dialog: Jira ticket PAY-151, the repository picker preselecting payments-api because the ticket links to github.com/acme/payments-api"></td>
+    <td width="50%"><img src="assets/ui-plan.png" alt="Core's plan for PAY-151: a Dev task, a QA task and a Review task, with buttons to send feedback, skip QA or review, cancel, or approve and start"></td>
+  </tr>
+  <tr>
+    <td align="center"><sub>Start a plan: the repository the ticket links to is picked for you</sub></td>
+    <td align="center"><sub>Review it: nothing starts until you approve</sub></td>
+  </tr>
+</table>
 
 ```sh
 orbyte plan start --issue PAY-142            # or: orbyte plan start "describe the work"
@@ -353,6 +381,11 @@ marked `allow_failure` or cancelled checks do not count as failures.
 ## Configuration
 
 Open **Settings** at the bottom of the sidebar to change, without touching your shell:
+
+<p align="center">
+  <img src="assets/ui-settings.png" alt="Settings page: agents running at once, model per role, review every new PR, start Core with ORBYTE, and per-repository defaults" width="80%">
+</p>
+
 
 - **Agents:** how many run at once, the model for every agent or per role, whether every new PR gets a Review agent, and whether Core starts with ORBYTE.
 - **Repositories:** the base branch PRs are opened against, and whether Core's plans skip QA or review by default.

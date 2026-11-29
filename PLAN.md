@@ -133,6 +133,12 @@ internal/config/       data dir, address
 - [x] Archive, restore and delete agents; drag a Dev card onto QA or Review & CI
 - [x] Settings page saved by the daemon (`~/.orbyte/settings.json`), shell variables win, no tokens
 - [x] Translucent macOS window that follows the theme; restart from Settings
+- [x] Right repository: plans and agents refuse a checkout of a different repo than the ticket
+      links to; repo picker of known checkouts; agent folders resolve to the main checkout
+- [x] Chat view beside the terminal, read from the agent's Claude Code transcript
+- [x] Hand-offs reuse the QA or Review agent already on the work (`--new` for another)
+- [x] Core memory: resumes its last conversation (`--fresh` to skip), `orbyte history <agent>`,
+      routes follow-ups to the agent that had the ticket, branch or PR
 
 ## Still open (Nov 2026)
 
