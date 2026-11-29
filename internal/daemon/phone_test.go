@@ -187,3 +187,55 @@ func TestPhoneOnOffWithoutRestart(t *testing.T) {
 		t.Fatal("still listening after turning off")
 	}
 }
+
+func TestPhonePRs(t *testing.T) {
+	ctx := context.Background()
+	data := t.TempDir()
+	st, _ := store.OpenFile(filepath.Join(data, "s.json"))
+	srv := &daemon.Server{Log: slog.New(slog.NewTextHandler(io.Discard, nil)), PhoneDir: data,
+		Sessions: session.Manager{Store: st, Lifecycle: lifecycle.Manager{Store: st}}}
+	now := time.Now()
+	open := &domain.PullRequest{Provider: "github", Number: 1730, URL: "https://gh/x/pull/1730", Title: "Reply ids",
+		State: domain.PROpen, CI: domain.CIPassing, ObservedAt: now.Add(-time.Hour)}
+	st.Create(ctx, domain.Session{ID: "d1", Name: "Forge", Role: domain.RoleDev, RepoPath: "/code/communication-services",
+		Branch: "orbyte/forge", PR: open, CreatedAt: now})
+	// The reviewer of the same PR saw newer facts.
+	newer := *open
+	newer.CI, newer.ObservedAt = domain.CIFailing, now
+	st.Create(ctx, domain.Session{ID: "r1", Name: "Lens", Role: domain.RoleReview, RepoPath: "/code/communication-services", PR: &newer, CreatedAt: now})
+	st.Create(ctx, domain.Session{ID: "d2", Name: "Bolt", Role: domain.RoleDev, RepoPath: "/code/url-shortener", Archived: true, CreatedAt: now,
+		PR: &domain.PullRequest{Provider: "gitlab", Number: 12, URL: "https://gl/x/-/merge_requests/12", Title: "Shorter ids",
+			State: domain.PRMerged, ObservedAt: now.Add(-48 * time.Hour)}})
+	st.Create(ctx, domain.Session{ID: "d3", Name: "Anvil", Role: domain.RoleDev, CreatedAt: now})
+
+	ts := httptest.NewServer(srv.PhoneHandler(ui.PhoneHandler()))
+	defer ts.Close()
+	if code, _ := phoneDo(t, &http.Client{}, "GET", ts.URL+"/api/prs", nil, nil); code != 401 {
+		t.Fatalf("unpaired prs: %d", code)
+	}
+	jar, _ := cookiejar.New(nil)
+	phone := &http.Client{Jar: jar}
+	pairing, _ := srv.NewPairing()
+	if code, _ := phoneDo(t, phone, "POST", ts.URL+"/pair", map[string]string{"code": pairing, "name": "iPhone"}, nil); code != 200 {
+		t.Fatalf("pair: %d", code)
+	}
+	code, out := phoneDo(t, phone, "GET", ts.URL+"/api/prs", nil, nil)
+	prs, _ := out["prs"].([]any)
+	if code != 200 || len(prs) != 2 {
+		t.Fatalf("prs %d %v", code, out)
+	}
+	first, second := prs[0].(map[string]any), prs[1].(map[string]any)
+	if first["number"].(float64) != 1730 || first["agent"] != "Forge" || first["ci"] != "failing" ||
+		first["repo"] != "communication-services" || first["branch"] != "orbyte/forge" || first["live"] != true {
+		t.Fatalf("open PR %v", first)
+	}
+	if second["state"] != "merged" || second["provider"] != "gitlab" || second["live"] != false || second["repo"] != "url-shortener" {
+		t.Fatalf("merged MR %v", second)
+	}
+	_, state := phoneDo(t, phone, "GET", ts.URL+"/api/state", nil, nil)
+	for _, a := range state["crew"].([]any) {
+		if m := a.(map[string]any); m["name"] == "Forge" && m["repo"] != "communication-services" {
+			t.Fatalf("crew repo %v", m)
+		}
+	}
+}

@@ -40,6 +40,7 @@ enum Demo {
     static var tab: Tab {
         switch argument("-tab") {
         case "crew": return .crew
+        case "prs": return .prs
         case "settings": return .settings
         default: return .inbox
         }
@@ -83,6 +84,7 @@ enum Demo {
             return Data((path.hasPrefix("api/plans/") ? plan : #"{"status":"sent"}"#).utf8)
         }
         if path == "api/state" { return Data(state.utf8) }
+        if path == "api/prs" { return Data(prs.utf8) }
         if path.hasPrefix("api/plans/") { return Data(plan.utf8) }
         return Data(mission.utf8)
     }
@@ -108,16 +110,35 @@ enum Demo {
         }
         var crew = [
             #"{"id":"s-core","name":"Core","role":"core","status":"working","needs":false}"#,
-            #"{"id":"s-bolt","name":"Bolt","role":"dev","mission":"PAY-149","status":"\#(boltAsks ? "needs_input" : "working")","needs":\#(boltAsks)}"#,
-            #"{"id":"s-forge","name":"Forge","role":"dev","mission":"PAY-142","status":"pr_ready","needs":true,"pr":\#(pr318)}"#,
-            #"{"id":"s-anvil","name":"Anvil","role":"dev","mission":"PAY-147","status":"needs_input","needs":true}"#,
-            #"{"id":"s-sentry","name":"Sentry","role":"qa","mission":"PAY-142","status":"working","needs":false}"#,
-            #"{"id":"s-lens","name":"Lens","role":"review","mission":"PAY-147","status":"ci_pending","needs":false,"pr":\#(pr321)}"#,
+            #"{"id":"s-bolt","name":"Bolt","role":"dev","mission":"PAY-149","repo":"payments-api","status":"\#(boltAsks ? "needs_input" : "working")","needs":\#(boltAsks)}"#,
+            #"{"id":"s-forge","name":"Forge","role":"dev","mission":"PAY-142","repo":"payments-api","status":"pr_ready","needs":true,"pr":\#(pr318)}"#,
+            #"{"id":"s-anvil","name":"Anvil","role":"dev","mission":"PAY-147","repo":"ledger-service","status":"needs_input","needs":true}"#,
+            #"{"id":"s-sentry","name":"Sentry","role":"qa","mission":"PAY-142","repo":"payments-api","status":"working","needs":false}"#,
+            #"{"id":"s-lens","name":"Lens","role":"review","mission":"PAY-147","repo":"ledger-service","status":"ci_pending","needs":false,"pr":\#(pr321)}"#,
+            #"{"id":"s-pixel","name":"Pixel","role":"dev","mission":"PAY-150","repo":"web-dashboard","status":"pr_open","needs":false,"pr":{"number":57,"title":"Paginate the ledger export","url":"https://gitlab.com/acme/web-dashboard/-/merge_requests/57","provider":"gitlab","ci":"passing"}}"#,
         ]
         if !planOpen {
-            crew.append(#"{"id":"s-atlas","name":"Atlas","role":"dev","mission":"PAY-151","status":"starting","needs":false}"#)
+            crew.append(#"{"id":"s-atlas","name":"Atlas","role":"dev","mission":"PAY-151","repo":"payments-api","status":"starting","needs":false}"#)
         }
         return #"{"host":"Yash's MacBook Pro","needs":[\#(needs.joined(separator: ","))],"crew":[\#(crew.joined(separator: ","))]}"#
+    }
+
+    static var prs: String {
+        func pr(_ n: Int, _ title: String, _ repo: String, _ agent: String, _ id: String, state: String = "open",
+                ci: String = "passing", provider: String = "github", conflict: Bool = false, live: Bool = true, hours: Double) -> String {
+            let url = provider == "gitlab" ? "https://gitlab.com/acme/\(repo)/-/merge_requests/\(n)" : "https://github.com/acme/\(repo)/pull/\(n)"
+            return #"{"number":\#(n),"title":"\#(title)","url":"\#(url)","provider":"\#(provider)","state":"\#(state)","ci":"\#(ci)","conflict":\#(conflict),"repo":"\#(repo)","agent":"\#(agent)","agentId":"\#(id)","role":"dev","live":\#(live),"at":"\#(ago(hours * 60))"}"#
+        }
+        let list = [
+            pr(324, "Move settlement reports to the new ledger tables", "payments-api", "Bolt", "s-bolt", ci: "failing", hours: 0.3),
+            pr(318, "Retry failed webhook deliveries with backoff", "payments-api", "Forge", "s-forge", hours: 0.25),
+            pr(321, "Stabilise the settlement retry test", "ledger-service", "Lens", "s-lens", ci: "pending", hours: 0.6),
+            pr(57, "Paginate the ledger export", "web-dashboard", "Pixel", "s-pixel", ci: "passing", provider: "gitlab", conflict: true, hours: 3),
+            pr(312, "Add a refund audit log", "payments-api", "Forge", "s-forge", state: "merged", live: false, hours: 26),
+            pr(55, "Show payout status on the dashboard", "web-dashboard", "Pixel", "s-pixel", state: "merged", provider: "gitlab", live: false, hours: 30),
+            pr(309, "Cache settlement totals in Redis", "ledger-service", "Bolt", "s-bolt", state: "closed", live: false, hours: 52),
+        ]
+        return #"{"prs":[\#(list.joined(separator: ","))]}"#
     }
 
     static var plan: String {
@@ -138,7 +159,7 @@ enum Demo {
             ? #"{"kind":"tool","tool":"Bash","input":"npm run migrate -- --env=staging","done":false}"#
             : #"{"kind":"tool","tool":"Bash","input":"npm run migrate -- --env=staging","result":"Backfilled 90 days (41,208 rows) in 6.2s","done":true}"#
         return """
-        {"agent":{"id":"s-bolt","name":"Bolt","role":"dev","mission":"PAY-149","status":"\(asks ? "needs_input" : "working")","needs":\(asks)},
+        {"agent":{"id":"s-bolt","name":"Bolt","role":"dev","mission":"PAY-149","repo":"payments-api","status":"\(asks ? "needs_input" : "working")","needs":\(asks)},
          "title":"PAY-149: Move settlement reports to the new ledger tables","attention":"\(asks ? "Bolt wants to use Bash: npm run migrate -- --env=staging" : "")","activity":"\(asks ? "blocked" : "working")","chat":[
           {"kind":"user","from":"ORBYTE","text":"PAY-149: Move settlement reports to the new ledger tables. Work in your worktree and open a PR when tests pass."},
           {"kind":"assistant","text":"I'll start by finding where settlement reports read from the **old** `settlements` table."},

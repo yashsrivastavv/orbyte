@@ -8,6 +8,7 @@ final class Live: ObservableObject {
     @Published private(set) var host: Host?
     @Published private(set) var needs: [NeedItem] = []
     @Published private(set) var crew: [Agent] = []
+    @Published private(set) var prs: [PRItem] = []
     @Published private(set) var error: String?
     @Published private(set) var loaded = false
     @Published var unpaired = false
@@ -32,7 +33,7 @@ final class Live: ObservableObject {
             return
         }
         self.host = host
-        needs = []; crew = []; error = nil; loaded = false; unpaired = false
+        needs = []; crew = []; prs = []; error = nil; loaded = false; unpaired = false
         if let host { UserDefaults.standard.set(host.id, forKey: "orbyte.selected") }
         restart()
     }
@@ -58,8 +59,11 @@ final class Live: ObservableObject {
         guard let api else { return }
         do {
             let s = try await api.state()
+            // An older computer may not list PRs yet: keep the rest working.
+            let list = (try? await api.prs()) ?? prs
             guard api.host.id == host?.id else { return }
             withAnimation(.easeInOut(duration: 0.2)) {
+                prs = list
                 needs = s.needs
                 crew = s.crew.sorted { ($0.needs ? 0 : 1, $0.name) < ($1.needs ? 0 : 1, $1.name) }
             }

@@ -50,6 +50,7 @@ struct Agent: Decodable, Hashable, Identifiable {
     var name: String
     var role: String
     var mission: String?
+    var repo: String?
     var status: String
     var needs: Bool
     var pr: PullRequest?
@@ -60,6 +61,59 @@ struct CrewState: Decodable {
     var crew: [Agent]
     var host: String?
 }
+
+/// A pull or merge request an agent opened.
+struct PRItem: Decodable, Hashable, Identifiable {
+    var number: Int
+    var title: String
+    var url: String
+    var provider: String   // github | gitlab
+    var state: String      // open | merged | closed
+    var ci: String         // none | pending | passing | failing
+    var draft: Bool?
+    var conflict: Bool?
+    var repo: String
+    var branch: String?
+    var mission: String?
+    var agent: String
+    var agentId: String
+    var role: String
+    var live: Bool
+    var at: Date?
+
+    var id: String { url }
+
+    enum Stage: Int, CaseIterable {
+        case ready, fixing, progress, merged, closed
+
+        var title: String {
+            switch self {
+            case .ready: return "Ready to merge"
+            case .fixing: return "Needs fixing"
+            case .progress: return "In review"
+            case .merged: return "Merged"
+            case .closed: return "Closed"
+            }
+        }
+    }
+
+    var stage: Stage {
+        switch state {
+        case "merged": return .merged
+        case "closed": return .closed
+        default:
+            if conflict == true || ci == "failing" { return .fixing }
+            if draft == true || ci == "pending" { return .progress }
+            return .ready
+        }
+    }
+
+    /// "MR" on GitLab, "PR" elsewhere.
+    var kind: String { provider == "gitlab" ? "MR" : "PR" }
+    var ref: String { provider == "gitlab" ? "!\(number)" : "#\(number)" }
+}
+
+private struct PRList: Decodable { var prs: [PRItem] }
 
 struct ChatItem: Decodable, Hashable {
     var kind: String     // user | assistant | tool | note
@@ -171,6 +225,7 @@ struct API {
     func state() async throws -> CrewState { try await get("api/state") }
     func mission(_ id: String) async throws -> Mission { try await get("api/missions/\(id)") }
     func plan(_ key: String) async throws -> Plan { try await get("api/plans/\(key)") }
+    func prs() async throws -> [PRItem] { (try await get("api/prs") as PRList).prs }
 
     func answer(_ id: String, choice: String) async throws {
         _ = try await request("POST", "api/missions/\(id)/answer", body: ["choice": choice])

@@ -7,6 +7,16 @@ struct CrewView: View {
     private var core: [Agent] { live.crew.filter { $0.role == "core" } }
     private var rest: [Agent] { live.crew.filter { $0.role != "core" } }
 
+    /// The crew by project (repository), the busiest first.
+    private var projects: [(name: String, agents: [Agent])] {
+        Dictionary(grouping: rest) { $0.repo ?? "Other" }
+            .map { (name: $0.key, agents: $0.value) }
+            .sorted { a, b in
+                let na = a.agents.filter(\.needs).count, nb = b.agents.filter(\.needs).count
+                return na != nb ? na > nb : a.name < b.name
+            }
+    }
+
     var body: some View {
         NavigationStack {
             List {
@@ -18,12 +28,18 @@ struct CrewView: View {
                         ForEach(core) { a in NavigationLink(value: a) { AgentRow(agent: a) } }
                     }
                 }
-                Section(rest.isEmpty ? "" : "Crew · \(rest.count)") {
-                    if rest.isEmpty && live.loaded {
+                if rest.isEmpty && live.loaded {
+                    Section {
                         Text("No agents running. Start a mission on your computer, or approve a plan.")
                             .font(.subheadline).foregroundStyle(.secondary)
                     }
-                    ForEach(rest) { a in NavigationLink(value: a) { AgentRow(agent: a) } }
+                }
+                ForEach(projects, id: \.name) { project in
+                    Section {
+                        ForEach(project.agents) { a in NavigationLink(value: a) { AgentRow(agent: a) } }
+                    } header: {
+                        ProjectHeader(name: project.name, agents: project.agents)
+                    }
                 }
             }
             .listStyle(.insetGrouped)
@@ -96,5 +112,32 @@ struct HostSwitcher: View {
         }
         .disabled(store.hosts.count < 2)
         .accessibilityLabel("Computer: \(live.host?.name ?? "none")")
+    }
+}
+
+/// A project's name and what its agents are doing right now.
+struct ProjectHeader: View {
+    let name: String
+    let agents: [Agent]
+
+    private var summary: String {
+        let working = agents.filter { ["working", "starting", "pr_open", "ci_pending"].contains($0.status) }.count
+        let needs = agents.filter { $0.status == "needs_input" }.count
+        let ready = agents.filter { $0.status == "pr_ready" }.count
+        let failing = agents.filter { $0.status == "ci_failed" }.count
+        var parts: [String] = []
+        if needs > 0 { parts.append("\(needs) need\(needs == 1 ? "s" : "") you") }
+        if ready > 0 { parts.append("\(ready) to merge") }
+        if failing > 0 { parts.append("\(failing) CI failed") }
+        if working > 0 { parts.append("\(working) working") }
+        return parts.isEmpty ? "Idle" : parts.joined(separator: " · ")
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 2) {
+            Text(name).font(.subheadline.weight(.semibold)).foregroundStyle(.primary).textCase(nil)
+            Text(summary).font(.caption).foregroundStyle(.secondary).textCase(nil)
+        }
+        .padding(.bottom, 2)
     }
 }

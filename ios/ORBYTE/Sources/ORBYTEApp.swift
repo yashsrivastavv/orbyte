@@ -31,7 +31,7 @@ struct ORBYTEApp: App {
     }
 }
 
-enum Tab: Hashable { case inbox, crew, settings }
+enum Tab: Hashable { case inbox, crew, prs, settings }
 
 struct RootView: View {
     @EnvironmentObject var store: HostStore
@@ -52,6 +52,10 @@ struct RootView: View {
                     CrewView()
                         .tabItem { Label("Crew", systemImage: "person.3.fill") }
                         .tag(Tab.crew)
+                    PRsView()
+                        .tabItem { Label("PRs", systemImage: "arrow.triangle.pull") }
+                        .badge(live.prs.filter { $0.stage == .ready }.count)
+                        .tag(Tab.prs)
                     SettingsView(pairing: $pairing)
                         .tabItem { Label("Settings", systemImage: "gearshape.fill") }
                         .tag(Tab.settings)

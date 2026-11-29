@@ -57,6 +57,7 @@ jobs:
             shot "$d/4-crew.png" -tab crew
             shot "$d/5-pairing.png" -tab pair
             shot "$d/6-computers.png" -tab settings
+            shot "$d/7-pull-requests.png" -tab prs
             shot "$d/extra-needs-you-long.png"
           done
       - name: Computer switcher and recordings

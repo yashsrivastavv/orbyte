@@ -498,6 +498,7 @@ func (s *Server) PhoneHandler(static http.Handler) http.Handler {
 	api.HandleFunc("POST /api/missions/{id}/answer", s.phoneAnswer)
 	api.HandleFunc("POST /api/missions/{id}/send", s.phoneSend)
 	api.HandleFunc("GET /api/plans/{key}", s.phonePlan)
+	api.HandleFunc("GET /api/prs", s.phonePRs)
 	api.HandleFunc("POST /api/plans/{key}/approve", s.phonePlanAct)
 	api.HandleFunc("POST /api/plans/{key}/revise", s.phonePlanAct)
 
@@ -634,6 +635,7 @@ type PhoneAgent struct {
 	Name    string   `json:"name"`
 	Role    string   `json:"role"`
 	Mission string   `json:"mission,omitempty"`
+	Repo    string   `json:"repo,omitempty"` // the project: the repository's folder name
 	Status  string   `json:"status"`
 	Needs   bool     `json:"needs"`
 	PR      *phonePR `json:"pr,omitempty"`
@@ -673,7 +675,7 @@ func (s *Server) phoneState(w http.ResponseWriter, r *http.Request) {
 			continue
 		}
 		st := x.Status()
-		a := PhoneAgent{ID: string(x.ID), Name: x.Name, Role: string(x.Role), Mission: x.Mission, Status: string(st), PR: toPhonePR(x.PR)}
+		a := PhoneAgent{ID: string(x.ID), Name: x.Name, Role: string(x.Role), Mission: x.Mission, Repo: repoName(x.RepoPath), Status: string(st), PR: toPhonePR(x.PR)}
 		switch {
 		case st == domain.StatusNeedsInput:
 			a.Needs = true
@@ -711,7 +713,7 @@ func (s *Server) phoneMission(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	out := map[string]any{"agent": PhoneAgent{ID: string(x.ID), Name: x.Name, Role: string(x.Role), Mission: x.Mission,
+	out := map[string]any{"agent": PhoneAgent{ID: string(x.ID), Name: x.Name, Role: string(x.Role), Mission: x.Mission, Repo: repoName(x.RepoPath),
 		Status: string(x.Status()), Needs: x.Status() == domain.StatusNeedsInput || x.Status() == domain.StatusPRReady, PR: toPhonePR(x.PR)},
 		"title": firstLineOf(x.Prompt), "attention": x.Attention, "activity": string(x.Activity), "chat": []chatlog.Item{}}
 	if path := s.transcriptFor(x); path != "" {
@@ -824,4 +826,81 @@ func (s *Server) phonePlanAct(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	writeJSON(w, 200, toPhonePlan(p))
+}
+
+func repoName(path string) string {
+	if path == "" {
+		return ""
+	}
+	return filepath.Base(path)
+}
+
+// PhonePR is one pull or merge request an agent opened, for the phone's PR tab.
+type PhonePR struct {
+	Number   int       `json:"number"`
+	Title    string    `json:"title"`
+	URL      string    `json:"url"`
+	Provider string    `json:"provider"` // github | gitlab
+	State    string    `json:"state"`    // open | merged | closed
+	CI       string    `json:"ci"`       // none | pending | passing | failing
+	Draft    bool      `json:"draft,omitempty"`
+	Conflict bool      `json:"conflict,omitempty"`
+	Repo     string    `json:"repo"`
+	Branch   string    `json:"branch,omitempty"`
+	Mission  string    `json:"mission,omitempty"`
+	Agent    string    `json:"agent"` // the session that owns it
+	AgentID  string    `json:"agentId"`
+	Role     string    `json:"role"`
+	Live     bool      `json:"live"` // the agent is still on the crew (not archived or stopped for good)
+	At       time.Time `json:"at"`
+}
+
+// phonePRs lists every PR/MR agents opened, archived agents' too, newest
+// first. One PR owned by several sessions (a dev and its reviewer) is listed
+// once, under the agent that opened it.
+func (s *Server) phonePRs(w http.ResponseWriter, r *http.Request) {
+	all, err := s.Sessions.Store.List(r.Context())
+	if err != nil {
+		writeErr(w, err)
+		return
+	}
+	byURL := map[string]PhonePR{}
+	for _, x := range all {
+		if x.PR == nil || x.PR.URL == "" {
+			continue
+		}
+		at := x.PR.ObservedAt
+		if at.IsZero() {
+			at = x.UpdatedAt
+		}
+		p := PhonePR{Number: x.PR.Number, Title: x.PR.Title, URL: x.PR.URL, Provider: x.PR.Provider,
+			State: string(x.PR.State), CI: string(x.PR.CI), Draft: x.PR.Draft, Conflict: x.PR.Conflict,
+			Repo: repoName(x.RepoPath), Branch: x.Branch, Mission: x.Mission, Agent: x.Name, AgentID: string(x.ID),
+			Role: string(x.Role), Live: !x.Archived && !x.Terminated, At: at}
+		old, seen := byURL[p.URL]
+		switch {
+		case !seen:
+			byURL[p.URL] = p
+		case old.Role != string(domain.RoleDev) && p.Role == string(domain.RoleDev):
+			// The dev opened it; keep the freshest facts either way.
+			if old.At.After(p.At) {
+				p.State, p.CI, p.Draft, p.Conflict, p.At = old.State, old.CI, old.Draft, old.Conflict, old.At
+			}
+			byURL[p.URL] = p
+		case p.At.After(old.At):
+			old.State, old.CI, old.Draft, old.Conflict, old.At = p.State, p.CI, p.Draft, p.Conflict, p.At
+			byURL[p.URL] = old
+		}
+	}
+	out := make([]PhonePR, 0, len(byURL))
+	for _, p := range byURL {
+		out = append(out, p)
+	}
+	sort.Slice(out, func(i, j int) bool {
+		if !out[i].At.Equal(out[j].At) {
+			return out[i].At.After(out[j].At)
+		}
+		return out[i].URL < out[j].URL
+	})
+	writeJSON(w, 200, map[string]any{"prs": out})
 }
