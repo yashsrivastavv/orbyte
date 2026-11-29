@@ -802,10 +802,12 @@ func (s *Server) phoneSend(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, 400, errorBody{Error: "write a message (up to 8000 characters)"})
 		return
 	}
-	if _, err := s.Sessions.SendFrom(r.Context(), string(x.ID), "You", text); err != nil {
+	msg, sent := s.withCrewUpdates(r.Context(), x, "You", text)
+	if _, err := s.Sessions.SendLogged(r.Context(), string(x.ID), "You", msg, text); err != nil {
 		writeErr(w, err)
 		return
 	}
+	sent()
 	writeJSON(w, 200, map[string]string{"status": "sent"})
 }
 

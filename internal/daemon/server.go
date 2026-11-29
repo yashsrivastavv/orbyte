@@ -110,6 +110,9 @@ type Server struct {
 
 	// AutoReview starts a Review agent when a Dev agent's PR/MR first appears.
 	AutoReview bool
+	// CoreLive types crew updates into Core's chat as they happen; Settings,
+	// when set, takes its place. Off: they come with your next message.
+	CoreLive bool
 
 	Tracker     Tracker // nil when Jira is not configured
 	TrackerErr  error   // why Tracker is nil
@@ -173,6 +176,14 @@ func (s *Server) AnnounceStart(ctx context.Context, x domain.Session) {
 	if err := s.Tracker.Comment(ctx, x.Mission, msg); err != nil {
 		s.Log.Warn("jira comment", "issue", x.Mission, "err", err)
 	}
+}
+
+// coreLive reports whether crew updates go into Core's chat as they happen.
+func (s *Server) coreLive() bool {
+	if st := s.Sessions.Settings; st != nil {
+		return st.CoreLive()
+	}
+	return s.CoreLive
 }
 
 // autoReview reports whether a Review agent starts on new Dev PRs.
@@ -325,11 +336,17 @@ func (s *Server) Handler() http.Handler {
 			writeErr(w, err)
 			return
 		}
-		x, err := s.Sessions.SendFrom(r.Context(), r.PathValue("ref"), sender(req.From), req.Message)
+		from := sender(req.From)
+		msg, sent := req.Message, func() {}
+		if to, err := s.Sessions.Resolve(r.Context(), r.PathValue("ref")); err == nil {
+			msg, sent = s.withCrewUpdates(r.Context(), to, from, req.Message)
+		}
+		x, err := s.Sessions.SendLogged(r.Context(), r.PathValue("ref"), from, msg, req.Message)
 		if err != nil {
 			writeErr(w, err)
 			return
 		}
+		sent()
 		writeJSON(w, 200, s.dto(x))
 	})
 	mux.HandleFunc("POST /api/v1/sessions/{ref}/model", func(w http.ResponseWriter, r *http.Request) {
@@ -629,6 +646,9 @@ func (s *Server) Reap(ctx context.Context) {
 	}
 	if s.Plans != nil {
 		s.Plans.Advance(ctx)
+	}
+	if all, err := s.Sessions.Store.List(ctx); err == nil {
+		s.reReview(ctx, all)
 	}
 	s.feedCore(ctx)
 	if all, err := s.Sessions.Store.List(ctx); err == nil {

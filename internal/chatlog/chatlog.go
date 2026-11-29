@@ -35,6 +35,9 @@ type Item struct {
 	From string `json:"from,omitempty"`
 	// Task marks the agent's first message: the task it was started with.
 	Task bool `json:"task,omitempty"`
+	// Updates is what ORBYTE told Core about the crew along with this
+	// message; the chat shows it as one collapsed line. Filled in by the daemon.
+	Updates []string `json:"updates,omitempty"`
 
 	toolID, msgID string
 }

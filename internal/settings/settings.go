@@ -27,12 +27,15 @@ type File struct {
 	Models        map[string]string `json:"models,omitempty"` // "" = every role; dev, qa, review, core
 	AutoReview    *bool             `json:"autoReview,omitempty"`
 	CoreAutostart *bool             `json:"coreAutostart,omitempty"`
-	Jira          Jira              `json:"jira,omitempty"`
-	GitLabURL     string            `json:"gitlabUrl,omitempty"`
-	GitHubAPIURL  string            `json:"githubApiUrl,omitempty"`
-	Repos         map[string]Repo   `json:"repos,omitempty"`
-	Notify        Notify            `json:"notify,omitempty"`
-	Remote        Remote            `json:"remote,omitempty"`
+	// CoreLive types crew updates into Core's chat as they happen. Off: Core
+	// gets what changed with your next message to it.
+	CoreLive     *bool           `json:"coreLive,omitempty"`
+	Jira         Jira            `json:"jira,omitempty"`
+	GitLabURL    string          `json:"gitlabUrl,omitempty"`
+	GitHubAPIURL string          `json:"githubApiUrl,omitempty"`
+	Repos        map[string]Repo `json:"repos,omitempty"`
+	Notify       Notify          `json:"notify,omitempty"`
+	Remote       Remote          `json:"remote,omitempty"`
 }
 
 // Notify says how ORBYTE tells you something needs you. The ntfy topic URL
@@ -82,6 +85,7 @@ var Env = map[string]string{
 	"model.core":       "ORBYTE_MODEL_CORE",
 	"autoReview":       "ORBYTE_AUTO_REVIEW",
 	"coreAutostart":    "ORBYTE_CORE",
+	"coreLive":         "ORBYTE_CORE_LIVE",
 	"jira.url":         "ORBYTE_JIRA_URL",
 	"jira.email":       "ORBYTE_JIRA_EMAIL",
 	"jira.jql":         "ORBYTE_JIRA_JQL",
@@ -147,6 +151,10 @@ func (f File) clone() File {
 	if f.CoreAutostart != nil {
 		v := *f.CoreAutostart
 		out.CoreAutostart = &v
+	}
+	if f.CoreLive != nil {
+		v := *f.CoreLive
+		out.CoreLive = &v
 	}
 	if f.Jira.AutoPlan != nil {
 		v := *f.Jira.AutoPlan
@@ -345,6 +353,16 @@ func (st *Store) CoreAutostart() bool {
 	}
 	f := st.File()
 	return f.CoreAutostart != nil && *f.CoreAutostart
+}
+
+// CoreLive reports whether crew updates are typed into Core's chat as they
+// happen (off by default: they come with your next message to Core).
+func (st *Store) CoreLive() bool {
+	if v, ok := st.env("coreLive"); ok {
+		return v == "1" || strings.EqualFold(v, "true")
+	}
+	f := st.File()
+	return f.CoreLive != nil && *f.CoreLive
 }
 
 // Repo returns the preferences for a repository path.

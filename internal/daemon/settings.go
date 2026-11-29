@@ -91,7 +91,7 @@ func (s *Server) settingsView(r *http.Request) settingsView {
 		models[role] = st.Model(role)
 	}
 	v.Effective = map[string]any{
-		"maxAgents": st.MaxAgents(), "models": models, "autoReview": st.AutoReview(), "coreAutostart": st.CoreAutostart(),
+		"maxAgents": st.MaxAgents(), "models": models, "autoReview": st.AutoReview(), "coreAutostart": st.CoreAutostart(), "coreLive": st.CoreLive(),
 		"jira.url": st.Value("jira.url", ""), "jira.email": st.Value("jira.email", ""),
 		"jira.jql": st.Value("jira.jql", config.DefaultJQL), "jira.startStatus": st.Value("jira.startStatus", ""),
 		"gitlabUrl": st.Value("gitlabUrl", ""), "githubApiUrl": st.Value("githubApiUrl", ""),

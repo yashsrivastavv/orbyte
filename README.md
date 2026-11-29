@@ -280,10 +280,16 @@ orbyte peek Core                                        # Core's latest replies
 ```
 
 Core is a Claude Code agent that never writes code. It runs the crew with the same `orbyte`
-commands you have, and ORBYTE types an "ORBYTE update" into its terminal whenever a worker needs
-input, fails CI, gets review comments or conflicts, finishes a turn, has a green PR, merges or
-exits, or a plan is proposed or done. Updates wait while Core itself is waiting on you. Core does
-not count toward `ORBYTE_MAX_AGENTS`; `ORBYTE_CORE=1` starts it with the daemon.
+commands you have. Its chat stays a conversation with you: what changed in the crew since your
+last message (a worker needs input, fails CI, gets review comments or conflicts, finishes a turn,
+has a green PR, merges or exits, a plan is proposed or done) goes to Core along with your next
+message, and the chat shows it as one collapsed line above your words. Meanwhile ORBYTE handles
+the routine reactions itself, as Agent Orchestrator does: CI failures and review comments go
+straight to the Dev agent, and once the Dev pushes fixes and finishes its turn, the PR goes back to
+its Review agent for another look. Anything that needs you reaches you as an alert and in Needs you.
+To have Core told about every change as it happens and react on its own (more tokens), turn on
+Settings › Agents › Live crew updates in Core's chat (`ORBYTE_CORE_LIVE=1`). Core does not count
+toward `ORBYTE_MAX_AGENTS`; `ORBYTE_CORE=1` starts it with the daemon.
 
 **Core remembers.** When Core restarts it resumes its last conversation, so it still knows what you
 asked and decided (`orbyte core start --fresh` starts it with none). Before starting work it checks
@@ -524,6 +530,7 @@ addresses and Start Core apply when ORBYTE restarts (Settings has a Restart butt
 | `ORBYTE_MODEL` | Claude's default | model for every agent (`opus`, `sonnet`, `haiku`, `fable` or an id), passed as `--model` so your own Claude Code default is untouched |
 | `ORBYTE_MODEL_DEV`, `_QA`, `_REVIEW`, `_CORE` | `ORBYTE_MODEL` | model for one role, e.g. `ORBYTE_MODEL_REVIEW=sonnet` |
 | `ORBYTE_AUTO_REVIEW` | off | `1`: start a Review agent whenever a Dev agent's PR/MR opens |
+| `ORBYTE_CORE_LIVE` | off | `1`: type each crew update into Core's chat as it happens, instead of with your next message |
 
 ## Roadmap
 

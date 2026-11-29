@@ -122,13 +122,19 @@ func senders(items []chatlog.Item, x domain.Session) {
 		if it.Kind != "user" {
 			continue
 		}
+		key := chatKey(it.Text)
+		live := strings.HasPrefix(it.Text, "ORBYTE update")
+		if x.Role == domain.RoleCore {
+			// Crew updates sent along: shown as one line, not as your words.
+			it.Updates, it.Text = SplitCrewUpdates(it.Text)
+		}
 		switch {
 		case it.Task:
 			it.From = startedBy
-		case byText[chatKey(it.Text)] != "":
-			it.From = byText[chatKey(it.Text)]
-		case strings.HasPrefix(it.Text, "ORBYTE update"):
+		case live:
 			it.From = "ORBYTE"
+		case byText[key] != "":
+			it.From = byText[key]
 		default:
 			it.From = "You"
 		}

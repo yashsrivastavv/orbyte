@@ -245,6 +245,12 @@ func (m Manager) Send(ctx context.Context, ref, text string) (domain.Session, er
 
 // SendFrom types a message into the agent's terminal and notes who sent it.
 func (m Manager) SendFrom(ctx context.Context, ref, from, text string) (domain.Session, error) {
+	return m.SendLogged(ctx, ref, from, text, text)
+}
+
+// SendLogged types text but records logged in the agent's history (your
+// words, without what ORBYTE added to them).
+func (m Manager) SendLogged(ctx context.Context, ref, from, text, logged string) (domain.Session, error) {
 	s, err := m.Resolve(ctx, ref)
 	if err != nil {
 		return domain.Session{}, err
@@ -261,7 +267,7 @@ func (m Manager) SendFrom(ctx context.Context, ref, from, text string) (domain.S
 	if from == "" {
 		from = "You"
 	}
-	m.Lifecycle.AddEvent(ctx, s.ID, "message", from, text)
+	m.Lifecycle.AddEvent(ctx, s.ID, "message", from, logged)
 	return m.Store.Get(ctx, s.ID)
 }
 
@@ -684,10 +690,15 @@ Your tools are these shell commands:
 - orbyte jira ls                        Jira tickets ready for the crew
 - orbyte kill <name> [--rm-worktree]    stop an agent (only when the user asks)
 
-ORBYTE types "ORBYTE update" messages into this terminal when a worker needs input, fails CI, gets review comments
-or conflicts, finishes a turn, has a green PR, merges, or exits, and when a plan is proposed or done.
-When an update arrives: if you can unblock the worker from context, do it with orbyte send; otherwise tell the user
-exactly what they need to decide. Hand Dev work to QA or Review when it is ready, unless the user said to skip them.
+What changed in the crew since the user's last message (a worker needs input, CI failed, review comments, a
+conflict, a finished turn, a green PR, a merge, an exit, a plan proposed or done) comes at the start of their next
+message, between <crew-updates> and </crew-updates>. Answer what the user wrote first; mention an update only when it
+bears on their question or needs them, in a short line, and do not list the rest back to them. If the user turned on
+live updates, they arrive on their own as "ORBYTE update" messages: if you can unblock the worker from context, do it
+with orbyte send; otherwise tell the user exactly what they need to decide.
+ORBYTE itself sends CI failures and review comments to the Dev agent, and sends a PR back to its Review agent after
+the Dev pushes fixes, so you need not do those. Hand Dev work to QA or Review when the user asks or it is clearly
+next, unless the user said to skip them.
 Do not approve plans, merge, or stop agents unless the user asked you to.
 
 Before you start work, check whether it was done or started before: run orbyte ls --all --json and look for the same

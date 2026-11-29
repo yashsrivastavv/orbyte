@@ -1000,6 +1000,18 @@ function chatItem(it, i, s, open) {
   if (it.kind === "assistant") {
     return h("div", { class: "c-msg c-assistant" }, h("div", { class: "c-who" }, s ? s.name : "Claude", when), h("div", { class: "c-body" }, md(it.text)));
   }
+  if (it.kind === "user" && it.updates && it.updates.length) {
+    // What ORBYTE told Core about the crew: one collapsed line, not a message.
+    const n = it.updates.length, k = "u" + i;
+    const d = h("details", { class: "c-updates", "data-k": k },
+      h("summary", {}, h("span", { class: "dot", style: "background: var(--acct)" }),
+        it.text ? n + " crew update" + (n === 1 ? "" : "s") + " went to Core with your message" : "ORBYTE told Core about " + n + " crew update" + (n === 1 ? "" : "s"),
+        when && !it.text ? when : null),
+      h("ul", {}, it.updates.map((u) => h("li", {}, u))));
+    if (open.has(k)) d.open = true;
+    if (!it.text) return d;
+    return h("div", { class: "c-pair" }, d, chatItem(Object.assign({}, it, { updates: null }), i, s, open));
+  }
   if (it.kind === "user") {
     const from = it.from || "You";
     const kind = from === "You" ? "" : from === "ORBYTE" || /^Plan /.test(from) ? " c-from-orbyte" : " c-from-agent";
@@ -1383,7 +1395,8 @@ function renderSettings(savedNote) {
         h("span", { class: "meta" }, role ? "Overrides the model above for " + (role === "core" ? "Core" : label) + "." : "Passed to Claude Code as --model; your own Claude Code default is unchanged.")),
       modelSelect(role))),
     row("s-review", "Review every new PR", "Start a Review agent when a Dev agent opens a pull request.", toggle("s-review", f.autoReview ?? v.effective.autoReview, (x) => { f.autoReview = x; }), "autoReview", true),
-    row("s-core", "Start Core with ORBYTE", "Core starts when the daemon starts. Takes effect on restart.", toggle("s-core", f.coreAutostart ?? v.effective.coreAutostart, (x) => { f.coreAutostart = x; }), "coreAutostart", true));
+    row("s-core", "Start Core with ORBYTE", "Core starts when the daemon starts. Takes effect on restart.", toggle("s-core", f.coreAutostart ?? v.effective.coreAutostart, (x) => { f.coreAutostart = x; }), "coreAutostart", true),
+    row("s-core-live", "Live crew updates in Core's chat", "Off: Core hears what changed in the crew with your next message, so its chat stays yours. On: ORBYTE types each update into Core's chat as it happens, and Core reacts on its own (uses more tokens).", toggle("s-core-live", f.coreLive ?? v.effective.coreLive, (x) => { f.coreLive = x; }), "coreLive", true));
 
   const repoRows = (v.repos || []).map((path) => {
     const r = Object.assign({ baseBranch: "", skipQA: false, skipReview: false }, f.repos[path] || {});

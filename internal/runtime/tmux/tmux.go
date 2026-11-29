@@ -83,8 +83,10 @@ func (r Runtime) Alive(ctx context.Context, name string) (bool, error) {
 		return true, nil
 	}
 	msg := err.Error()
+	// "no current target": the server is shutting down after its last
+	// session ended, so that session is gone too.
 	if strings.Contains(msg, "can't find session") || strings.Contains(msg, "no server running") ||
-		strings.Contains(msg, "error connecting to") {
+		strings.Contains(msg, "error connecting to") || strings.Contains(msg, "no current target") {
 		return false, nil
 	}
 	return false, err

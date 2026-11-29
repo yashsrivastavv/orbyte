@@ -227,6 +227,15 @@ h1, h2, h3 { margin: 0; }
 .chat .c-tool pre { margin: 6px 0 0 14px; padding: 8px 10px; background: var(--bg); border: 1px solid var(--line); border-radius: 6px; max-height: 260px; overflow: auto;
   font: 11.5px/1.5 "Geist Mono", monospace; white-space: pre-wrap; overflow-wrap: anywhere; color: var(--tx2); }
 .chat .c-tool.bad summary b { color: var(--bad); }
+.chat .c-pair { display: contents; }
+.chat .c-updates { align-self: flex-end; font-size: 12px; color: var(--mu); max-width: min(620px, 85%); margin-bottom: -6px; }
+.chat .c-updates summary { cursor: pointer; display: flex; align-items: center; gap: 6px; list-style: none; }
+.chat .c-updates summary::-webkit-details-marker { display: none; }
+.chat .c-updates summary::after { content: "›"; transition: transform .15s; }
+.chat .c-updates[open] summary::after { transform: rotate(90deg); }
+.chat .c-updates summary time { margin-left: 4px; }
+.chat .c-updates ul { margin: 6px 0 2px; padding: 8px 12px 8px 26px; background: var(--surf); border: 1px solid var(--line); border-radius: 10px; }
+.chat .c-updates li { margin: 2px 0; }
 .chat .c-note { align-self: center; font-size: 12px; color: var(--mu); text-align: center; white-space: pre-wrap; max-width: 620px; }
 .chat .c-note.bad { color: var(--bad); }
 .chat .c-live { color: var(--mu); font-size: 12.5px; display: flex; gap: 8px; align-items: center; }

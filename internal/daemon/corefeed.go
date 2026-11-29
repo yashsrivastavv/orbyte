@@ -123,8 +123,8 @@ func (s *Server) feedCore(ctx context.Context) {
 	}
 	pending := s.feed.pending
 	s.feed.mu.Unlock()
-	if len(pending) == 0 {
-		return
+	if len(pending) == 0 || !s.coreLive() {
+		return // held for your next message to Core (withCrewUpdates)
 	}
 	core, ok := s.Sessions.ResidentCore(ctx)
 	if !ok || core.Activity.NeedsInput() || core.Activity == domain.ActivityStarting {
@@ -139,4 +139,66 @@ func (s *Server) feedCore(ctx context.Context) {
 	s.feed.mu.Lock()
 	s.feed.pending = s.feed.pending[len(pending):]
 	s.feed.mu.Unlock()
+}
+
+// Crew updates ride along with your next message to Core, in this block, so
+// Core's chat stays a conversation with you. The chat view shows the block
+// as one collapsed line.
+const (
+	updatesOpen  = "<crew-updates>"
+	updatesClose = "</crew-updates>"
+)
+
+// withCrewUpdates returns your message to x with what changed in the crew
+// since your last message to Core put first, and a function to call once it
+// was sent. Messages to other agents, from agents, or with live updates on
+// go as they are.
+func (s *Server) withCrewUpdates(ctx context.Context, x domain.Session, from, text string) (string, func()) {
+	noop := func() {}
+	if x.Role != domain.RoleCore || !x.Resident || (from != "" && from != "You") || s.coreLive() {
+		return text, noop
+	}
+	s.feedCore(ctx) // pick up anything that changed since the last check
+	s.feed.mu.Lock()
+	pending := append([]string(nil), s.feed.pending...)
+	s.feed.mu.Unlock()
+	if len(pending) == 0 {
+		return text, noop
+	}
+	msg := updatesOpen + "\n- " + strings.Join(pending, "\n- ") + "\n" + updatesClose + "\n\n" + text
+	return msg, func() {
+		s.feed.mu.Lock()
+		if len(s.feed.pending) >= len(pending) {
+			s.feed.pending = s.feed.pending[len(pending):]
+		}
+		s.feed.mu.Unlock()
+	}
+}
+
+// SplitCrewUpdates separates the crew updates ORBYTE put before a message
+// to Core from what you wrote. Live "ORBYTE update" messages are all updates.
+func SplitCrewUpdates(text string) (updates []string, rest string) {
+	switch {
+	case strings.HasPrefix(text, updatesOpen):
+		end := strings.Index(text, updatesClose)
+		if end < 0 {
+			return nil, text
+		}
+		body := text[len(updatesOpen):end]
+		rest = strings.TrimSpace(text[end+len(updatesClose):])
+		for _, l := range strings.Split(body, "\n") {
+			if l = strings.TrimSpace(strings.TrimPrefix(strings.TrimSpace(l), "- ")); l != "" {
+				updates = append(updates, l)
+			}
+		}
+		return updates, rest
+	case strings.HasPrefix(text, "ORBYTE update:"):
+		for _, l := range strings.Split(strings.TrimPrefix(text, "ORBYTE update:"), "\n") {
+			if l = strings.TrimSpace(strings.TrimPrefix(strings.TrimSpace(l), "- ")); l != "" {
+				updates = append(updates, l)
+			}
+		}
+		return updates, ""
+	}
+	return nil, text
 }

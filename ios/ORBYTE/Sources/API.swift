@@ -127,6 +127,8 @@ struct ChatItem: Decodable, Hashable {
     var done: Bool?
     var at: Date?
     var from: String?
+    /// What ORBYTE told Core about the crew along with this message.
+    var updates: [String]?
 }
 
 /// A Claude Code menu shown before an agent starts (folder trust, MCP servers).

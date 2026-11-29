@@ -107,6 +107,9 @@ type Session struct {
 	// RemoteURL is the repo's origin remote, captured at spawn.
 	RemoteURL string `json:"remoteUrl,omitempty"`
 	// PR is the pull/merge request opened from this session's branch.
+	// ReviewedHead is the PR head commit its Review agent last looked at;
+	// a newer push sends the work back for another look.
+	ReviewedHead string `json:"reviewedHead,omitempty"`
 	// Asking: Claude Code is showing a menu before the agent runs.
 	Asking *Asking      `json:"asking,omitempty"`
 	PR     *PullRequest `json:"pr,omitempty"`

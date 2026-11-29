@@ -24,6 +24,7 @@ import (
 	"github.com/yashsrivastavv/orbyte/internal/workspace"
 )
 
+// With live updates on, Core is told about the crew as things happen.
 func TestResidentCoreWatchesTheCrew(t *testing.T) {
 	if _, err := exec.LookPath("tmux"); err != nil {
 		t.Skip("tmux not installed")
@@ -34,7 +35,7 @@ func TestResidentCoreWatchesTheCrew(t *testing.T) {
 	rt := tmux.Runtime{Socket: fmt.Sprintf("orbyte-core-%d", time.Now().UnixNano())}
 	t.Cleanup(func() { exec.Command("tmux", "-L", rt.Socket, "kill-server").Run() })
 	lc := lifecycle.Manager{Store: st}
-	srv := &daemon.Server{Log: slog.New(slog.NewTextHandler(io.Discard, nil)), Sessions: session.Manager{Store: st, Lifecycle: lc,
+	srv := &daemon.Server{Log: slog.New(slog.NewTextHandler(io.Discard, nil)), CoreLive: true, Sessions: session.Manager{Store: st, Lifecycle: lc,
 		Worktrees: workspace.Manager{Root: filepath.Join(data, "wt")}, Runtime: rt, MaxLive: 1,
 		Agent: claudecode.Adapter{Command: []string{"sh", "-c", "cat"}}, OrbyteBin: "/x/orbyte"}}
 	ts := httptest.NewServer(srv.Handler())
@@ -140,5 +141,152 @@ func TestCoreResumesItsConversation(t *testing.T) {
 	}
 	if fresh.Transcript != "" || strings.Contains(fresh.Events[0].Text, "earlier") {
 		t.Fatalf("--fresh resumed anyway: %+v", fresh.Session)
+	}
+}
+
+// By default nothing is typed into Core's chat on its own: what changed in
+// the crew goes along with your next message to Core, once.
+func TestCoreGetsCrewUpdatesWithYourMessage(t *testing.T) {
+	if _, err := exec.LookPath("tmux"); err != nil {
+		t.Skip("tmux not installed")
+	}
+	t.Setenv("ORBYTE_AGENT_NAME", "")
+	ctx := context.Background()
+	data := t.TempDir()
+	st, _ := store.OpenFile(filepath.Join(data, "s.json"))
+	rt := tmux.Runtime{Socket: fmt.Sprintf("orbyte-digest-%d", time.Now().UnixNano())}
+	t.Cleanup(func() { exec.Command("tmux", "-L", rt.Socket, "kill-server").Run() })
+	lc := lifecycle.Manager{Store: st}
+	srv := &daemon.Server{Log: slog.New(slog.NewTextHandler(io.Discard, nil)), Sessions: session.Manager{Store: st, Lifecycle: lc,
+		Worktrees: workspace.Manager{Root: filepath.Join(data, "wt")}, Runtime: rt,
+		Agent: claudecode.Adapter{Command: []string{"sh", "-c", "cat"}}, OrbyteBin: "/x/orbyte"}}
+	ts := httptest.NewServer(srv.Handler())
+	defer ts.Close()
+	c := client.Client{Base: ts.URL, HTTP: ts.Client()}
+	core, err := c.StartCore(ctx, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	lc.ApplyActivity(ctx, core.ID, domain.ActivityIdle)
+	forge, err := c.Spawn(ctx, client.SpawnRequest{Repo: gitRepo(t), Prompt: "fix it", Mission: "PAY-9"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	srv.Reap(ctx)
+	lc.ApplyActivity(ctx, forge.ID, domain.ActivityActive)
+	lc.ApplyActivity(ctx, forge.ID, domain.ActivityBlocked)
+	srv.Reap(ctx)
+	time.Sleep(300 * time.Millisecond)
+	if screen, _ := rt.Capture(ctx, core.Runtime); strings.Contains(screen, "Forge") {
+		t.Fatalf("an update was typed into Core's chat on its own:\n%s", screen)
+	}
+
+	// Your message carries what changed, once.
+	if _, err := c.Send(ctx, "Core", "how is it going?"); err != nil {
+		t.Fatal(err)
+	}
+	screen := waitScreen(t, rt, core.Runtime, "how is it going?")
+	if !strings.Contains(screen, "<crew-updates>") || !strings.Contains(screen, "Forge (Dev, PAY-9) is waiting for input") {
+		t.Fatalf("updates not sent with the message:\n%s", screen)
+	}
+	once := strings.Count(screen, "<crew-updates>") // the stand-in echoes what it is sent
+	got, _ := c.Get(ctx, "Core")
+	if last := got.Events[len(got.Events)-1]; last.From != "You" || last.Text != "how is it going?" {
+		t.Fatalf("history should hold only your words: %+v", last)
+	}
+	if _, err := c.Send(ctx, "Core", "and now?"); err != nil {
+		t.Fatal(err)
+	}
+	screen = waitScreen(t, rt, core.Runtime, "and now?")
+	if strings.Count(screen, "<crew-updates>") != once {
+		t.Fatalf("updates were sent twice:\n%s", screen)
+	}
+
+	// Messages from agents to Core, and to other agents, go as they are.
+	t.Setenv("ORBYTE_AGENT_NAME", "Forge")
+	lc.ApplyActivity(ctx, forge.ID, domain.ActivityIdle)
+	srv.Reap(ctx)
+	if _, err := c.Send(ctx, "Core", "done with PAY-9"); err != nil {
+		t.Fatal(err)
+	}
+	screen = waitScreen(t, rt, core.Runtime, "done with PAY-9")
+	if strings.Count(screen, "<crew-updates>") != once {
+		t.Fatalf("an agent's message carried updates:\n%s", screen)
+	}
+}
+
+func TestSplitCrewUpdates(t *testing.T) {
+	up, rest := daemon.SplitCrewUpdates("<crew-updates>\n- Forge (Dev) is waiting for input.\n- Lens finished its turn.\n</crew-updates>\n\nhow is it going?")
+	if len(up) != 2 || up[1] != "Lens finished its turn." || rest != "how is it going?" {
+		t.Fatalf("%q %q", up, rest)
+	}
+	up, rest = daemon.SplitCrewUpdates("ORBYTE update:\n- Forge (Dev) received 4 new review comment(s) on PR #1.")
+	if len(up) != 1 || rest != "" {
+		t.Fatalf("live update %q %q", up, rest)
+	}
+	if up, rest = daemon.SplitCrewUpdates("just a message"); up != nil || rest != "just a message" {
+		t.Fatalf("plain %q %q", up, rest)
+	}
+}
+
+// After a Dev pushes fixes and finishes its turn, its PR goes back to its
+// Review agent for another look, once per new commit.
+func TestReReviewAfterNewCommits(t *testing.T) {
+	if _, err := exec.LookPath("tmux"); err != nil {
+		t.Skip("tmux not installed")
+	}
+	ctx := context.Background()
+	data := t.TempDir()
+	st, _ := store.OpenFile(filepath.Join(data, "s.json"))
+	rt := tmux.Runtime{Socket: fmt.Sprintf("orbyte-rerev-%d", time.Now().UnixNano())}
+	t.Cleanup(func() { exec.Command("tmux", "-L", rt.Socket, "kill-server").Run() })
+	lc := lifecycle.Manager{Store: st}
+	srv := &daemon.Server{Log: slog.New(slog.NewTextHandler(io.Discard, nil)), Sessions: session.Manager{Store: st, Lifecycle: lc,
+		Worktrees: workspace.Manager{Root: filepath.Join(data, "wt")}, Runtime: rt,
+		Agent: claudecode.Adapter{Command: []string{"sh", "-c", "cat"}}, OrbyteBin: "/x/orbyte"}}
+	ts := httptest.NewServer(srv.Handler())
+	defer ts.Close()
+	c := client.Client{Base: ts.URL, HTTP: ts.Client()}
+	forge, err := c.Spawn(ctx, client.SpawnRequest{Repo: gitRepo(t), Prompt: "fix it"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	pr := domain.PullRequest{Provider: "github", Number: 1, URL: "https://gh/x/pull/1", State: domain.PROpen, HeadSHA: "aaaaaaa1"}
+	lc.ApplyPR(ctx, forge.ID, pr)
+	lens, err := c.Review(ctx, string(forge.ID), "", "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	lc.ApplyActivity(ctx, forge.ID, domain.ActivityIdle)
+	lc.ApplyActivity(ctx, lens.ID, domain.ActivityIdle)
+	srv.Reap(ctx) // first look: the reviewer sees aaaaaaa1
+	if s, _ := c.Get(ctx, string(forge.ID)); s.ReviewedHead != "aaaaaaa1" {
+		t.Fatalf("reviewed head %q", s.ReviewedHead)
+	}
+
+	// Forge pushes fixes while working: nothing until it finishes its turn.
+	pr.HeadSHA = "bbbbbbb2"
+	lc.ApplyPR(ctx, forge.ID, pr)
+	lc.ApplyActivity(ctx, forge.ID, domain.ActivityActive)
+	srv.Reap(ctx)
+	if s, _ := c.Get(ctx, string(forge.ID)); s.ReviewedHead != "aaaaaaa1" {
+		t.Fatal("asked for a re-review while Forge was still working")
+	}
+	lc.ApplyActivity(ctx, forge.ID, domain.ActivityIdle)
+	srv.Reap(ctx)
+	screen := waitScreen(t, rt, lens.Runtime, "now at bbbbbbb")
+	if !strings.Contains(screen, "Look at Forge's work again") {
+		t.Fatalf("Lens was not asked to look again:\n%s", screen)
+	}
+	if s, _ := c.Get(ctx, string(forge.ID)); s.ReviewedHead != "bbbbbbb2" {
+		t.Fatalf("reviewed head after re-review %q", s.ReviewedHead)
+	}
+	time.Sleep(200 * time.Millisecond)
+	screen, _ = rt.Capture(ctx, lens.Runtime)
+	asks := strings.Count(screen, "Look at Forge's work again") // the stand-in echoes what it is sent
+	srv.Reap(ctx)
+	time.Sleep(200 * time.Millisecond)
+	if screen, _ := rt.Capture(ctx, lens.Runtime); strings.Count(screen, "Look at Forge's work again") != asks {
+		t.Fatalf("asked twice for one push:\n%s", screen)
 	}
 }

@@ -317,6 +317,13 @@ function chatItem(it, name) {
     const text = (it.text || "").replace(/```\w*\n?/g, "");
     return h("div", { class: "c-msg" }, h("span", { class: "c-who" }, name), h("div", { class: "c-body" }, inline(text)));
   }
+  if (it.kind === "user" && it.updates && it.updates.length) {
+    const n = it.updates.length;
+    const d = h("details", { class: "c-updates" },
+      h("summary", {}, it.text ? n + " crew update" + (n === 1 ? "" : "s") + " went to Core with your message" : "ORBYTE told Core about " + n + " crew update" + (n === 1 ? "" : "s")),
+      h("ul", {}, it.updates.map((u) => h("li", {}, u))));
+    return it.text ? h("div", { class: "c-pair" }, d, chatItem(Object.assign({}, it, { updates: null }), name)) : d;
+  }
   if (it.kind === "user") {
     const from = it.from || "You";
     return h("div", { class: "c-msg c-user" + (from === "You" ? "" : " c-other") + (it.task ? " c-task" : "") },

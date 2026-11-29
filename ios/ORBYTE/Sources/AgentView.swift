@@ -211,6 +211,42 @@ private struct MissionHeader: View {
     }
 }
 
+/// What ORBYTE told Core about the crew: one line that opens into the list.
+struct CrewUpdates: View {
+    let updates: [String]
+    let withMessage: Bool
+    @State private var open = false
+
+    var body: some View {
+        VStack(alignment: .trailing, spacing: 6) {
+            Button { withAnimation(.easeInOut(duration: 0.15)) { open.toggle() } } label: {
+                HStack(spacing: 6) {
+                    Circle().fill(Color("AccentColor")).frame(width: 6, height: 6)
+                    Text(withMessage
+                         ? "\(updates.count) crew update\(updates.count == 1 ? "" : "s") went to Core with your message"
+                         : "ORBYTE told Core about \(updates.count) crew update\(updates.count == 1 ? "" : "s")")
+                    Image(systemName: "chevron.right").font(.caption2.weight(.bold))
+                        .rotationEffect(.degrees(open ? 90 : 0))
+                }
+                .font(.caption)
+                .foregroundStyle(.secondary)
+            }
+            .buttonStyle(.plain)
+            if open {
+                VStack(alignment: .leading, spacing: 4) {
+                    ForEach(Array(updates.enumerated()), id: \.offset) { _, u in
+                        Text("• " + u).font(.caption).foregroundStyle(.secondary)
+                    }
+                }
+                .padding(10)
+                .background(Color(.secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+            }
+        }
+        .frame(maxWidth: .infinity, alignment: .trailing)
+        .padding(.leading, 48)
+    }
+}
+
 /// One line of the conversation.
 struct ChatRow: View {
     let item: ChatItem
@@ -220,7 +256,15 @@ struct ChatRow: View {
 
     var body: some View {
         switch item.kind {
-        case "user": user
+        case "user":
+            if let updates = item.updates, !updates.isEmpty {
+                VStack(alignment: .trailing, spacing: 6) {
+                    CrewUpdates(updates: updates, withMessage: !(item.text ?? "").isEmpty)
+                    if !(item.text ?? "").isEmpty { user }
+                }
+            } else {
+                user
+            }
         case "assistant": assistant
         case "tool": tool
         default: note
