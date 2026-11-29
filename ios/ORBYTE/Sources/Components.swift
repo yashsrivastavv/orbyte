@@ -173,8 +173,10 @@ struct SafariView: UIViewControllerRepresentable {
     func updateUIViewController(_ vc: SFSafariViewController, context: Context) {}
 }
 
-extension URL: Identifiable {
-    public var id: String { absoluteString }
+/// A link to show in Safari, for .sheet(item:).
+struct WebLink: Identifiable {
+    let url: URL
+    var id: String { url.absoluteString }
 }
 
 struct ErrorBanner: View {

@@ -12,7 +12,7 @@ struct AgentView: View {
     @State private var draft = ""
     @State private var sending = false
     @State private var answering: String?
-    @State private var safari: URL?
+    @State private var safari: WebLink?
     @FocusState private var typing: Bool
 
     private var agent: Agent? { mission?.agent }
@@ -60,11 +60,11 @@ struct AgentView: View {
             }
             if let pr = agent?.pr, let url = URL(string: pr.url) {
                 ToolbarItem(placement: .primaryAction) {
-                    Button { safari = url } label: { Label("Open PR", systemImage: "arrow.triangle.pull") }
+                    Button { safari = WebLink(url: url) } label: { Label("Open PR", systemImage: "arrow.triangle.pull") }
                 }
             }
         }
-        .sheet(item: $safari) { SafariView(url: $0).ignoresSafeArea() }
+        .sheet(item: $safari) { SafariView(url: $0.url).ignoresSafeArea() }
         .task(id: agentID) {
             while !Task.isCancelled {
                 await load()
@@ -158,7 +158,7 @@ struct AgentView: View {
 
 private struct MissionHeader: View {
     let mission: Mission
-    @Binding var safari: URL?
+    @Binding var safari: WebLink?
 
     var body: some View {
         Card {
@@ -177,7 +177,7 @@ private struct MissionHeader: View {
             }
             if let pr = mission.agent.pr {
                 Button {
-                    if let u = URL(string: pr.url) { safari = u }
+                    if let u = URL(string: pr.url) { safari = WebLink(url: u) }
                 } label: {
                     HStack(spacing: 8) {
                         Image(systemName: "arrow.triangle.pull")

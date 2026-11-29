@@ -11,12 +11,14 @@ final class Live: ObservableObject {
     @Published private(set) var error: String?
     @Published private(set) var loaded = false
     @Published var unpaired = false
+    /// A screen to open once the Inbox appears (demo screenshots).
+    var pendingRoute: Route?
 
     private weak var store: HostStore?
     private var loop: Task<Void, Never>?
 
     var api: API? {
-        guard let host, let token = store?.token(for: host) else { return nil }
+        guard let host, let token = store?.token(for: host) ?? (host.id == Demo.host.id ? "demo" : nil) else { return nil }
         return API(host: host, token: token)
     }
 

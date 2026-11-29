@@ -132,6 +132,10 @@ struct API {
     private struct ErrorBody: Decodable { var error: String? }
 
     private func request(_ method: String, _ path: String, body: [String: String]? = nil) async throws -> Data {
+        if host.baseURL.host == Demo.hostName {
+            try await Task.sleep(nanoseconds: 150_000_000)
+            return Demo.respond(method, path)
+        }
         var req = URLRequest(url: host.baseURL.appendingPathComponent(path))
         req.httpMethod = method
         req.setValue("\(host.cookieName)=\(token)", forHTTPHeaderField: "Cookie")

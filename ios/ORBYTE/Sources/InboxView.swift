@@ -32,6 +32,9 @@ struct InboxView: View {
             .refreshable { await live.refresh() }
             .navigationTitle("Needs you")
             .toolbar { ToolbarItem(placement: .navigationBarLeading) { HostSwitcher() } }
+            .onAppear {
+                if let r = live.pendingRoute { path = [r]; live.pendingRoute = nil }
+            }
             .navigationDestination(for: Route.self) { route in
                 switch route {
                 case .agent(let id, let name): AgentView(agentID: id, name: name)
@@ -67,7 +70,7 @@ struct NeedCard: View {
     @Binding var path: [Route]
     @State private var busy: String?
     @State private var failure: String?
-    @State private var safari: URL?
+    @State private var safari: WebLink?
 
     var body: some View {
         Card {
@@ -82,7 +85,7 @@ struct NeedCard: View {
         }
         .contentShape(Rectangle())
         .onTapGesture { open() }
-        .sheet(item: $safari) { SafariView(url: $0).ignoresSafeArea() }
+        .sheet(item: $safari) { SafariView(url: $0.url).ignoresSafeArea() }
     }
 
     private var header: some View {
@@ -134,7 +137,7 @@ struct NeedCard: View {
             HStack(spacing: 8) {
                 Button { open() } label: { Text("Conversation").frame(maxWidth: .infinity) }.buttonStyle(.bordered)
                 Button {
-                    if let s = item.pr?.url, let u = URL(string: s) { safari = u }
+                    if let s = item.pr?.url, let u = URL(string: s) { safari = WebLink(url: u) }
                 } label: { Label("Open PR", systemImage: "arrow.up.right").frame(maxWidth: .infinity) }
                     .buttonStyle(.borderedProminent)
             }

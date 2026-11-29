@@ -41,3 +41,35 @@ jobs:
           set -o pipefail
           xcodebuild -project ORBYTE.xcodeproj -target ORBYTE -sdk iphonesimulator \
             -configuration Debug CODE_SIGNING_ALLOWED=NO build 2>&1 | grep -E "error:|warning:|BUILD (SUCCEEDED|FAILED)"
+      - name: Screenshots in the simulator
+        working-directory: ios/ORBYTE
+        run: |
+          UDID=$(xcrun simctl list devices available -j | python3 -c '
+          import json, sys
+          devs = json.load(sys.stdin)["devices"]
+          phones = [d for rt in sorted(devs, reverse=True) if "iOS" in rt for d in devs[rt] if d["name"].startswith("iPhone")]
+          best = [d for d in phones if d["name"] in ("iPhone 16 Pro", "iPhone 17 Pro", "iPhone 15 Pro")] or phones
+          print(best[0]["udid"])')
+          xcrun simctl boot "$UDID"
+          xcrun simctl bootstatus "$UDID" -b > /dev/null
+          xcrun simctl ui "$UDID" appearance dark
+          xcrun simctl status_bar "$UDID" override --time 9:41 --batteryState charged --batteryLevel 100 --wifiBars 3 || true
+          xcrun simctl install "$UDID" build/Debug-iphonesimulator/ORBYTE.app
+          mkdir -p shots
+          shot() {
+            name=$1; shift
+            xcrun simctl launch --terminate-running-process "$UDID" com.yashsrivastavv.orbyte -demo "$@" > /dev/null
+            sleep 7
+            xcrun simctl io "$UDID" screenshot "shots/$name.png" > /dev/null
+          }
+          shot 1-inbox
+          shot 2-agent -open agent:s-bolt:Bolt
+          shot 3-plan -open plan:PAY-151
+          shot 4-crew -tab crew
+          shot 5-settings -tab settings
+          xcrun simctl ui "$UDID" appearance light
+          shot 6-inbox-light
+      - uses: actions/upload-artifact@v4
+        with:
+          name: iphone-screenshots
+          path: ios/ORBYTE/shots

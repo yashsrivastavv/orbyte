@@ -74,6 +74,11 @@ struct RootView: View {
             Text("\(live.host?.name ?? "This computer") no longer knows this iPhone. Scan a new pairing code from ORBYTE › Settings › Phone.")
         }
         .onAppear {
+            if Demo.on {
+                if store.hosts.isEmpty { store.add(Demo.host, token: "demo") }
+                tab = Demo.tab
+                live.pendingRoute = Demo.route
+            }
             live.attach(store)
             if live.host == nil { live.select(Live.preferred(in: store)) }
             live.start()
