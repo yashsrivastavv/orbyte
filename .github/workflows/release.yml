@@ -12,6 +12,7 @@ jobs:
       - uses: actions/setup-go@v5
         with:
           go-version-file: go.mod
+          cache: false # no dependencies to cache
       - run: scripts/release.sh "$GITHUB_REF_NAME"
       - name: Publish the release
         env:

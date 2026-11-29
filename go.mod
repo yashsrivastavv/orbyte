@@ -1,3 +1,3 @@
 module github.com/yashsrivastavv/orbyte
 
-go 1.22
+go 1.24

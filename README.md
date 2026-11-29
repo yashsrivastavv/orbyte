@@ -13,7 +13,7 @@
 
 <p align="center">
   <a href="LICENSE"><img alt="license" src="https://img.shields.io/badge/license-Apache--2.0-8B7CFF"></a>
-  <img alt="Go" src="https://img.shields.io/badge/Go-1.22%2B-4EA8FF">
+  <img alt="Go" src="https://img.shields.io/badge/Go-1.24%2B-4EA8FF">
   <img alt="platforms" src="https://img.shields.io/badge/platform-macOS%20%7C%20Linux-3DDC97">
   <img alt="agent" src="https://img.shields.io/badge/agent-Claude%20Code-FFB547">
   <img alt="code hosts" src="https://img.shields.io/badge/code%20host-GitHub%20%7C%20GitLab-8A93A6">
@@ -92,7 +92,7 @@ Download a build for Linux or macOS (amd64 or arm64) from
 [Releases](https://github.com/yashsrivastavv/orbyte/releases), unpack it and put `orbyte` on your
 PATH, or build it from source as below.
 
-Requirements: macOS or Linux, Go 1.22+, git, tmux (`brew install tmux`), and
+Requirements: macOS or Linux, Go 1.24+ (older Go builds binaries that macOS 26 refuses to start), git, tmux (`brew install tmux`), and
 [Claude Code](https://docs.claude.com/en/docs/claude-code) (`claude` on your PATH).
 
 ```sh
