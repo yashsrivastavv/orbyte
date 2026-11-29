@@ -75,7 +75,8 @@ struct NeedCard: View {
     var body: some View {
         Card {
             header
-            MarkdownText(text: item.kind == "plan" ? (item.plan?.summary ?? item.text) : item.text)
+            MarkdownText(text: item.kind == "plan" ? (item.plan?.summary ?? item.text)
+                         : item.kind == "choice" ? "Claude Code asks: " + item.text : item.text)
                 .font(.body)
                 .lineLimit(item.kind == "plan" ? 2 : (item.kind == "permission" ? 5 : 3))
                 .fixedSize(horizontal: false, vertical: true)
@@ -126,6 +127,12 @@ struct NeedCard: View {
                 button("Deny", choice: "deny", role: .destructive, prominent: false)
                 button("Always", choice: "always", prominent: false)
                 button("Allow", choice: "allow", prominent: true)
+            }
+        case "choice":
+            VStack(spacing: 8) {
+                ForEach(Array((item.options ?? []).enumerated()), id: \.offset) { i, option in
+                    button(option, choice: "\(i + 1)", prominent: i == 0)
+                }
             }
         case "plan":
             HStack(spacing: 8) {

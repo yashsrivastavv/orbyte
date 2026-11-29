@@ -77,6 +77,15 @@ const (
 // Automation must never type into a session in this state.
 func (a Activity) NeedsInput() bool { return a == ActivityWaiting || a == ActivityBlocked }
 
+// Asking is a menu Claude Code shows in an agent's terminal before the agent
+// is running (folder trust, a new MCP server, a sign-in method...), read from
+// the screen because Claude's hooks only report once a session has started.
+type Asking struct {
+	Question string    `json:"question"`
+	Options  []string  `json:"options"` // option n is chosen by pressing the digit n
+	At       time.Time `json:"at"`
+}
+
 // Session is the durable record of one crew member working on one mission.
 // Only facts are stored here; display status is derived by Status().
 type Session struct {
@@ -98,7 +107,9 @@ type Session struct {
 	// RemoteURL is the repo's origin remote, captured at spawn.
 	RemoteURL string `json:"remoteUrl,omitempty"`
 	// PR is the pull/merge request opened from this session's branch.
-	PR *PullRequest `json:"pr,omitempty"`
+	// Asking: Claude Code is showing a menu before the agent runs.
+	Asking *Asking      `json:"asking,omitempty"`
+	PR     *PullRequest `json:"pr,omitempty"`
 	// LastNudge is the signature of the last CI failure sent to the agent.
 	LastNudge string `json:"lastNudge,omitempty"`
 	// SeenComments are review comment ids already sent to the agent.
@@ -161,6 +172,8 @@ func (s Session) Status() Status {
 		return StatusMerged
 	case s.Terminated:
 		return StatusDone
+	case s.Asking != nil:
+		return StatusNeedsInput
 	case s.Activity.NeedsInput():
 		return StatusNeedsInput
 	case s.Activity == ActivityActive:

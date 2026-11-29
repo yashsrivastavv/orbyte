@@ -31,7 +31,7 @@ struct Plan: Decodable, Hashable {
 
 /// One thing waiting on you.
 struct NeedItem: Decodable, Hashable, Identifiable {
-    var kind: String     // permission | question | plan | merge
+    var kind: String     // permission | question | choice | plan | merge
     var id: String?
     var name: String?
     var role: String?
@@ -40,6 +40,8 @@ struct NeedItem: Decodable, Hashable, Identifiable {
     var at: Date?
     var pr: PullRequest?
     var plan: Plan?
+    /// For a choice: Claude Code's menu before the agent starts.
+    var options: [String]?
 
     /// Stable across refreshes, so lists animate instead of flashing.
     var stableID: String { kind + ":" + (id ?? plan?.key ?? mission ?? text) }
@@ -127,11 +129,18 @@ struct ChatItem: Decodable, Hashable {
     var from: String?
 }
 
+/// A Claude Code menu shown before an agent starts (folder trust, MCP servers).
+struct Asking: Decodable, Hashable {
+    var question: String
+    var options: [String]
+}
+
 struct Mission: Decodable {
     var agent: Agent
     var title: String?
     var attention: String?
     var activity: String?
+    var asking: Asking?
     var chat: [ChatItem]
 }
 

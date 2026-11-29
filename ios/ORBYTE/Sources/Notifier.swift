@@ -46,6 +46,7 @@ enum Notifier {
         switch item.kind {
         case "permission": return "\(who) wants permission"
         case "question": return "\(who) needs your answer"
+        case "choice": return "\(who) can't start yet"
         case "plan": return "Plan for \(item.mission ?? item.plan?.key ?? "a mission") is ready"
         case "merge": return "\(who)'s PR is ready to merge"
         default: return who

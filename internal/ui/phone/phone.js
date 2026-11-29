@@ -189,6 +189,12 @@ function needCard(n) {
         h("a", { class: "btn", href: "/m/" + n.id, "data-go": true }, "Open mission"),
         pr.url ? h("a", { class: "btn btn-p", href: pr.url, target: "_blank", rel: "noopener" }, "Merge on " + (pr.provider === "gitlab" ? "GitLab" : "GitHub")) : null));
   }
+  if (n.kind === "choice") {
+    return h("article", { class: "item attn" },
+      h("div", { class: "item-h" }, h("span", { class: "kind" }, av(n.name, n.role), n.name + " · before it starts"), when),
+      h("a", { class: "item-body", href: "/m/" + n.id, "data-go": true }, h("span", {}, "Claude Code asks: " + n.text)),
+      h("div", { class: "acts acts-col" }, choiceBtns(n.id, n.options || [])));
+  }
   const [what, cmd] = splitAsk(n.text);
   return h("article", { class: "item attn" },
     h("div", { class: "item-h" }, h("span", { class: "kind" }, av(n.name, n.role), n.name + " · " + (n.kind === "permission" ? "permission" : "question")), when),
@@ -196,6 +202,11 @@ function needCard(n) {
     h("div", { class: "acts" }, n.kind === "permission"
       ? [answerBtn(n.id, "deny", "Deny"), answerBtn(n.id, "allow", "Allow once", true)]
       : [h("a", { class: "btn btn-p", href: "/m/" + n.id, "data-go": true }, "Answer")]));
+}
+
+// The options of a Claude Code menu; the first is its default.
+function choiceBtns(id, options) {
+  return options.map((o, i) => answerBtn(id, String(i + 1), o, i === 0));
 }
 
 function answerBtn(id, choice, label, primary) {
@@ -246,7 +257,11 @@ function renderMission(m) {
     h("h2", {}, m.title || a.name),
     h("span", { class: "meta" }, label),
   ];
-  if (a.status === "needs_input") {
+  if (a.status === "needs_input" && m.asking) {
+    parts.push(h("div", { class: "callout", role: "status" },
+      h("b", {}, "Claude Code asks before " + a.name + " can start"), h("span", {}, m.asking.question),
+      h("div", { class: "acts acts-col" }, choiceBtns(a.id, m.asking.options || []))));
+  } else if (a.status === "needs_input") {
     const [what, cmd] = splitAsk(m.attention || "Waiting for your input");
     const permission = m.activity === "blocked" || /wants to use/i.test(m.attention || "");
     parts.push(h("div", { class: "callout", role: "status" },

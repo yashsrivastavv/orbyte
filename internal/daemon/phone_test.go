@@ -4,24 +4,30 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"fmt"
 	"io"
 	"log/slog"
 	"net"
 	"net/http"
 	"net/http/cookiejar"
 	"net/http/httptest"
+	"os/exec"
 	"path/filepath"
 	"strings"
 	"testing"
 	"time"
 
+	"github.com/yashsrivastavv/orbyte/internal/agent/claudecode"
+	"github.com/yashsrivastavv/orbyte/internal/client"
 	"github.com/yashsrivastavv/orbyte/internal/daemon"
 	"github.com/yashsrivastavv/orbyte/internal/domain"
 	"github.com/yashsrivastavv/orbyte/internal/lifecycle"
+	"github.com/yashsrivastavv/orbyte/internal/runtime/tmux"
 	"github.com/yashsrivastavv/orbyte/internal/session"
 	"github.com/yashsrivastavv/orbyte/internal/settings"
 	"github.com/yashsrivastavv/orbyte/internal/store"
 	"github.com/yashsrivastavv/orbyte/internal/ui"
+	"github.com/yashsrivastavv/orbyte/internal/workspace"
 )
 
 func phoneDo(t *testing.T, c *http.Client, method, url string, body any, hdr map[string]string) (int, map[string]any) {
@@ -237,5 +243,92 @@ func TestPhonePRs(t *testing.T) {
 		if m := a.(map[string]any); m["name"] == "Forge" && m["repo"] != "communication-services" {
 			t.Fatalf("crew repo %v", m)
 		}
+	}
+}
+
+// Claude Code's menus before an agent runs (folder trust...) show up as
+// "needs you", answerable from the app and the phone, instead of an agent
+// stuck at "Starting".
+func TestStartupMenuNeedsYou(t *testing.T) {
+	if _, err := exec.LookPath("tmux"); err != nil {
+		t.Skip("tmux not installed")
+	}
+	if _, err := exec.LookPath("bash"); err != nil {
+		t.Skip("bash not installed")
+	}
+	ctx := context.Background()
+	data := t.TempDir()
+	st, _ := store.OpenFile(filepath.Join(data, "s.json"))
+	rt := tmux.Runtime{Socket: fmt.Sprintf("orbyte-menu-%d", time.Now().UnixNano())}
+	t.Cleanup(func() { exec.Command("tmux", "-L", rt.Socket, "kill-server").Run() })
+	// A stand-in for Claude Code: the trust menu, then (after "1") a prompt.
+	fake := `printf '\n Do you trust the files in this folder?\n\n /x/worktree\n\n ❯ 1. Yes, proceed\n   2. No, exit\n\n Enter to confirm · Esc to exit\n'; read -rsn1 k; clear; echo "chose $k"; exec cat`
+	var trusted []string
+	srv := &daemon.Server{Log: slog.New(slog.NewTextHandler(io.Discard, nil)), PhoneDir: data,
+		Sessions: session.Manager{Store: st, Lifecycle: lifecycle.Manager{Store: st},
+			Worktrees: workspace.Manager{Root: filepath.Join(data, "wt")}, Runtime: rt,
+			Agent: claudecode.Adapter{Command: []string{"bash", "-c", fake}}, OrbyteBin: "/x/orbyte",
+			TrustFolder: func(dir string) error { trusted = append(trusted, dir); return nil }}}
+	ts := httptest.NewServer(srv.Handler())
+	defer ts.Close()
+	c := client.Client{Base: ts.URL, HTTP: ts.Client()}
+	forge, err := c.Spawn(ctx, client.SpawnRequest{Repo: gitRepo(t), Prompt: "x"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(trusted) != 1 || trusted[0] != forge.Worktree {
+		t.Fatalf("worktree not trusted before start: %v", trusted)
+	}
+	var s daemon.SessionDTO
+	for i := 0; i < 60; i++ {
+		srv.Reap(ctx)
+		if s, _ = c.Get(ctx, string(forge.ID)); s.Asking != nil {
+			break
+		}
+		time.Sleep(50 * time.Millisecond)
+	}
+	if s.Asking == nil || s.Status != domain.StatusNeedsInput || s.Asking.Question != "Do you trust the files in this folder?" ||
+		len(s.Asking.Options) != 2 || s.Attention != "Claude Code asks: Do you trust the files in this folder?" {
+		t.Fatalf("menu not seen: %+v %s %q", s.Asking, s.Status, s.Attention)
+	}
+
+	// The phone lists it with its options and answers with a number.
+	phoneSrv := httptest.NewServer(srv.PhoneHandler(ui.PhoneHandler()))
+	defer phoneSrv.Close()
+	jar, _ := cookiejar.New(nil)
+	phone := &http.Client{Jar: jar}
+	pairing, _ := srv.NewPairing()
+	phoneDo(t, phone, "POST", phoneSrv.URL+"/pair", map[string]string{"code": pairing}, nil)
+	_, state := phoneDo(t, phone, "GET", phoneSrv.URL+"/api/state", nil, nil)
+	item := state["needs"].([]any)[0].(map[string]any)
+	if item["kind"] != "choice" || item["text"] != "Do you trust the files in this folder?" || len(item["options"].([]any)) != 2 {
+		t.Fatalf("phone item %v", item)
+	}
+	if code, _ := phoneDo(t, phone, "POST", phoneSrv.URL+"/api/missions/"+string(forge.ID)+"/answer", map[string]string{"choice": "allow"}, nil); code != 400 {
+		t.Fatalf("a menu takes an option number, got %d", code)
+	}
+	if code, out := phoneDo(t, phone, "POST", phoneSrv.URL+"/api/missions/"+string(forge.ID)+"/answer", map[string]string{"choice": "1"}, nil); code != 200 {
+		t.Fatalf("answer: %d %v", code, out)
+	}
+	for i := 0; i < 60; i++ {
+		srv.Reap(ctx)
+		if s, _ = c.Get(ctx, string(forge.ID)); s.Asking == nil {
+			break
+		}
+		time.Sleep(50 * time.Millisecond)
+	}
+	if s.Asking != nil || s.Status == domain.StatusNeedsInput || s.Attention != "" {
+		t.Fatalf("still asking after the answer: %+v %s", s.Asking, s.Status)
+	}
+	screen, _ := rt.Capture(ctx, s.Runtime)
+	if !strings.Contains(screen, "chose 1") {
+		t.Fatalf("the key did not reach the menu:\n%s", screen)
+	}
+	found := false
+	for _, e := range s.Events {
+		found = found || e.Text == "Answered Claude Code: Yes, proceed"
+	}
+	if !found {
+		t.Fatalf("answer not in the history: %+v", s.Events)
 	}
 }

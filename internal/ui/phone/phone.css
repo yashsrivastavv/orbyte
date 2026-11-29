@@ -61,6 +61,8 @@ h2 { margin: 0; font-size: 20px; font-weight: 600; letter-spacing: -.02em; line-
 .cmd { font: 13px/1.45 "Geist Mono", monospace; color: var(--tx); background: var(--bg); border: 1px solid var(--line);
   border-radius: 8px; padding: 9px 10px; overflow-wrap: anywhere; }
 .acts { display: flex; gap: 8px; flex-wrap: wrap; }
+.acts-col { flex-direction: column; align-items: stretch; }
+.acts-col .btn { text-align: left; }
 .btn { display: inline-flex; align-items: center; justify-content: center; gap: 6px; min-height: 44px; padding: 0 14px; border-radius: 10px;
   border: 1px solid var(--line2); background: var(--surf); color: var(--tx); font: 500 15px Geist, sans-serif; cursor: pointer; flex: 1; box-shadow: var(--sh); }
 .btn-p { background: var(--accf); border-color: var(--accf); color: #FFFFFF; }

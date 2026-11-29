@@ -602,7 +602,7 @@ func (s *Server) phonePair(w http.ResponseWriter, r *http.Request) {
 
 // PhoneItem is one thing waiting on you, or one agent, as the phone shows it.
 type PhoneItem struct {
-	Kind    string     `json:"kind"` // permission | question | plan | merge
+	Kind    string     `json:"kind"` // permission | question | choice | plan | merge
 	ID      string     `json:"id,omitempty"`
 	Name    string     `json:"name,omitempty"`
 	Role    string     `json:"role,omitempty"`
@@ -611,6 +611,8 @@ type PhoneItem struct {
 	At      time.Time  `json:"at"`
 	PR      *phonePR   `json:"pr,omitempty"`
 	Plan    *phonePlan `json:"plan,omitempty"`
+	// Options: for a choice, Claude Code's menu; answer with "1", "2"...
+	Options []string `json:"options,omitempty"`
 }
 
 type phonePR struct {
@@ -684,10 +686,15 @@ func (s *Server) phoneState(w http.ResponseWriter, r *http.Request) {
 				text = "Waiting for your input"
 			}
 			kind := "question"
-			if x.Activity == domain.ActivityBlocked || strings.Contains(strings.ToLower(text), "wants to use") {
+			var options []string
+			switch {
+			case x.Asking != nil:
+				// A Claude Code menu before the agent runs: answer with a digit.
+				kind, options, text = "choice", x.Asking.Options, x.Asking.Question
+			case x.Activity == domain.ActivityBlocked || strings.Contains(strings.ToLower(text), "wants to use"):
 				kind = "permission"
 			}
-			needs = append(needs, PhoneItem{Kind: kind, ID: string(x.ID), Name: x.Name, Role: string(x.Role), Mission: x.Mission, Text: text, At: x.ActivityAt})
+			needs = append(needs, PhoneItem{Kind: kind, ID: string(x.ID), Name: x.Name, Role: string(x.Role), Mission: x.Mission, Text: text, At: x.ActivityAt, Options: options})
 		case st == domain.StatusPRReady && x.PR != nil:
 			a.Needs = true
 			needs = append(needs, PhoneItem{Kind: "merge", ID: string(x.ID), Name: x.Name, Role: string(x.Role), Mission: x.Mission, Text: x.PR.Title, At: x.ActivityAt, PR: toPhonePR(x.PR)})
@@ -716,6 +723,9 @@ func (s *Server) phoneMission(w http.ResponseWriter, r *http.Request) {
 	out := map[string]any{"agent": PhoneAgent{ID: string(x.ID), Name: x.Name, Role: string(x.Role), Mission: x.Mission, Repo: repoName(x.RepoPath),
 		Status: string(x.Status()), Needs: x.Status() == domain.StatusNeedsInput || x.Status() == domain.StatusPRReady, PR: toPhonePR(x.PR)},
 		"title": firstLineOf(x.Prompt), "attention": x.Attention, "activity": string(x.Activity), "chat": []chatlog.Item{}}
+	if x.Asking != nil {
+		out["asking"] = x.Asking
+	}
 	if path := s.transcriptFor(x); path != "" {
 		l := s.chats.get(x.ID)
 		if l.Update(path) == nil {
@@ -750,6 +760,17 @@ func (s *Server) phoneAnswer(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	key := map[string]string{"allow": "1", "always": "2", "deny": "Escape"}[req.Choice]
+	if a := x.Asking; a != nil {
+		// A Claude Code menu: the choice is an option's number.
+		key = ""
+		if len(req.Choice) == 1 && req.Choice[0] >= '1' && int(req.Choice[0]-'0') <= len(a.Options) {
+			key = req.Choice
+		}
+		if key == "" {
+			writeJSON(w, 400, errorBody{Error: fmt.Sprintf("choose an option from 1 to %d", len(a.Options))})
+			return
+		}
+	}
 	if key == "" {
 		writeJSON(w, 400, errorBody{Error: "choice is allow, always or deny"})
 		return

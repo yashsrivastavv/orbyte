@@ -39,6 +39,13 @@ func (m Manager) ApplyHook(ctx context.Context, id domain.SessionID, a domain.Ac
 			return nil
 		}
 		now := m.now()
+		if s.Asking != nil {
+			// Claude's hooks report: the startup menu is behind us.
+			if s.Attention == askingText(s.Asking) {
+				s.Attention = ""
+			}
+			s.Asking = nil
+		}
 		if s.Activity == domain.ActivityActive && a == domain.ActivityIdle {
 			s.Turns++
 			s.AddEvent("turn", "", "Finished its turn")
@@ -280,4 +287,41 @@ func (m Manager) ClearStaleWaiting(ctx context.Context) int {
 		}
 	}
 	return n
+}
+
+// SetAsking records the menu Claude Code shows before the agent runs, or
+// (with nil) that it is gone. It is what the person sees and answers.
+func (m Manager) SetAsking(ctx context.Context, id domain.SessionID, a *domain.Asking) (domain.Session, error) {
+	return m.Store.Update(ctx, id, func(s *domain.Session) error {
+		if s.Terminated {
+			return nil
+		}
+		now := m.now()
+		switch {
+		case a == nil && s.Asking == nil:
+			return nil
+		case a == nil:
+			if s.Attention == askingText(s.Asking) {
+				s.Attention = ""
+			}
+			s.Asking = nil
+		case s.Asking != nil && s.Asking.Question == a.Question && strings.Join(s.Asking.Options, "\n") == strings.Join(a.Options, "\n"):
+			return nil
+		default:
+			a.At = now
+			s.Asking = a
+			s.Attention = askingText(a)
+			s.ActivityAt = now
+			s.AddEvent("needs", "", s.Attention)
+		}
+		s.UpdatedAt = now
+		return nil
+	})
+}
+
+func askingText(a *domain.Asking) string {
+	if a == nil {
+		return ""
+	}
+	return "Claude Code asks: " + a.Question
 }

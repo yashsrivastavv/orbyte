@@ -283,13 +283,20 @@ function needRow(n) {
   }
   const need = needsOf(s);
   return h("div", { class: "needs-row" },
-    h("span", { class: "kind" }, av(s), need.permission ? "Permission" : "Question"),
+    h("span", { class: "kind" }, av(s), need.asking ? "Before it starts" : need.permission ? "Permission" : "Question"),
     h("div", { class: "what" },
       h("span", {}, need.why),
       h("span", { class: "meta" }, s.name + (s.mission ? " · " : ""), s.mission ? h("span", { class: "mono" }, s.mission) : null, " · waiting " + ago(n.at))),
-    h("div", { class: "acts" }, need.permission
+    h("div", { class: "acts" }, need.asking
+      ? askingBtns(s, need.asking)
+      : need.permission
       ? [answerBtn(s, "Escape", "Deny"), answerBtn(s, "1", "Allow once", "btn-p")]
       : [h("button", { class: "btn", type: "button", onclick: () => { openDrawer(s.id); $("d-msg").focus(); } }, "Answer")]));
+}
+
+// One button per option of a Claude Code menu; the first is its default.
+function askingBtns(s, options) {
+  return options.map((o, i) => answerBtn(s, String(i + 1), o, i === 0 ? "btn-p" : "")).reverse();
 }
 
 function answerBtn(s, key, label, cls) {
@@ -622,6 +629,10 @@ function statusLabel(s) {
 // What the person has to do, if anything, and how to answer it.
 function needsOf(s) {
   if (s.terminated) return null;
+  if (s.status === "needs_input" && s.asking) {
+    // A Claude Code menu before the agent runs (folder trust, MCP servers...).
+    return { why: "Claude Code asks: " + s.asking.question, asking: s.asking.options || [] };
+  }
   if (s.status === "needs_input") {
     const why = s.attention || "Waiting for your input";
     const permission = s.activity === "blocked" || /permission|wants to use/i.test(why);
@@ -756,10 +767,13 @@ function fillDrawer() {
       ...(need.pr
         ? [!missionGroup(s).some((x) => x.role === "review" && !x.terminated) ? h("button", { class: "btn", type: "button", onclick: () => handOver(s.id, "review") }, "Start a review") : null,
            h("a", { class: "btn btn-p", href: s.pr.url, target: "_blank", rel: "noopener" }, "Open " + prLabel(s.pr))]
-        : need.permission
+        : need.asking
+          ? askingBtns(s, need.asking)
+          : need.permission
           ? [answerBtn(s, "Escape", "Deny"), answerBtn(s, "2", "Allow always"), answerBtn(s, "1", "Allow once", "btn-p")]
           : [h("button", { class: "btn btn-p", type: "button", onclick: () => $("d-msg").focus() }, "Answer below")]),
-      need.permission ? h("span", { class: "hint" }, "The full question is in the terminal. The buttons press Esc, 2 or 1 in " + s.name + "'s menu.") : null);
+      need.asking ? h("span", { class: "hint" }, "Claude Code asks this before " + s.name + " can start. Each button presses that option's number in its terminal.")
+        : need.permission ? h("span", { class: "hint" }, "The full question is in the terminal. The buttons press Esc, 2 or 1 in " + s.name + "'s menu.") : null);
   }
 
   const w = s.watch || {};
@@ -909,9 +923,9 @@ async function pollScreen() {
       if (menu) {
         const key = (k, label) => h("button", { class: "btn", type: "button", title: "Press " + k,
           onclick: async () => { try { await api("POST", `/api/v1/sessions/${id}/keys`, { key: k }); setTimeout(pollScreen, 250); } catch (e) { flash(e.message, true); } } }, label || k);
-        kb.replaceChildren(h("span", { class: "muted" }, "Menu open: use your arrow keys, Enter, Esc or s in the prompt, or"), key("Up", "↑"), key("Down", "↓"), key("Enter", "Enter"), key("Escape", "Esc"),
+        kb.replaceChildren(...[h("span", { class: "muted" }, "Menu open: use your arrow keys, Enter, Esc or s in the prompt, or"), key("Up", "↑"), key("Down", "↓"), key("Enter", "Enter"), key("Escape", "Esc"),
           /session only/i.test(tail) ? key("s", "s · this session only") : null,
-          ...["1", "2", "3", "4", "5"].map((n) => key(n)));
+          ...["1", "2", "3", "4", "5"].map((n) => key(n))].filter(Boolean));
       }
       const d = $("d-draft");
       d.hidden = !draft;

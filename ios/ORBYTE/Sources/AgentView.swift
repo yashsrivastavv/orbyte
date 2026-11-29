@@ -78,7 +78,18 @@ struct AgentView: View {
     @ViewBuilder private var bottomBar: some View {
         VStack(spacing: 0) {
             Divider()
-            if needsPermission {
+            if let asking = mission?.asking {
+                VStack(alignment: .leading, spacing: 10) {
+                    Label("Claude Code asks before \(name) can start", systemImage: "questionmark.circle.fill")
+                        .font(.caption.weight(.semibold))
+                        .foregroundStyle(.orange)
+                    Text(asking.question).font(.subheadline.weight(.medium))
+                    ForEach(Array(asking.options.enumerated()), id: \.offset) { i, option in
+                        answer(option, "\(i + 1)", prominent: i == 0)
+                    }
+                }
+                .padding(12)
+            } else if needsPermission {
                 VStack(alignment: .leading, spacing: 10) {
                     Label(mission?.attention ?? "\(name) wants permission", systemImage: "hand.raised.fill")
                         .font(.subheadline.weight(.medium))

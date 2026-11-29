@@ -275,7 +275,20 @@ func (m Manager) Keys(ctx context.Context, ref, key string) (domain.Session, err
 	if err := m.Runtime.Keys(ctx, s.Runtime, key); err != nil {
 		return s, err
 	}
-	if s.Activity.NeedsInput() {
+	if a := s.Asking; a != nil {
+		label := "Pressed " + key
+		if len(key) == 1 && key[0] >= '1' && int(key[0]-'0') <= len(a.Options) {
+			label = "Answered Claude Code: " + a.Options[key[0]-'1']
+		}
+		m.Lifecycle.AddEvent(ctx, s.ID, "message", "You", label)
+		// Look again now, so the question clears without waiting for the next check.
+		go func() {
+			time.Sleep(700 * time.Millisecond)
+			if cur, err := m.Store.Get(context.Background(), s.ID); err == nil {
+				m.watchStartup(context.Background(), cur)
+			}
+		}()
+	} else if s.Activity.NeedsInput() {
 		label := map[string]string{"1": "Answered: yes (1)", "2": "Answered: option 2", "3": "Answered: no (3)", "Escape": "Answered: no (Esc)"}[key]
 		if label == "" {
 			label = "Pressed " + key
@@ -346,6 +359,9 @@ func (m Manager) Probe(ctx context.Context, s domain.Session) {
 		result = lifecycle.ProbeDead
 	}
 	_, _ = m.Lifecycle.ApplyProbe(ctx, s.ID, result)
+	if result == lifecycle.ProbeAlive {
+		m.watchStartup(ctx, s)
+	}
 }
 
 // PROptions controls how a PR/MR is opened.
