@@ -26,21 +26,19 @@ final class DemoFlowTests: XCTestCase {
         let app = launch(["-flow", "-few"])
         let allow = app.buttons["Allow"]
         XCTAssertTrue(allow.waitForExistence(timeout: 20))
-        pause(2.2)
+        pause(1.6)
         allow.tap()
-        pause(2.2)
+        pause(1.6)
         let review = app.buttons["Review plan"]
         XCTAssertTrue(review.waitForExistence(timeout: 10))
         review.tap()
-        pause(2.8)
+        pause(2.2)
         let approve = app.buttons["Approve and start"]
         XCTAssertTrue(approve.waitForExistence(timeout: 10))
         approve.tap()
-        pause(2.8)
+        pause(2.4)
         app.navigationBars.buttons.element(boundBy: 0).tap()
-        pause(2.0)
-        app.tabBars.buttons["Crew"].tap()
-        pause(3.0)
+        pause(2.2)
     }
 
     /// Settings › Computers and the switcher menu with three computers.
@@ -52,10 +50,5 @@ final class DemoFlowTests: XCTestCase {
         switcher.tap()
         pause(1.5)
         shot("computers-menu")
-        app.coordinate(withNormalizedOffset: CGVector(dx: 0.85, dy: 0.06)).tap() // close the menu
-        pause(0.5)
-        app.tabBars.buttons["Settings"].tap()
-        pause(1.5)
-        shot("computers-settings")
     }
 }

@@ -77,7 +77,7 @@ struct NeedCard: View {
             header
             MarkdownText(text: item.kind == "plan" ? (item.plan?.summary ?? item.text) : item.text)
                 .font(.body)
-                .lineLimit(item.kind == "permission" ? 6 : 4)
+                .lineLimit(item.kind == "plan" ? 2 : (item.kind == "permission" ? 5 : 3))
                 .fixedSize(horizontal: false, vertical: true)
             details
             if let failure { Text(failure).font(.footnote).foregroundStyle(.red) }
@@ -166,7 +166,7 @@ struct NeedCard: View {
             .frame(maxWidth: .infinity)
         }
         .modifier(Prominence(prominent: prominent))
-        .tint(choice == "deny" ? Color.red : Color.accentColor)
+        .tint(choice == "deny" ? Color.red : Color("AccentColor"))
         .controlSize(.large)
         .disabled(busy != nil)
     }

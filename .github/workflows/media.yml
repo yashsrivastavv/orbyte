@@ -78,19 +78,17 @@ jobs:
           for test in json.load(open("att/manifest.json")):
               for a in test.get("attachments", []):
                   name = a.get("suggestedHumanReadableName", "")
-                  for want in ("computers-menu", "computers-settings"):
-                      if name.startswith(want):
-                          shutil.copy(os.path.join("att", a["exportedFileName"]), os.path.join(dest, f"6-{want}.png"))
+                  if name.startswith("computers-menu"):
+                      shutil.copy(os.path.join("att", a["exportedFileName"]), os.path.join(dest, "6-computers-switcher.png"))
           EOF
             fi
-            xcrun simctl io "$UDID" recordVideo --codec=h264 --force "../../media/iphone/demo-$theme.mov" &
+            xcrun simctl io "$UDID" recordVideo --codec=h264 --force "/tmp/raw-$theme.mov" &
             REC=$!
             sleep 2
             test_run "$theme" testFlow
             sleep 1
             kill -INT "$REC"; wait "$REC" || true
-            ffmpeg -loglevel error -y -i "../../media/iphone/demo-$theme.mov" -vf "scale=600:-2,fps=30" \
-              -c:v libx264 -pix_fmt yuv420p -crf 26 -movflags +faststart -an "../../media/iphone/demo-$theme-600w.mp4"
+            python3 tools/trim_recording.py "/tmp/raw-$theme.mov" "../../media/iphone/demo-$theme"
           done
           ls -lR ../../media
       - name: Push to the media branch
