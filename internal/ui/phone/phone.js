@@ -72,6 +72,8 @@ function go(path) {
 }
 
 document.addEventListener("click", (e) => {
+  const ext = e.target.closest("a[target=_blank]");
+  if (ext && nativeApp) { e.preventDefault(); nativeApp.postMessage({ open: ext.href }); return; }
   const a = e.target.closest("a[data-go]");
   if (!a) return;
   e.preventDefault();
@@ -90,8 +92,16 @@ function route() {
   return inboxView();
 }
 
+// Inside the ORBYTE iPhone app, pairing is the app's job (its QR scanner).
+const nativeApp = window.webkit && window.webkit.messageHandlers && window.webkit.messageHandlers.orbyte;
+if (nativeApp) document.documentElement.classList.add("in-app");
+
 function failed(err) {
-  if (err instanceof Unpaired) { pairView(""); return true; }
+  if (err instanceof Unpaired) {
+    if (nativeApp) { nativeApp.postMessage({ unpaired: true }); return true; }
+    pairView("");
+    return true;
+  }
   online(false, "Computer offline");
   return false;
 }

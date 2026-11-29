@@ -161,6 +161,9 @@ Phase 3 · Phone
 - [x] Phone screens from the canvas (Inbox, Mission, Plan; merge opens the PR) on that listener
 - [x] Push notifications (ntfy) for needs-you, plans to review, ready-to-merge and stopped agents
 - [x] Approve plans, answer permission prompts and open the merge from the phone
+- [x] Pairing by QR code (encoder built in); iPhone app (`ios/ORBYTE`, SwiftUI): QR scanner,
+      several computers, tokens in the Keychain, the phone app in a web view
+- [ ] Build and test the iPhone app on a device (not compiled here: no Xcode on Linux)
 
 Phase 4 · QA hands
 - [ ] Preview environment per mission (docker compose, a free port per mission, torn down on merge)

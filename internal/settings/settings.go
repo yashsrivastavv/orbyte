@@ -46,6 +46,9 @@ type Notify struct {
 // Tailscale address, say). Empty: off.
 type Remote struct {
 	Addr string `json:"addr,omitempty"`
+	// URL is how phones reach it when that is not http://Addr: the HTTPS
+	// address Tailscale Serve gives it (https://mac.tailnet.ts.net), say.
+	URL string `json:"url,omitempty"`
 }
 
 // Jira connection details that are not secret. The API token stays in the
@@ -86,6 +89,7 @@ var Env = map[string]string{
 	"jira.autoPlan":    "ORBYTE_JIRA_AUTO_PLAN",
 	"notify.desktop":   "ORBYTE_NOTIFY_DESKTOP",
 	"remote.addr":      "ORBYTE_REMOTE_ADDR",
+	"remote.url":       "ORBYTE_PHONE_URL",
 	"gitlabUrl":        "ORBYTE_GITLAB_URL",
 	"githubApiUrl":     "ORBYTE_GITHUB_API_URL",
 }
@@ -210,7 +214,7 @@ func (f File) Validate() error {
 			return fmt.Errorf("phone address %q would listen on every network; use your Tailscale or LAN address", a)
 		}
 	}
-	for _, u := range []string{f.Jira.URL, f.GitLabURL, f.GitHubAPIURL} {
+	for _, u := range []string{f.Jira.URL, f.GitLabURL, f.GitHubAPIURL, f.Remote.URL} {
 		if u != "" && !strings.HasPrefix(u, "https://") && !strings.HasPrefix(u, "http://") {
 			return fmt.Errorf("%q must start with https://", u)
 		}
@@ -373,6 +377,8 @@ func (st *Store) Value(key, def string) string {
 		v = f.GitHubAPIURL
 	case "remote.addr":
 		v = f.Remote.Addr
+	case "remote.url":
+		v = f.Remote.URL
 	}
 	if v == "" {
 		return def

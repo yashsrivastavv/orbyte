@@ -1,0 +1,46 @@
+# XcodeGen project for the ORBYTE iPhone app.
+# Generate the Xcode project with:  brew install xcodegen && xcodegen
+name: ORBYTE
+options:
+  bundleIdPrefix: com.yashsrivastavv
+  deploymentTarget:
+    iOS: "16.0"
+  createIntermediateGroups: true
+settings:
+  base:
+    SWIFT_VERSION: "5.0"
+    MARKETING_VERSION: "0.2.0"
+    CURRENT_PROJECT_VERSION: "1"
+targets:
+  ORBYTE:
+    type: application
+    platform: iOS
+    sources:
+      - Sources
+      - Resources
+    info:
+      path: Info.plist
+      properties:
+        CFBundleDisplayName: ORBYTE
+        CFBundleShortVersionString: $(MARKETING_VERSION)
+        CFBundleVersion: $(CURRENT_PROJECT_VERSION)
+        UILaunchScreen:
+          UIColorName: LaunchBackground
+        UISupportedInterfaceOrientations: [UIInterfaceOrientationPortrait]
+        UIUserInterfaceStyle: Automatic
+        NSCameraUsageDescription: ORBYTE uses the camera to scan the pairing QR code shown in Settings on your computer.
+        NSLocalNetworkUsageDescription: ORBYTE connects to the ORBYTE app on your computer over your local network or Tailscale.
+        NSAppTransportSecurity:
+          # A personal tool that only talks to computers you pair: plain HTTP
+          # is allowed for a Tailscale or Wi-Fi address. HTTPS through
+          # Tailscale Serve is recommended (see the README).
+          NSAllowsLocalNetworking: true
+          NSAllowsArbitraryLoads: true
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.yashsrivastavv.orbyte
+        TARGETED_DEVICE_FAMILY: "1"
+        ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
+        ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME: AccentColor
+        CODE_SIGN_STYLE: Automatic
+        GENERATE_INFOPLIST_FILE: NO

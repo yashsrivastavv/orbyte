@@ -29,6 +29,7 @@ import (
 
 	"github.com/yashsrivastavv/orbyte/internal/chatlog"
 	"github.com/yashsrivastavv/orbyte/internal/domain"
+	"github.com/yashsrivastavv/orbyte/internal/qr"
 )
 
 const (
@@ -237,7 +238,14 @@ func (s *Server) phoneRoutes(mux *http.ServeMux) {
 			return
 		}
 		code, exp := s.NewPairing()
-		writeJSON(w, 200, map[string]any{"code": code, "expires": exp, "url": info.URL + "/pair?code=" + url.QueryEscape(code)})
+		link := info.URL + "/pair?code=" + url.QueryEscape(code)
+		out := map[string]any{"code": code, "expires": exp, "url": link}
+		// The same link as a QR code: the iPhone camera opens it in Safari,
+		// and the ORBYTE iOS app's scanner pairs with it directly.
+		if c, err := qr.Encode(link); err == nil {
+			out["qr"] = c.SVG(6, "#10131A", "#FFFFFF")
+		}
+		writeJSON(w, 200, out)
 	})
 	mux.HandleFunc("DELETE /api/v1/phone/devices/{id}", func(w http.ResponseWriter, r *http.Request) {
 		if err := s.RemovePhone(r.PathValue("id")); err != nil {
@@ -253,7 +261,10 @@ func (s *Server) phoneInfo() PhoneInfo {
 	info := PhoneInfo{Addr: s.phoneAddr, Listening: s.phoneUp, Error: s.phoneErr}
 	s.phoneMu.Unlock()
 	if info.Addr != "" {
-		info.URL = "http://" + info.Addr
+		info.URL = s.PhoneURL
+		if info.URL == "" {
+			info.URL = "http://" + info.Addr
+		}
 	}
 	info.Devices = s.PhoneDevices()
 	return info
@@ -323,12 +334,9 @@ func (s *Server) PhoneHandler(static http.Handler) http.Handler {
 		h.Set("Cache-Control", "no-store")
 		if r.Method != http.MethodGet && r.Method != http.MethodHead {
 			// Same-origin only: a page elsewhere cannot make the phone act.
-			if o := r.Header.Get("Origin"); o != "" {
-				u, err := url.Parse(o)
-				if err != nil || u.Host != r.Host {
-					http.Error(w, "cross-origin request refused", http.StatusForbidden)
-					return
-				}
+			if o := r.Header.Get("Origin"); o != "" && !s.phoneOrigin(o, r.Host) {
+				http.Error(w, "cross-origin request refused", http.StatusForbidden)
+				return
 			}
 		}
 		switch {
@@ -359,6 +367,25 @@ func (s *Server) PhoneHandler(static http.Handler) http.Handler {
 	})
 }
 
+// phoneOrigin accepts the phone app's own origin: the address it was asked
+// on, or the public URL in front of it (Tailscale Serve may pass the backend
+// address as Host).
+func (s *Server) phoneOrigin(origin, host string) bool {
+	u, err := url.Parse(origin)
+	if err != nil || u.Host == "" {
+		return false
+	}
+	if u.Host == host {
+		return true
+	}
+	if s.PhoneURL != "" {
+		if p, err := url.Parse(s.PhoneURL); err == nil && p.Host == u.Host && p.Scheme == u.Scheme {
+			return true
+		}
+	}
+	return false
+}
+
 // phonePair: GET shows the code form (never pairs, so link previews cannot
 // spend the code); POST pairs and sets the device cookie.
 func (s *Server) phonePair(w http.ResponseWriter, r *http.Request) {
@@ -370,7 +397,10 @@ func (s *Server) phonePair(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
 		return
 	}
-	var req struct{ Code, Name string }
+	var req struct {
+		Code, Name string
+		Client     string // "ios": the ORBYTE app, which keeps the token itself
+	}
 	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 4096)).Decode(&req); err != nil {
 		writeJSON(w, 400, errorBody{Error: "send the code"})
 		return
@@ -382,8 +412,15 @@ func (s *Server) phonePair(w http.ResponseWriter, r *http.Request) {
 	}
 	http.SetCookie(w, &http.Cookie{Name: phoneCookie, Value: token, Path: "/", HttpOnly: true,
 		SameSite: http.SameSiteStrictMode, MaxAge: 400 * 24 * 3600, Secure: r.TLS != nil})
-	s.Log.Info("phone paired", "name", req.Name)
-	writeJSON(w, 200, map[string]string{"status": "paired"})
+	s.Log.Info("phone paired", "name", req.Name, "client", req.Client)
+	out := map[string]string{"status": "paired"}
+	if req.Client == "ios" {
+		// The app stores it in the Keychain and hands it to its web view as
+		// this same cookie; nothing else learns it.
+		host, _ := os.Hostname()
+		out["token"], out["cookie"], out["host"] = token, phoneCookie, host
+	}
+	writeJSON(w, 200, out)
 }
 
 // PhoneItem is one thing waiting on you, or one agent, as the phone shows it.

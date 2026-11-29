@@ -1239,7 +1239,8 @@ function phoneSection(f, row, text, conn) {
       const x = await api("POST", "/api/v1/phone/pair", {});
       pairBox.hidden = false;
       pairBox.replaceChildren(
-        h("span", { class: "meta" }, "On your phone, open this link (it works once, for 10 minutes):"),
+        x.qr ? h("img", { class: "pair-qr", src: "data:image/svg+xml;charset=utf-8," + encodeURIComponent(x.qr), alt: "QR code for the pairing link", width: "220", height: "220" }) : null,
+        h("span", { class: "meta" }, "Scan it with the ORBYTE iPhone app, or with the phone's camera to pair in the browser. It works once, for 10 minutes."),
         h("code", { class: "code pair-link" }, x.url),
         h("span", { class: "meta" }, "Or open ", h("code", {}, p.url), " and enter the code"),
         h("span", { class: "pair-code mono" }, x.code));
@@ -1256,7 +1257,8 @@ function phoneSection(f, row, text, conn) {
   return h("section", { class: "set-sec", "aria-labelledby": "s-phone-h" },
     h("header", {}, h("h2", { id: "s-phone-h" }, "Phone"), h("span", { class: "meta" }, "Answer agents, review plans and open merges from your phone. Only paired phones get in.")),
     status,
-    row("s-remote", "Address", "Where the phone app listens: this computer's Tailscale address is best (traffic stays encrypted). Never 0.0.0.0. Takes effect on restart.", addr, "remote.addr"),
+    row("s-remote", "Address", "Where the phone app listens: this computer's Tailscale address is best (traffic stays encrypted), or 127.0.0.1 with Tailscale Serve in front. Never 0.0.0.0. Takes effect on restart.", addr, "remote.addr"),
+    row("s-remote-url", "Phone URL", "Only when phones reach it another way, such as the HTTPS address Tailscale Serve gives it (needed by the iPhone app). Takes effect on restart.", text("s-remote-url", f.remote.url, "https://your-mac.your-tailnet.ts.net", (x) => { f.remote.url = x; }), "remote.url"),
     p.listening ? h("div", { class: "set-row" }, h("div", { class: "lbl" }, h("span", {}, "Pair a phone"), h("span", { class: "meta" }, "Makes a one-time code. Pushes from ntfy then open the right mission.")),
       h("div", { class: "ctl" }, pairBtn, pairBox)) : null,
     ...devices);
@@ -1414,7 +1416,7 @@ function renderSettings(savedNote) {
     } catch (e) { status.textContent = e.message; status.className = "meta bad-tx"; saveBtn.disabled = false; }
   });
 
-  const restartLabels = { "jira.url": "Jira site", "jira.email": "Jira email", "jira.jql": "Jira tickets", "jira.startStatus": "Jira status", gitlabUrl: "GitLab address", githubApiUrl: "GitHub Enterprise API", coreAutostart: "Start Core", "remote.addr": "Phone address" };
+  const restartLabels = { "jira.url": "Jira site", "jira.email": "Jira email", "jira.jql": "Jira tickets", "jira.startStatus": "Jira status", gitlabUrl: "GitLab address", githubApiUrl: "GitHub Enterprise API", coreAutostart: "Start Core", "remote.addr": "Phone address", "remote.url": "Phone URL" };
   const restart = (v.restart || []).length ? h("div", { class: "restart-note", role: "status" },
     h("span", {}, "Saved changes to " + v.restart.map((k) => restartLabels[k] || k).join(", ") + " take effect when ORBYTE restarts. Running agents keep working."),
     h("button", { class: "btn", type: "button", onclick: restartDaemon }, "Restart ORBYTE")) : null;

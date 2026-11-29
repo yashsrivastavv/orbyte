@@ -110,9 +110,21 @@ func TestPhoneApp(t *testing.T) {
 		t.Fatalf("cross-origin send: %d", code)
 	}
 
+	// The iPhone app gets the token to keep in its Keychain.
+	pairing, _ = srv.NewPairing()
+	code, out := phoneDo(t, &http.Client{}, "POST", ts.URL+"/pair", map[string]string{"code": pairing, "name": "Yash's iPhone", "client": "ios"}, nil)
+	if code != 200 || out["cookie"] != "orbyte_phone" || len(out["token"].(string)) < 40 {
+		t.Fatalf("ios pair: %d %v", code, out)
+	}
+	req, _ := http.NewRequest("GET", ts.URL+"/api/state", nil)
+	req.AddCookie(&http.Cookie{Name: "orbyte_phone", Value: out["token"].(string)})
+	if resp, err := http.DefaultClient.Do(req); err != nil || resp.StatusCode != 200 {
+		t.Fatalf("ios token rejected: %v %v", resp, err)
+	}
+
 	// Unpairing locks the phone out.
 	devs := srv.PhoneDevices()
-	if len(devs) != 1 || devs[0].Name != "iPhone" || devs[0].Hash != "" {
+	if len(devs) != 2 || devs[0].Name != "iPhone" || devs[0].Hash != "" {
 		t.Fatalf("devices %+v", devs)
 	}
 	if err := srv.RemovePhone(devs[0].ID); err != nil {

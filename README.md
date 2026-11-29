@@ -417,8 +417,16 @@ separate listener on an address of your private network; the loopback API stays 
 2. In Settings › Phone, set **Address** to the computer's Tailscale address and a port, such as
    `100.64.0.5:7734` (or `ORBYTE_REMOTE_ADDR`), save, and restart ORBYTE. It never listens on
    `0.0.0.0`.
-3. Press **Pair a phone** and open the one-time link it shows on your phone (or enter the code).
-   Add the page to your home screen for an app icon.
+3. Press **Pair a phone**: it shows a QR code. Scan it with the ORBYTE iPhone app (below), or
+   with the phone's camera to open the phone app in the browser, then add it to your home
+   screen. The link and the code are shown too.
+
+**iPhone app.** `ios/ORBYTE` is a native app that pairs by scanning that QR code, keeps each
+computer's device token in the Keychain, and opens the phone app for any of your paired computers.
+Build it with Xcode and XcodeGen (`ios/ORBYTE/build.sh`); see [ios/ORBYTE/README.md](ios/ORBYTE/README.md).
+For HTTPS, which iOS prefers, put Tailscale Serve in front: set **Address** to `127.0.0.1:7734`,
+run `tailscale serve --bg 7734`, and set **Phone URL** (`ORBYTE_PHONE_URL`) to the
+`https://<computer>.<tailnet>.ts.net` address it gives you.
 
 Every request from the phone needs the device cookie it got when pairing; a code works once, for 10
 minutes, and is spent after five wrong guesses. Settings lists paired phones and removes them. The
@@ -479,6 +487,7 @@ addresses and Start Core apply when ORBYTE restarts (Settings has a Restart butt
 | `ORBYTE_NTFY_URL` | off | ntfy topic URL for phone pushes, e.g. `https://ntfy.sh/<secret-topic>` |
 | `ORBYTE_NTFY_TOKEN` | | access token for a protected ntfy topic |
 | `ORBYTE_REMOTE_ADDR` | off | phone app address, e.g. `100.64.0.5:7734` (a Tailscale address) |
+| `ORBYTE_PHONE_URL` | `http://` + the address | how phones reach it, e.g. the `https://….ts.net` address from Tailscale Serve |
 | `ORBYTE_GITLAB_URL` | `https://gitlab.com` | your GitLab instance (self-hosted supported) |
 | `ORBYTE_GITLAB_TOKEN` | `GITLAB_TOKEN` | GitLab personal or project access token, scope `api` |
 | `ORBYTE_GITHUB_TOKEN` | `GH_TOKEN`, `GITHUB_TOKEN` | GitHub token |

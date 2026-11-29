@@ -414,3 +414,4 @@ html.glass .main, html.glass .mission, html.glass .settings-page { background: v
 .pair-box { display: flex; flex-direction: column; gap: 6px; margin-top: 8px; padding: 12px; border: 1px solid var(--line); border-radius: 10px; background: var(--bg); }
 .pair-link { overflow-wrap: anywhere; user-select: all; }
 .pair-code { font-size: 22px; letter-spacing: .12em; color: var(--tx); user-select: all; }
+.pair-qr { width: 220px; height: 220px; border-radius: 10px; align-self: flex-start; image-rendering: pixelated; }

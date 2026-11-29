@@ -116,3 +116,5 @@ label { font-size: 13.5px; color: var(--tx2); font-weight: 500; }
 .err { color: var(--bad); font-size: 14px; }
 .ic { font: 13px "Geist Mono", monospace; background: var(--surf); border: 1px solid var(--line); border-radius: 4px; padding: 0 4px; }
 .c-msg b { font-weight: 600; }
+/* In the iPhone app the native bar shows the computer; keep the web header slim. */
+.in-app .top { padding-top: 10px; }

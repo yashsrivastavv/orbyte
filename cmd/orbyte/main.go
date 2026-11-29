@@ -1062,7 +1062,7 @@ func runStart(cfg config.Config) error {
 	srv.PhoneDir = cfg.DataDir
 	phoneAddr := prefs.Value("remote.addr", "")
 	if phoneAddr != "" {
-		srv.PhoneURL = "http://" + phoneAddr
+		srv.PhoneURL = strings.TrimRight(prefs.Value("remote.url", "http://"+phoneAddr), "/")
 	}
 	srv.Connections = connections(cfg, srv, agent)
 	srv.JiraToken = cfg.Jira.Token
