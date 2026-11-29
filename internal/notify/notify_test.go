@@ -50,3 +50,17 @@ func TestDesktop(t *testing.T) {
 	off := &Notifier{Desktop: func() bool { return false }, run: func(string, ...string) error { t.Fatal("ran while off"); return nil }}
 	off.Send(context.Background(), Note{Title: "x"})
 }
+
+func TestTestNotification(t *testing.T) {
+	var ran []string
+	n := &Notifier{Desktop: func() bool { return true }}
+	n.run = func(name string, args ...string) error { ran = append(ran, name); return nil }
+	got := n.Test(context.Background(), Note{Title: "t", Body: "b"})
+	if got["desktop"] != "sent" || got["ntfy"] != "off" || len(ran) != 1 {
+		t.Fatalf("%v %v", got, ran)
+	}
+	var nilN *Notifier
+	if got := nilN.Test(context.Background(), Note{}); got["desktop"] != "off" {
+		t.Fatalf("nil notifier %v", got)
+	}
+}

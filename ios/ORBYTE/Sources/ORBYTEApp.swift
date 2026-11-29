@@ -1,10 +1,12 @@
 import SwiftUI
+import UserNotifications
 
 /// ORBYTE for iPhone: a native client for the ORBYTE app on your computers.
 /// Pair by scanning the QR code in ORBYTE › Settings › Phone. The device
 /// token stays in the Keychain; the app talks to the computer's phone API.
 @main
 struct ORBYTEApp: App {
+    @UIApplicationDelegateAdaptor(AppDelegate.self) private var appDelegate
     @StateObject private var store = HostStore()
     @StateObject private var live = Live()
     @Environment(\.scenePhase) private var phase
@@ -30,6 +32,20 @@ struct ORBYTEApp: App {
         .backgroundTask(.appRefresh(Notifier.refreshID)) {
             await Notifier.backgroundCheck()
         }
+    }
+}
+
+/// Shows ORBYTE's notifications as banners even while the app is open.
+final class AppDelegate: NSObject, UIApplicationDelegate, UNUserNotificationCenterDelegate {
+    func application(_ application: UIApplication,
+                     didFinishLaunchingWithOptions launchOptions: [UIApplication.LaunchOptionsKey: Any]? = nil) -> Bool {
+        UNUserNotificationCenter.current().delegate = self
+        return true
+    }
+
+    func userNotificationCenter(_ center: UNUserNotificationCenter, willPresent notification: UNNotification,
+                                withCompletionHandler completionHandler: @escaping (UNNotificationPresentationOptions) -> Void) {
+        completionHandler([.banner, .list, .sound])
     }
 }
 

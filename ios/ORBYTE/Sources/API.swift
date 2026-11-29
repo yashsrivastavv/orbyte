@@ -286,6 +286,11 @@ struct API {
         _ = try await request("POST", "api/missions/\(id)/signoff", body: ["action": action, "send": send, "note": note])
     }
 
+    /// Asks the computer to send a test on its own channels (desktop, ntfy).
+    func testNotification() async throws -> [String: String] {
+        try JSONDecoder().decode([String: String].self, from: try await request("POST", "api/notify/test", body: [:]))
+    }
+
     func revise(_ key: String, feedback: String) async throws -> Plan {
         try API.decoder.decode(Plan.self, from: try await request("POST", "api/plans/\(key)/revise", body: ["feedback": feedback]))
     }

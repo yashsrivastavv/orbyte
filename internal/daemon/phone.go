@@ -500,6 +500,9 @@ func (s *Server) PhoneHandler(static http.Handler) http.Handler {
 	api.HandleFunc("GET /api/plans/{key}", s.phonePlan)
 	api.HandleFunc("GET /api/prs", s.phonePRs)
 	api.HandleFunc("POST /api/missions/{id}/signoff", s.phoneSignOff)
+	api.HandleFunc("POST /api/notify/test", func(w http.ResponseWriter, r *http.Request) {
+		writeJSON(w, 200, s.Notifier.Test(r.Context(), s.testNote("your iPhone")))
+	})
 	api.HandleFunc("POST /api/plans/{key}/approve", s.phonePlanAct)
 	api.HandleFunc("POST /api/plans/{key}/revise", s.phonePlanAct)
 

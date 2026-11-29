@@ -9,6 +9,8 @@ struct SettingsView: View {
     @State private var notifications: UNAuthorizationStatus = .notDetermined
     @State private var forget: Host?
     @AppStorage("orbyte.appearance") private var appearance = "system"
+    @State private var testResult: String?
+    @State private var testing = false
 
     var body: some View {
         NavigationStack {
@@ -53,6 +55,21 @@ struct SettingsView: View {
                     switch notifications {
                     case .authorized, .provisional, .ephemeral:
                         Label("On", systemImage: "bell.badge.fill").foregroundStyle(.green)
+                        Button {
+                            sendTest()
+                        } label: {
+                            HStack {
+                                Label { Text("Send a test notification").foregroundStyle(Color.primary) } icon: {
+                                    Image(systemName: "paperplane").foregroundStyle(Color.accentColor)
+                                }
+                                Spacer()
+                                if testing { ProgressView() }
+                            }
+                        }
+                        .disabled(testing)
+                        if let testResult {
+                            Text(testResult).font(.footnote).foregroundStyle(Color.secondary)
+                        }
                     case .denied:
                         Button {
                             if let url = URL(string: UIApplication.openSettingsURLString) { UIApplication.shared.open(url) }
@@ -109,6 +126,30 @@ struct SettingsView: View {
             } message: {
                 Text("This iPhone stops getting its updates. You can pair again any time.")
             }
+        }
+    }
+
+    /// A notification from this iPhone in 5 seconds (lock the phone or switch
+    /// apps to see it), and one from the computer through its own channels.
+    private func sendTest() {
+        Notifier.sendTest()
+        testing = true
+        testResult = nil
+        Task {
+            var lines = ["This iPhone: a test arrives in 5 seconds. Lock the phone or switch apps to see it as a banner."]
+            if let api = live.api {
+                do {
+                    let r = try await api.testNotification()
+                    let ntfy = r["ntfy"] ?? "off"
+                    lines.append(ntfy == "sent" ? "\(api.host.name): sent through ntfy too, so it should also arrive in the ntfy app."
+                                 : ntfy == "off" ? "\(api.host.name): ntfy is not set up, so instant alerts only reach this app when it checks in."
+                                 : "\(api.host.name): ntfy failed: \(ntfy)")
+                } catch {
+                    lines.append("\(api.host.name): \(error.localizedDescription)")
+                }
+            }
+            testResult = lines.joined(separator: "\n")
+            testing = false
         }
     }
 

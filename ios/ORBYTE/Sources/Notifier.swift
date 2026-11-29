@@ -54,6 +54,17 @@ enum Notifier {
         }
     }
 
+    /// A test notification in a few seconds, so you can lock the phone or
+    /// switch apps and see it arrive like a real one.
+    static func sendTest(after seconds: TimeInterval = 5) {
+        let c = UNMutableNotificationContent()
+        c.title = "Test from ORBYTE"
+        c.body = "Notifications work. You'll get one like this when an agent needs you."
+        c.sound = .default
+        let trigger = UNTimeIntervalNotificationTrigger(timeInterval: seconds, repeats: false)
+        UNUserNotificationCenter.current().add(UNNotificationRequest(identifier: "orbyte.test", content: c, trigger: trigger))
+    }
+
     // MARK: Background App Refresh
 
     static func schedule() {

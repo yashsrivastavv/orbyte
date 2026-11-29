@@ -1513,7 +1513,14 @@ function renderSettings(savedNote) {
     row("s-notify-desktop", "Desktop notifications", "macOS Notification Center, or notify-send on Linux.", toggle("s-notify-desktop", f.notify.desktop ?? v.effective["notify.desktop"], (x) => { f.notify.desktop = x; }), "notify.desktop", true),
     conn(ntfyOn, ntfyOn ? "Phone pushes on (ntfy)" : "Phone pushes off",
       [ntfyOn ? ["Sent to the ntfy topic in ", h("code", {}, "ORBYTE_NTFY_URL"), "."]
-        : ["Install the ntfy app, subscribe to a topic only you know, then add ", h("code", {}, "export ORBYTE_NTFY_URL=https://ntfy.sh/<your-topic>"), " to ~/.zshrc and restart ORBYTE."]]));
+        : ["Install the ntfy app, subscribe to a topic only you know, then add ", h("code", {}, "export ORBYTE_NTFY_URL=https://ntfy.sh/<your-topic>"), " to ~/.zshrc and restart ORBYTE."]]),
+    h("div", { class: "set-row" },
+      h("div", { class: "lbl" }, h("span", {}, "Try it"), h("span", { class: "meta" }, "Sends a test to every channel that is on.")),
+      h("button", { class: "btn", type: "button", onclick: () => act(async () => {
+        const r = await api("POST", "/api/v1/notify/test", {});
+        const say = (k, label) => r[k] === "sent" ? label + " sent" : r[k] === "off" ? label + " off" : label + " failed: " + r[k];
+        flash(say("desktop", "Desktop") + " · " + say("ntfy", "Phone (ntfy)"), r.desktop !== "sent" && r.ntfy !== "sent");
+      }) }, "Send a test")));
 
   const translucent = h("input", { id: "s-glass", type: "checkbox" });
   translucent.checked = store.get("orbyte.translucent", "on") !== "off";

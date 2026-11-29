@@ -146,3 +146,25 @@ func headerSafe(s string) string {
 	}
 	return strings.TrimSpace(b.String())
 }
+
+// Test sends note on every channel and says what happened on each:
+// "sent", "off" (not set up) or the error.
+func (n *Notifier) Test(ctx context.Context, note Note) map[string]string {
+	out := map[string]string{"desktop": "off", "ntfy": "off"}
+	if n == nil {
+		return out
+	}
+	if n.Desktop != nil && n.Desktop() {
+		out["desktop"] = "sent"
+		if err := n.desktop(note); err != nil {
+			out["desktop"] = err.Error()
+		}
+	}
+	if n.NtfyURL != "" {
+		out["ntfy"] = "sent"
+		if err := n.push(ctx, note); err != nil {
+			out["ntfy"] = err.Error()
+		}
+	}
+	return out
+}
