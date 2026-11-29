@@ -157,6 +157,14 @@ orbyte spawn --issue PAY-142 "keep the public API unchanged"
 orbyte spawn --issue PAY-142 --role qa
 ```
 
+**Planning new tickets automatically.** Turn on **Plan new tickets** in Settings › Jira (or
+`ORBYTE_JIRA_AUTO_PLAN=1`). Every few minutes ORBYTE looks at the tickets your JQL matches; each one
+that appeared since you turned it on goes to Core, which plans it in the right repository and asks
+you when it cannot tell which. Without Core running, ORBYTE plans it itself when exactly one checkout
+on this computer is the repository the ticket links to, and otherwise notifies you that it needs a
+repository. Tickets already there when you turn it on are left alone, each ticket is taken once,
+and every plan still waits for your approval.
+
 The agent's task is built from the ticket's summary, link and description, plus your note.
 Set `ORBYTE_JIRA_START_STATUS="In Progress"` to have ORBYTE move the ticket and add a comment when a
 Dev agent starts. It is off by default.
@@ -399,6 +407,20 @@ marked `allow_failure` or cancelled checks do not count as failures.
   Display status is derived from facts at read time and never stored.
 - A reaper probes tmux every 5 s. A failed probe is recorded, never treated as a dead agent.
 
+## Notifications
+
+ORBYTE tells you when an agent needs you (with what it wants, such as `Wants to use Bash: make
+migrate-up`), when a plan is ready for review, when a PR is ready to merge or merged, and when an
+agent stops by itself. Nothing is repeated, and starting the daemon never replays old news.
+
+- **Desktop:** macOS Notification Center, or `notify-send` on Linux. On by default; Settings ›
+  Notifications turns it off.
+- **Phone:** through [ntfy](https://ntfy.sh). Install the ntfy app, subscribe to a topic only you
+  know (anyone who knows the name can read it, so make it long and random), then add
+  `export ORBYTE_NTFY_URL=https://ntfy.sh/<your-topic>` to your shell and restart ORBYTE. A
+  self-hosted ntfy server works too; `ORBYTE_NTFY_TOKEN` is sent for a protected topic. With the
+  phone app paired (below), tapping a push opens that mission.
+
 ## Configuration
 
 Open **Settings** at the bottom of the sidebar to change, without touching your shell:
@@ -433,6 +455,10 @@ addresses and Start Core apply when ORBYTE restarts (Settings has a Restart butt
 | `ORBYTE_JIRA_TOKEN` | | Atlassian API token |
 | `ORBYTE_JIRA_JQL` | `labels = orbyte AND statusCategory != Done ...` | which tickets `jira ls` shows |
 | `ORBYTE_JIRA_START_STATUS` | off | e.g. `In Progress`: move the ticket and comment when a Dev agent starts |
+| `ORBYTE_JIRA_AUTO_PLAN` | off | `1`: tickets that newly match the JQL go to Core to plan |
+| `ORBYTE_NOTIFY_DESKTOP` | on | `0`: no desktop notifications |
+| `ORBYTE_NTFY_URL` | off | ntfy topic URL for phone pushes, e.g. `https://ntfy.sh/<secret-topic>` |
+| `ORBYTE_NTFY_TOKEN` | | access token for a protected ntfy topic |
 | `ORBYTE_GITLAB_URL` | `https://gitlab.com` | your GitLab instance (self-hosted supported) |
 | `ORBYTE_GITLAB_TOKEN` | `GITLAB_TOKEN` | GitLab personal or project access token, scope `api` |
 | `ORBYTE_GITHUB_TOKEN` | `GH_TOKEN`, `GITHUB_TOKEN` | GitHub token |

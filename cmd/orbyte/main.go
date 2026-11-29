@@ -10,6 +10,7 @@ import (
 	"fmt"
 	"io"
 	"log/slog"
+	"net/http"
 	"os"
 	"os/exec"
 	"os/signal"
@@ -26,6 +27,7 @@ import (
 	"github.com/yashsrivastavv/orbyte/internal/daemon"
 	"github.com/yashsrivastavv/orbyte/internal/domain"
 	"github.com/yashsrivastavv/orbyte/internal/lifecycle"
+	"github.com/yashsrivastavv/orbyte/internal/notify"
 	"github.com/yashsrivastavv/orbyte/internal/observe"
 	"github.com/yashsrivastavv/orbyte/internal/planner"
 	"github.com/yashsrivastavv/orbyte/internal/runtime/tmux"
@@ -1050,6 +1052,13 @@ func runStart(cfg config.Config) error {
 		srv.Tracker = jc
 		log.Info("jira enabled", "site", cfg.Jira.URL, "jql", cfg.Jira.JQL, "startStatus", cfg.Jira.StartStatus)
 	}
+	srv.Notifier = &notify.Notifier{Desktop: prefs.NotifyDesktop, NtfyURL: strings.TrimSpace(os.Getenv("ORBYTE_NTFY_URL")),
+		NtfyToken: os.Getenv("ORBYTE_NTFY_TOKEN"), HTTP: &http.Client{Timeout: 10 * time.Second}, Log: log}
+	if srv.Notifier.NtfyURL != "" && !strings.HasPrefix(srv.Notifier.NtfyURL, "https://") && !strings.HasPrefix(srv.Notifier.NtfyURL, "http://") {
+		log.Warn("ORBYTE_NTFY_URL must be a URL such as https://ntfy.sh/your-secret-topic; phone pushes are off")
+		srv.Notifier.NtfyURL = ""
+	}
+	srv.IntakePath = filepath.Join(cfg.DataDir, "intake.json")
 	srv.Connections = connections(cfg, srv, agent)
 	srv.JiraToken = cfg.Jira.Token
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)

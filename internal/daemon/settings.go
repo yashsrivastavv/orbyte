@@ -40,7 +40,7 @@ type Connections struct {
 }
 
 // RestartKeys are settings read once when the daemon starts.
-var RestartKeys = []string{"jira.url", "jira.email", "jira.jql", "jira.startStatus", "gitlabUrl", "githubApiUrl", "coreAutostart"}
+var RestartKeys = []string{"jira.url", "jira.email", "jira.jql", "jira.startStatus", "gitlabUrl", "githubApiUrl", "coreAutostart", "remote.addr"}
 
 // SettingsSnapshot records the restart-only values the daemon started with.
 func SettingsSnapshot(st *settings.Store) map[string]string {
@@ -95,6 +95,8 @@ func (s *Server) settingsView(r *http.Request) settingsView {
 		"jira.url": st.Value("jira.url", ""), "jira.email": st.Value("jira.email", ""),
 		"jira.jql": st.Value("jira.jql", config.DefaultJQL), "jira.startStatus": st.Value("jira.startStatus", ""),
 		"gitlabUrl": st.Value("gitlabUrl", ""), "githubApiUrl": st.Value("githubApiUrl", ""),
+		"jira.autoPlan": st.JiraAutoPlan(), "notify.desktop": st.NotifyDesktop(),
+		"notify.ntfy": s.Notifier != nil && s.Notifier.NtfyURL != "", "remote.addr": st.Value("remote.addr", ""),
 	}
 	now := SettingsSnapshot(st)
 	for _, k := range RestartKeys {

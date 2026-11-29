@@ -148,18 +148,18 @@ Phase 0–2
 - [ ] A week of daily use on real repos; fix what breaks (in progress)
 - [ ] Verify on a Mac: translucent window, Restart from Settings, 960x600 minimum size
 - [ ] Verify against real Claude Code: the input-box Enter retry, gh replies in PR threads
-- [ ] Automatic Jira intake (opt-in): new tickets matching the JQL go to Core to plan
+- [x] Automatic Jira intake (opt-in): new tickets matching the JQL go to Core to plan
 - [x] CI for ORBYTE itself (gofmt, go vet, go test -race on Linux and macOS)
 - [ ] SQLite store (deferred; JSON is enough for one person)
 - [ ] From the redesign canvas, not built: search, filters, list view, Activity, Pause,
       Tests and Diff tabs
 
 Phase 3 · Phone
-- [ ] Desktop notifications when something needs you (macOS)
+- [x] Desktop notifications when something needs you (macOS and Linux)
 - [ ] Remote access: a second, authenticated listener (pairing code, token), reachable over
       Tailscale or similar; the loopback API stays as it is
 - [ ] Phone screens from the canvas (Inbox, Mission, Merge) on that listener
-- [ ] Push notifications (ntfy) for needs-you, CI failures and ready-to-merge
+- [x] Push notifications (ntfy) for needs-you, plans to review, ready-to-merge and stopped agents
 - [ ] Approve plans, answer permission prompts and open the merge from the phone
 
 Phase 4 · QA hands

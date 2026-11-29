@@ -15,6 +15,7 @@ import (
 
 	"github.com/yashsrivastavv/orbyte/internal/agent/claudecode"
 	"github.com/yashsrivastavv/orbyte/internal/domain"
+	"github.com/yashsrivastavv/orbyte/internal/notify"
 	"github.com/yashsrivastavv/orbyte/internal/observe"
 	"github.com/yashsrivastavv/orbyte/internal/planner"
 	"github.com/yashsrivastavv/orbyte/internal/repos"
@@ -77,8 +78,19 @@ type Server struct {
 	// read from inside it.
 	ClaudeDir string
 
-	feed  coreFeed
-	chats chatCache
+	feed   coreFeed
+	chats  chatCache
+	alerts alertFeed
+	intake intake
+
+	// Notifier sends desktop and phone notifications; nil sends none.
+	Notifier *notify.Notifier
+	// PhoneURL is the phone app's base URL, for links in notifications.
+	PhoneURL string
+	// IntakePath is where automatic Jira intake keeps the tickets it has
+	// seen; "" turns intake off. IntakeEvery is how often it looks (2 min).
+	IntakePath  string
+	IntakeEvery time.Duration
 
 	// Plans runs the Core planning flow; nil disables it.
 	Plans *planner.Manager
@@ -605,6 +617,9 @@ func (s *Server) Reap(ctx context.Context) {
 		s.Plans.Advance(ctx)
 	}
 	s.feedCore(ctx)
+	if all, err := s.Sessions.Store.List(ctx); err == nil {
+		s.alert(ctx, all)
+	}
 }
 
 // Run listens on addr (loopback only) until ctx is cancelled.
@@ -635,6 +650,18 @@ func (s *Server) Run(ctx context.Context, addr string) error {
 				return
 			case <-t.C:
 				s.Reap(ctx)
+			}
+		}
+	}()
+	go func() {
+		t := time.NewTicker(15 * time.Second)
+		defer t.Stop()
+		for {
+			select {
+			case <-ctx.Done():
+				return
+			case <-t.C:
+				s.intakeTick(ctx)
 			}
 		}
 	}()

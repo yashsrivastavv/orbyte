@@ -1228,7 +1228,7 @@ function closeSettings() { showPage("board"); render(); }
 function renderSettings(savedNote) {
   const v = settingsData;
   const f = JSON.parse(JSON.stringify(v.file || {}));
-  f.models = f.models || {}; f.jira = f.jira || {}; f.repos = f.repos || {};
+  f.models = f.models || {}; f.jira = f.jira || {}; f.repos = f.repos || {}; f.notify = f.notify || {}; f.remote = f.remote || {};
   const shell = v.shell || {};
   let dirty = false;
   const changed = () => { dirty = true; saveBtn.disabled = false; status.textContent = "Unsaved changes"; };
@@ -1326,7 +1326,8 @@ function renderSettings(savedNote) {
     row("s-jira-url", "Site", "Your Atlassian address.", text("s-jira-url", f.jira.url, "https://yourco.atlassian.net", (x) => { f.jira.url = x; }), "jira.url"),
     row("s-jira-email", "Email", "The account the API token belongs to.", text("s-jira-email", f.jira.email, "you@yourco.com", (x) => { f.jira.email = x; }), "jira.email"),
     row("s-jira-jql", "Which tickets", "A JQL search for Import from Jira.", text("s-jira-jql", f.jira.jql, v.defaults["jira.jql"], (x) => { f.jira.jql = x; }), "jira.jql"),
-    row("s-jira-start", "Move tickets to", "When a Dev agent starts, move the ticket to this status and comment on it. Empty: leave tickets alone.", text("s-jira-start", f.jira.startStatus, "In Progress", (x) => { f.jira.startStatus = x; }), "jira.startStatus"));
+    row("s-jira-start", "Move tickets to", "When a Dev agent starts, move the ticket to this status and comment on it. Empty: leave tickets alone.", text("s-jira-start", f.jira.startStatus, "In Progress", (x) => { f.jira.startStatus = x; }), "jira.startStatus"),
+    row("s-jira-auto", "Plan new tickets", "Every few minutes, tickets that newly match the search go to Core to plan in their repository. Tickets already there when you turn this on are left alone; every plan still waits for your approval.", toggle("s-jira-auto", f.jira.autoPlan ?? v.effective["jira.autoPlan"], (x) => { f.jira.autoPlan = x; }), "jira.autoPlan", true));
 
   const hosts = h("section", { class: "set-sec", "aria-labelledby": "s-hosts-h" },
     h("header", {}, h("h2", { id: "s-hosts-h" }, "GitHub and GitLab"), h("span", { class: "meta" }, "Sign-ins come from gh and glab or your shell; ORBYTE keeps no tokens. Address changes take effect on restart.")),
@@ -1338,6 +1339,14 @@ function renderSettings(savedNote) {
     row("s-gl-url", "GitLab address", "For self-hosted GitLab. Leave empty for gitlab.com.", text("s-gl-url", f.gitlabUrl, "https://gitlab.yourco.com", (x) => { f.gitlabUrl = x; }), "gitlabUrl"),
     conn(cl.found, cl.found ? "Claude Code found" : "Claude Code not found",
       [cl.found ? [h("code", {}, cl.command)] : [h("code", {}, cl.command), " is not on the daemon's PATH. Install Claude Code, then restart ORBYTE."]]));
+
+  const ntfyOn = !!v.effective["notify.ntfy"];
+  const notes = h("section", { class: "set-sec", "aria-labelledby": "s-notify-h" },
+    h("header", {}, h("h2", { id: "s-notify-h" }, "Notifications"), h("span", { class: "meta" }, "When an agent needs you, a plan needs review, a PR is ready to merge, or an agent stops.")),
+    row("s-notify-desktop", "Desktop notifications", "macOS Notification Center, or notify-send on Linux.", toggle("s-notify-desktop", f.notify.desktop ?? v.effective["notify.desktop"], (x) => { f.notify.desktop = x; }), "notify.desktop", true),
+    conn(ntfyOn, ntfyOn ? "Phone pushes on (ntfy)" : "Phone pushes off",
+      [ntfyOn ? ["Sent to the ntfy topic in ", h("code", {}, "ORBYTE_NTFY_URL"), "."]
+        : ["Install the ntfy app, subscribe to a topic only you know, then add ", h("code", {}, "export ORBYTE_NTFY_URL=https://ntfy.sh/<your-topic>"), " to ~/.zshrc and restart ORBYTE."]]));
 
   const translucent = h("input", { id: "s-glass", type: "checkbox" });
   translucent.checked = store.get("orbyte.translucent", "on") !== "off";
@@ -1376,7 +1385,7 @@ function renderSettings(savedNote) {
   $("settings").replaceChildren(h("div", { class: "set-wrap" },
     h("nav", { class: "crumbs", "aria-label": "Breadcrumb" }, h("button", { class: "crumb-link", type: "button", onclick: closeSettings }, "Missions"), h("span", { "aria-hidden": "true" }, "/"), h("span", { "aria-current": "page" }, "Settings")),
     h("h1", {}, "Settings"),
-    restart, agents, repos, jira, hosts, look,
+    restart, agents, repos, jira, hosts, notes, look,
     h("div", { class: "set-bar" }, status, h("button", { class: "btn", type: "button", onclick: closeSettings }, "Done"), saveBtn)));
 }
 

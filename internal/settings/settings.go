@@ -11,6 +11,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"net"
 	"os"
 	"path/filepath"
 	"sort"
@@ -30,6 +31,21 @@ type File struct {
 	GitLabURL     string            `json:"gitlabUrl,omitempty"`
 	GitHubAPIURL  string            `json:"githubApiUrl,omitempty"`
 	Repos         map[string]Repo   `json:"repos,omitempty"`
+	Notify        Notify            `json:"notify,omitempty"`
+	Remote        Remote            `json:"remote,omitempty"`
+}
+
+// Notify says how ORBYTE tells you something needs you. The ntfy topic URL
+// is a secret (anyone who knows it can read it), so it stays in the shell:
+// ORBYTE_NTFY_URL.
+type Notify struct {
+	Desktop *bool `json:"desktop,omitempty"` // macOS / Linux notifications
+}
+
+// Remote is the phone listener: an address on your private network (a
+// Tailscale address, say). Empty: off.
+type Remote struct {
+	Addr string `json:"addr,omitempty"`
 }
 
 // Jira connection details that are not secret. The API token stays in the
@@ -39,6 +55,8 @@ type Jira struct {
 	Email       string `json:"email,omitempty"`
 	JQL         string `json:"jql,omitempty"`
 	StartStatus string `json:"startStatus,omitempty"`
+	// AutoPlan sends new tickets matching JQL to Core to plan.
+	AutoPlan *bool `json:"autoPlan,omitempty"`
 }
 
 // Repo holds per-repository preferences, keyed by the repository's path.
@@ -65,6 +83,9 @@ var Env = map[string]string{
 	"jira.email":       "ORBYTE_JIRA_EMAIL",
 	"jira.jql":         "ORBYTE_JIRA_JQL",
 	"jira.startStatus": "ORBYTE_JIRA_START_STATUS",
+	"jira.autoPlan":    "ORBYTE_JIRA_AUTO_PLAN",
+	"notify.desktop":   "ORBYTE_NOTIFY_DESKTOP",
+	"remote.addr":      "ORBYTE_REMOTE_ADDR",
 	"gitlabUrl":        "ORBYTE_GITLAB_URL",
 	"githubApiUrl":     "ORBYTE_GITHUB_API_URL",
 }
@@ -123,6 +144,14 @@ func (f File) clone() File {
 		v := *f.CoreAutostart
 		out.CoreAutostart = &v
 	}
+	if f.Jira.AutoPlan != nil {
+		v := *f.Jira.AutoPlan
+		out.Jira.AutoPlan = &v
+	}
+	if f.Notify.Desktop != nil {
+		v := *f.Notify.Desktop
+		out.Notify.Desktop = &v
+	}
 	out.Models = map[string]string{}
 	for k, v := range f.Models {
 		out.Models[k] = v
@@ -170,6 +199,15 @@ func (f File) Validate() error {
 		}
 		if err := validModel(m); err != nil {
 			return err
+		}
+	}
+	if a := f.Remote.Addr; a != "" {
+		host, port, err := net.SplitHostPort(a)
+		if err != nil || port == "" {
+			return fmt.Errorf("phone address %q must be host:port, such as 100.64.0.5:7734", a)
+		}
+		if ip := net.ParseIP(host); ip != nil && ip.IsUnspecified() {
+			return fmt.Errorf("phone address %q would listen on every network; use your Tailscale or LAN address", a)
 		}
 	}
 	for _, u := range []string{f.Jira.URL, f.GitLabURL, f.GitHubAPIURL} {
@@ -278,6 +316,24 @@ func (st *Store) AutoReview() bool {
 	return f.AutoReview != nil && *f.AutoReview
 }
 
+// JiraAutoPlan reports whether new Jira tickets go to Core to plan.
+func (st *Store) JiraAutoPlan() bool {
+	if v, ok := st.env("jira.autoPlan"); ok {
+		return v == "1" || strings.EqualFold(v, "true")
+	}
+	f := st.File()
+	return f.Jira.AutoPlan != nil && *f.Jira.AutoPlan
+}
+
+// NotifyDesktop reports whether ORBYTE shows desktop notifications (on by default).
+func (st *Store) NotifyDesktop() bool {
+	if v, ok := st.env("notify.desktop"); ok {
+		return v == "1" || strings.EqualFold(v, "true")
+	}
+	f := st.File()
+	return f.Notify.Desktop == nil || *f.Notify.Desktop
+}
+
 // CoreAutostart reports whether Core starts with the daemon.
 func (st *Store) CoreAutostart() bool {
 	if v, ok := st.env("coreAutostart"); ok {
@@ -315,6 +371,8 @@ func (st *Store) Value(key, def string) string {
 		v = f.GitLabURL
 	case "githubApiUrl":
 		v = f.GitHubAPIURL
+	case "remote.addr":
+		v = f.Remote.Addr
 	}
 	if v == "" {
 		return def
