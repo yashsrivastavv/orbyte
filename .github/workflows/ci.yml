@@ -27,3 +27,17 @@ jobs:
       - run: test -z "$(gofmt -l .)"
       - run: go vet ./...
       - run: go test -race ./...
+
+  ios:
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install XcodeGen
+        run: brew install xcodegen
+      - name: Build the iPhone app
+        working-directory: ios/ORBYTE
+        run: |
+          xcodegen generate
+          set -o pipefail
+          xcodebuild -project ORBYTE.xcodeproj -target ORBYTE -sdk iphonesimulator \
+            -configuration Debug CODE_SIGNING_ALLOWED=NO build 2>&1 | grep -E "error:|warning:|BUILD (SUCCEEDED|FAILED)"

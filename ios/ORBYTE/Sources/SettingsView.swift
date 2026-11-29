@@ -1,0 +1,95 @@
+import SwiftUI
+import UserNotifications
+
+/// Paired computers, notifications, and about.
+struct SettingsView: View {
+    @EnvironmentObject var store: HostStore
+    @EnvironmentObject var live: Live
+    @Binding var pairing: Bool
+    @State private var notifications: UNAuthorizationStatus = .notDetermined
+    @State private var forget: Host?
+
+    var body: some View {
+        NavigationStack {
+            List {
+                Section {
+                    ForEach(store.hosts) { h in
+                        Button { live.select(h) } label: {
+                            HStack(spacing: 12) {
+                                Image(systemName: "laptopcomputer")
+                                    .font(.title3)
+                                    .foregroundStyle(Color.accentColor)
+                                    .frame(width: 32)
+                                VStack(alignment: .leading, spacing: 2) {
+                                    Text(h.name).font(.body.weight(.medium)).foregroundStyle(.primary)
+                                    Text(h.baseURL.absoluteString).font(.caption.monospaced()).foregroundStyle(.secondary)
+                                    Text("Paired \(h.paired.formatted(date: .abbreviated, time: .omitted))")
+                                        .font(.caption2).foregroundStyle(.secondary)
+                                }
+                                Spacer()
+                                if h.id == live.host?.id {
+                                    Image(systemName: "checkmark").font(.body.weight(.semibold)).foregroundStyle(Color.accentColor)
+                                }
+                            }
+                        }
+                        .swipeActions {
+                            Button("Forget", role: .destructive) { forget = h }
+                        }
+                    }
+                    Button { pairing = true } label: { Label("Pair a computer", systemImage: "qrcode.viewfinder") }
+                } header: {
+                    Text("Computers")
+                } footer: {
+                    Text("Swipe left to forget a computer. To remove this iPhone everywhere, also remove it in ORBYTE › Settings › Phone on the computer.")
+                }
+
+                Section {
+                    switch notifications {
+                    case .authorized, .provisional, .ephemeral:
+                        Label("On", systemImage: "bell.badge.fill").foregroundStyle(.green)
+                    case .denied:
+                        Button {
+                            if let url = URL(string: UIApplication.openSettingsURLString) { UIApplication.shared.open(url) }
+                        } label: { Label("Off: turn them on in iOS Settings", systemImage: "bell.slash") }
+                    default:
+                        Button {
+                            Notifier.requestPermission()
+                            Task { try? await Task.sleep(nanoseconds: 800_000_000); await check() }
+                        } label: { Label("Turn on notifications", systemImage: "bell") }
+                    }
+                } header: {
+                    Text("Notifications")
+                } footer: {
+                    Text("iOS checks your computers now and then in the background and tells you what's new. For instant alerts, also set up ntfy on the computer (README › Notifications).")
+                }
+
+                Section("About") {
+                    LabeledContent("Version", value: Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "")
+                    Link(destination: URL(string: "https://github.com/yashsrivastavv/orbyte")!) {
+                        Label("ORBYTE on GitHub", systemImage: "chevron.left.forwardslash.chevron.right")
+                    }
+                }
+            }
+            .listStyle(.insetGrouped)
+            .navigationTitle("Settings")
+            .task { await check() }
+            .confirmationDialog("Forget \(forget?.name ?? "this computer")?", isPresented: Binding(
+                get: { forget != nil }, set: { if !$0 { forget = nil } }
+            ), titleVisibility: .visible) {
+                Button("Forget", role: .destructive) {
+                    if let h = forget {
+                        store.remove(h)
+                        if live.host?.id == h.id { live.select(store.hosts.first) }
+                    }
+                    forget = nil
+                }
+            } message: {
+                Text("This iPhone stops getting its updates. You can pair again any time.")
+            }
+        }
+    }
+
+    private func check() async {
+        notifications = await UNUserNotificationCenter.current().notificationSettings().authorizationStatus
+    }
+}

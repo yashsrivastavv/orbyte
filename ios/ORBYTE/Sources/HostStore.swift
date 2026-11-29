@@ -15,13 +15,17 @@ struct Host: Identifiable, Codable, Hashable {
 @MainActor
 final class HostStore: ObservableObject {
     @Published private(set) var hosts: [Host] = []
-    private let key = "orbyte.hosts"
+    nonisolated private static let key = "orbyte.hosts"
 
     init() {
-        if let data = UserDefaults.standard.data(forKey: key),
-           let saved = try? JSONDecoder().decode([Host].self, from: data) {
-            hosts = saved
-        }
+        hosts = HostStore.saved()
+    }
+
+    /// The saved computers, readable from any thread (background refresh).
+    nonisolated static func saved() -> [Host] {
+        guard let data = UserDefaults.standard.data(forKey: key),
+              let hosts = try? JSONDecoder().decode([Host].self, from: data) else { return [] }
+        return hosts
     }
 
     func add(_ host: Host, token: String) {
@@ -41,7 +45,7 @@ final class HostStore: ObservableObject {
 
     private func save() {
         if let data = try? JSONEncoder().encode(hosts) {
-            UserDefaults.standard.set(data, forKey: key)
+            UserDefaults.standard.set(data, forKey: HostStore.key)
         }
     }
 }

@@ -1,59 +1,140 @@
 import SwiftUI
 
-/// ORBYTE for iPhone: a thin client for the ORBYTE app on your computers.
-/// Pair by scanning the QR code in ORBYTE › Settings › Phone; each paired
-/// computer opens its phone app (what needs you, missions, plans) in a web
-/// view that carries the device token kept in the Keychain.
+/// ORBYTE for iPhone: a native client for the ORBYTE app on your computers.
+/// Pair by scanning the QR code in ORBYTE › Settings › Phone. The device
+/// token stays in the Keychain; the app talks to the computer's phone API.
 @main
 struct ORBYTEApp: App {
     @StateObject private var store = HostStore()
+    @StateObject private var live = Live()
+    @Environment(\.scenePhase) private var phase
 
     var body: some Scene {
         WindowGroup {
             RootView()
                 .environmentObject(store)
+                .environmentObject(live)
                 .tint(Color("AccentColor"))
+        }
+        .onChange(of: phase) { p in
+            switch p {
+            case .active: live.start()
+            case .background:
+                live.stop()
+                Notifier.schedule()
+            default: break
+            }
+        }
+        .backgroundTask(.appRefresh(Notifier.refreshID)) {
+            await Notifier.backgroundCheck()
         }
     }
 }
 
+enum Tab: Hashable { case inbox, crew, settings }
+
 struct RootView: View {
     @EnvironmentObject var store: HostStore
-    @State private var path: [Host] = []
-    @State private var scanning = false
+    @EnvironmentObject var live: Live
+    @State private var tab: Tab = .inbox
+    @State private var pairing = false
 
     var body: some View {
-        NavigationStack(path: $path) {
-            HostListView(scanning: $scanning)
-                .navigationDestination(for: Host.self) { host in
-                    HostScreen(host: host) {
-                        // The computer forgot this phone: drop it and scan again.
-                        store.remove(host)
-                        path.removeAll()
-                        scanning = true
-                    }
+        Group {
+            if store.hosts.isEmpty {
+                Welcome { pairing = true }
+            } else {
+                TabView(selection: $tab) {
+                    InboxView()
+                        .tabItem { Label("Needs you", systemImage: "tray.full.fill") }
+                        .badge(live.needs.count)
+                        .tag(Tab.inbox)
+                    CrewView()
+                        .tabItem { Label("Crew", systemImage: "person.3.fill") }
+                        .tag(Tab.crew)
+                    SettingsView(pairing: $pairing)
+                        .tabItem { Label("Settings", systemImage: "gearshape.fill") }
+                        .tag(Tab.settings)
                 }
+            }
         }
-        .sheet(isPresented: $scanning) {
+        .sheet(isPresented: $pairing) {
             PairSheet { host in
-                scanning = false
-                path = [host]
+                pairing = false
+                live.select(host)
+                tab = .inbox
+                Notifier.requestPermission()
             }
             .environmentObject(store)
         }
+        .alert("Pair again", isPresented: $live.unpaired) {
+            Button("Scan code") { pairing = true }
+            Button("Later", role: .cancel) {}
+        } message: {
+            Text("\(live.host?.name ?? "This computer") no longer knows this iPhone. Scan a new pairing code from ORBYTE › Settings › Phone.")
+        }
         .onAppear {
-            if store.hosts.count == 1, path.isEmpty {
-                path = [store.hosts[0]]
-            } else if store.hosts.isEmpty {
-                scanning = true
-            }
+            live.attach(store)
+            if live.host == nil { live.select(Live.preferred(in: store)) }
+            live.start()
         }
         .onOpenURL { url in
-            // orbyte://pair?url=<link> or a pasted pairing link
-            if let link = Pairing.link(from: url.absoluteString) {
-                Task {
-                    if let host = try? await Pairing.pair(link, store: store) { path = [host] }
+            // orbyte://pair?url=<link> or a pairing link opened with the app
+            guard let link = Pairing.link(from: url.absoluteString) else { return }
+            Task {
+                if let host = try? await Pairing.pair(link, store: store) {
+                    live.select(host)
+                    tab = .inbox
                 }
+            }
+        }
+    }
+}
+
+/// First run: nothing paired yet.
+private struct Welcome: View {
+    var onPair: () -> Void
+
+    var body: some View {
+        VStack(spacing: 22) {
+            Spacer()
+            Image(systemName: "sparkles")
+                .font(.system(size: 44, weight: .semibold))
+                .foregroundStyle(Color.accentColor)
+                .frame(width: 96, height: 96)
+                .background(Color.accentColor.opacity(0.14), in: RoundedRectangle(cornerRadius: 28, style: .continuous))
+            VStack(spacing: 8) {
+                Text("ORBYTE").font(.largeTitle.weight(.bold)).tracking(4)
+                Text("Your agent crew, in your pocket.").font(.title3).foregroundStyle(.secondary)
+            }
+            VStack(alignment: .leading, spacing: 14) {
+                Point(symbol: "hand.raised.fill", text: "Allow or deny what agents want to run")
+                Point(symbol: "list.bullet.rectangle", text: "Review and approve Core's plans")
+                Point(symbol: "bubble.left.and.bubble.right.fill", text: "Read and answer every agent's conversation")
+                Point(symbol: "arrow.triangle.pull", text: "Open PRs when they're ready to merge")
+            }
+            .padding(.top, 8)
+            Spacer()
+            VStack(spacing: 10) {
+                Button(action: onPair) {
+                    Label("Scan the pairing code", systemImage: "qrcode.viewfinder").frame(maxWidth: .infinity)
+                }
+                .buttonStyle(.borderedProminent)
+                .controlSize(.large)
+                Text("On your computer: ORBYTE › Settings › Phone › Turn on and pair")
+                    .font(.footnote).foregroundStyle(.secondary).multilineTextAlignment(.center)
+            }
+        }
+        .padding(28)
+    }
+
+    private struct Point: View {
+        var symbol: String
+        var text: String
+        var body: some View {
+            HStack(spacing: 14) {
+                Image(systemName: symbol).foregroundStyle(Color.accentColor).frame(width: 26)
+                Text(text).font(.body)
             }
         }
     }

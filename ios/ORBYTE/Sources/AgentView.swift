@@ -1,0 +1,297 @@
+import SwiftUI
+
+/// One agent's conversation: what it said, the tools it ran, and a box to
+/// talk to it. Permission prompts are answered from the bar at the bottom.
+struct AgentView: View {
+    @EnvironmentObject var live: Live
+    let agentID: String
+    let name: String
+
+    @State private var mission: Mission?
+    @State private var error: String?
+    @State private var draft = ""
+    @State private var sending = false
+    @State private var answering: String?
+    @State private var safari: URL?
+    @FocusState private var typing: Bool
+
+    private var agent: Agent? { mission?.agent }
+    private var needsPermission: Bool {
+        guard agent?.status == "needs_input" else { return false }
+        return mission?.activity == "blocked" || (mission?.attention ?? "").lowercased().contains("wants to use")
+    }
+
+    var body: some View {
+        ScrollViewReader { proxy in
+            ScrollView {
+                LazyVStack(alignment: .leading, spacing: 10) {
+                    if let mission { MissionHeader(mission: mission, safari: $safari) }
+                    if let error { ErrorBanner(text: error).padding(.horizontal, -16) }
+                    if let chat = mission?.chat, chat.isEmpty {
+                        Text("No conversation yet.").font(.subheadline).foregroundStyle(.secondary)
+                            .frame(maxWidth: .infinity).padding(.top, 40)
+                    }
+                    ForEach(Array((mission?.chat ?? []).enumerated()), id: \.offset) { _, item in
+                        ChatRow(item: item, agentName: name, role: agent?.role)
+                    }
+                    Color.clear.frame(height: 1).id("end")
+                }
+                .padding(.horizontal, 16)
+                .padding(.vertical, 12)
+            }
+            .scrollDismissesKeyboard(.interactively)
+            .background(Color(.systemGroupedBackground))
+            .onChange(of: mission?.chat.count ?? 0) { _ in
+                withAnimation { proxy.scrollTo("end", anchor: .bottom) }
+            }
+            .onChange(of: typing) { focused in
+                if focused { withAnimation { proxy.scrollTo("end", anchor: .bottom) } }
+            }
+        }
+        .safeAreaInset(edge: .bottom) { bottomBar }
+        .navigationTitle(name)
+        .navigationBarTitleDisplayMode(.inline)
+        .toolbar {
+            ToolbarItem(placement: .principal) {
+                VStack(spacing: 1) {
+                    Text(name).font(.headline)
+                    if let a = agent { Text(StatusInfo(a.status).label).font(.caption2).foregroundStyle(StatusInfo(a.status).color) }
+                }
+            }
+            if let pr = agent?.pr, let url = URL(string: pr.url) {
+                ToolbarItem(placement: .primaryAction) {
+                    Button { safari = url } label: { Label("Open PR", systemImage: "arrow.triangle.pull") }
+                }
+            }
+        }
+        .sheet(item: $safari) { SafariView(url: $0).ignoresSafeArea() }
+        .task(id: agentID) {
+            while !Task.isCancelled {
+                await load()
+                try? await Task.sleep(nanoseconds: 2_500_000_000)
+            }
+        }
+    }
+
+    // MARK: Bottom bar
+
+    @ViewBuilder private var bottomBar: some View {
+        VStack(spacing: 0) {
+            Divider()
+            if needsPermission {
+                VStack(alignment: .leading, spacing: 10) {
+                    Label(mission?.attention ?? "\(name) wants permission", systemImage: "hand.raised.fill")
+                        .font(.subheadline.weight(.medium))
+                        .foregroundStyle(.orange)
+                        .lineLimit(4)
+                    HStack(spacing: 8) {
+                        answer("Deny", "deny", role: .destructive, prominent: false)
+                        answer("Always", "always", prominent: false)
+                        answer("Allow", "allow", prominent: true)
+                    }
+                }
+                .padding(12)
+            } else {
+                HStack(alignment: .bottom, spacing: 8) {
+                    TextField(agent?.status == "needs_input" ? "Answer \(name)…" : "Message \(name)…", text: $draft, axis: .vertical)
+                        .lineLimit(1...6)
+                        .focused($typing)
+                        .padding(.horizontal, 14).padding(.vertical, 9)
+                        .background(Color(.secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 20, style: .continuous))
+                    Button { send() } label: {
+                        Image(systemName: sending ? "ellipsis.circle.fill" : "arrow.up.circle.fill")
+                            .font(.system(size: 32))
+                            .symbolRenderingMode(.hierarchical)
+                    }
+                    .disabled(draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || sending)
+                    .accessibilityLabel("Send")
+                }
+                .padding(.horizontal, 12).padding(.vertical, 8)
+            }
+        }
+        .background(.bar)
+    }
+
+    private func answer(_ title: String, _ choice: String, role: ButtonRole? = nil, prominent: Bool) -> some View {
+        Button(role: role) {
+            answering = choice
+            Task {
+                error = await live.act { try await $0.answer(agentID, choice: choice) }
+                answering = nil
+                await load()
+            }
+        } label: {
+            ZStack {
+                Text(title).opacity(answering == choice ? 0 : 1)
+                if answering == choice { ProgressView() }
+            }
+            .frame(maxWidth: .infinity)
+        }
+        .modifier(Prominence(prominent: prominent))
+        .controlSize(.large)
+        .disabled(answering != nil)
+    }
+
+    private func send() {
+        let text = draft.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !text.isEmpty else { return }
+        sending = true
+        Task {
+            error = await live.act { try await $0.send(agentID, text: text) }
+            if error == nil { draft = "" }
+            sending = false
+            await load()
+        }
+    }
+
+    private func load() async {
+        guard let api = live.api else { return }
+        do {
+            mission = try await api.mission(agentID)
+            error = nil
+        } catch is CancellationError {
+        } catch {
+            self.error = error.localizedDescription
+        }
+    }
+}
+
+private struct MissionHeader: View {
+    let mission: Mission
+    @Binding var safari: URL?
+
+    var body: some View {
+        Card {
+            HStack(spacing: 10) {
+                Avatar(name: mission.agent.name, role: mission.agent.role, size: 40)
+                VStack(alignment: .leading, spacing: 4) {
+                    HStack(spacing: 6) {
+                        Text(Role.label(mission.agent.role)).font(.subheadline.weight(.semibold))
+                        if let m = mission.agent.mission, !m.isEmpty { MissionTag(key: m) }
+                    }
+                    StatusPill(status: mission.agent.status)
+                }
+            }
+            if let t = mission.title, !t.isEmpty {
+                Text(t).font(.subheadline).foregroundStyle(.secondary).lineLimit(3)
+            }
+            if let pr = mission.agent.pr {
+                Button {
+                    if let u = URL(string: pr.url) { safari = u }
+                } label: {
+                    HStack(spacing: 8) {
+                        Image(systemName: "arrow.triangle.pull")
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text("#\(pr.number) \(pr.title)").font(.subheadline.weight(.medium)).lineLimit(2)
+                                .foregroundStyle(.primary)
+                            CIBadge(ci: pr.ci)
+                        }
+                        Spacer()
+                        Image(systemName: "arrow.up.right").font(.caption.weight(.bold)).foregroundStyle(.secondary)
+                    }
+                    .padding(10)
+                    .background(Color(.tertiarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+                }
+                .buttonStyle(.plain)
+            }
+        }
+        .padding(.bottom, 4)
+    }
+}
+
+/// One line of the conversation.
+struct ChatRow: View {
+    let item: ChatItem
+    let agentName: String
+    let role: String?
+    @State private var open = false
+
+    var body: some View {
+        switch item.kind {
+        case "user": user
+        case "assistant": assistant
+        case "tool": tool
+        default: note
+        }
+    }
+
+    private var user: some View {
+        let mine = (item.from ?? "You") == "You"
+        return VStack(alignment: .trailing, spacing: 3) {
+            if !mine, let from = item.from { Text(from).font(.caption2.weight(.semibold)).foregroundStyle(.secondary) }
+            Text(item.text ?? "")
+                .font(.body)
+                .textSelection(.enabled)
+                .padding(.horizontal, 13).padding(.vertical, 9)
+                .foregroundStyle(mine ? Color.white : Color.primary)
+                .background(mine ? Color.accentColor : Color(.tertiarySystemGroupedBackground),
+                            in: RoundedRectangle(cornerRadius: 18, style: .continuous))
+        }
+        .frame(maxWidth: .infinity, alignment: .trailing)
+        .padding(.leading, 48)
+    }
+
+    private var assistant: some View {
+        HStack(alignment: .top, spacing: 8) {
+            Avatar(name: agentName, role: role, size: 24)
+            MarkdownText(text: item.text ?? "")
+                .font(.body)
+                .textSelection(.enabled)
+                .frame(maxWidth: .infinity, alignment: .leading)
+        }
+        .padding(.vertical, 2)
+    }
+
+    private var tool: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            Button { withAnimation(.easeInOut(duration: 0.15)) { open.toggle() } } label: {
+                HStack(spacing: 8) {
+                    Image(systemName: icon).font(.caption.weight(.semibold))
+                        .foregroundStyle(item.error == true ? Color.red : Color.secondary)
+                        .frame(width: 16)
+                    Text(item.tool ?? "Tool").font(.caption.weight(.semibold)).foregroundStyle(.primary)
+                    Text(item.input ?? "").font(.caption.monospaced()).foregroundStyle(.secondary).lineLimit(1)
+                    Spacer(minLength: 0)
+                    if item.done != true { ProgressView().controlSize(.mini) }
+                    Image(systemName: "chevron.right").font(.caption2.weight(.bold)).foregroundStyle(.tertiary)
+                        .rotationEffect(.degrees(open ? 90 : 0))
+                }
+            }
+            .buttonStyle(.plain)
+            if open, let r = item.result, !r.isEmpty {
+                Text(r)
+                    .font(.caption2.monospaced())
+                    .foregroundStyle(item.error == true ? Color.red : Color.secondary)
+                    .textSelection(.enabled)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .padding(8)
+                    .background(Color(.tertiarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 8, style: .continuous))
+            }
+        }
+        .padding(.horizontal, 10).padding(.vertical, 7)
+        .background(Color(.secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+        .padding(.leading, 32)
+    }
+
+    private var icon: String {
+        switch item.tool ?? "" {
+        case "Bash": return "terminal"
+        case "Read": return "doc.text"
+        case "Edit", "MultiEdit", "Write": return "pencil"
+        case "Grep", "Glob": return "magnifyingglass"
+        case "WebFetch", "WebSearch": return "globe"
+        case "Task", "Agent": return "person.2"
+        case "TodoWrite": return "checklist"
+        default: return "wrench.and.screwdriver"
+        }
+    }
+
+    private var note: some View {
+        Text(item.text ?? "")
+            .font(.caption)
+            .foregroundStyle(.secondary)
+            .multilineTextAlignment(.center)
+            .frame(maxWidth: .infinity)
+            .padding(.vertical, 2)
+    }
+}

@@ -119,7 +119,7 @@ struct PairSheet: View {
                 .frame(height: 340)
                 .clipShape(RoundedRectangle(cornerRadius: 16))
 
-                Text("On your computer, open ORBYTE › Settings › Phone, press **Pair a phone**, and point the camera at the QR code.")
+                Text("On your computer, open ORBYTE › Settings › Phone, press **Turn on and pair**, and point the camera at the QR code.")
                     .font(.subheadline)
                     .foregroundStyle(.secondary)
                     .fixedSize(horizontal: false, vertical: true)
@@ -145,12 +145,9 @@ struct PairSheet: View {
             .navigationTitle("Pair with a computer")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
-                if !store.hosts.isEmpty {
-                    ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } }
-                }
+                ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } }
             }
         }
-        .interactiveDismissDisabled(store.hosts.isEmpty)
     }
 
     private func handle(_ text: String) {

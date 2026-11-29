@@ -9,7 +9,7 @@ options:
 settings:
   base:
     SWIFT_VERSION: "5.0"
-    MARKETING_VERSION: "0.2.0"
+    MARKETING_VERSION: "0.3.0"
     CURRENT_PROJECT_VERSION: "1"
 targets:
   ORBYTE:
@@ -28,6 +28,8 @@ targets:
           UIColorName: LaunchBackground
         UISupportedInterfaceOrientations: [UIInterfaceOrientationPortrait]
         UIUserInterfaceStyle: Automatic
+        UIBackgroundModes: [fetch]
+        BGTaskSchedulerPermittedIdentifiers: [dev.orbyte.refresh]
         NSCameraUsageDescription: ORBYTE uses the camera to scan the pairing QR code shown in Settings on your computer.
         NSLocalNetworkUsageDescription: ORBYTE connects to the ORBYTE app on your computer over your local network or Tailscale.
         NSAppTransportSecurity:
