@@ -1217,6 +1217,7 @@ async function openSettings() {
   $("settings").replaceChildren(h("div", { class: "set-wrap" }, h("p", { class: "meta" }, "Loading settings…")));
   try {
     settingsData = await api("GET", "/api/v1/settings");
+    try { phoneData = await api("GET", "/api/v1/phone"); } catch { phoneData = null; }
     renderSettings();
   } catch (e) {
     $("settings").replaceChildren(h("div", { class: "set-wrap" }, h("h1", {}, "Settings"), h("p", { class: "bad-tx" }, e.message)));
@@ -1224,6 +1225,42 @@ async function openSettings() {
 }
 
 function closeSettings() { showPage("board"); render(); }
+
+let phoneData = null;
+
+// The Phone section: the listener's address, pairing, and paired phones.
+function phoneSection(f, row, text, conn) {
+  const p = phoneData || { devices: [] };
+  const addr = text("s-remote", f.remote.addr, "100.64.0.5:7734", (x) => { f.remote.addr = x; });
+  const pairBox = h("div", { class: "pair-box", id: "pair-box", hidden: true });
+  const pairBtn = h("button", { class: "btn", type: "button" }, "Pair a phone");
+  pairBtn.addEventListener("click", async () => {
+    try {
+      const x = await api("POST", "/api/v1/phone/pair", {});
+      pairBox.hidden = false;
+      pairBox.replaceChildren(
+        h("span", { class: "meta" }, "On your phone, open this link (it works once, for 10 minutes):"),
+        h("code", { class: "code pair-link" }, x.url),
+        h("span", { class: "meta" }, "Or open ", h("code", {}, p.url), " and enter the code"),
+        h("span", { class: "pair-code mono" }, x.code));
+    } catch (e) { flash(e.message, true); }
+  });
+  const devices = (p.devices || []).map((d) => h("div", { class: "set-row" },
+    h("div", { class: "lbl" }, h("span", {}, d.name), h("span", { class: "meta" }, "Paired " + clock(d.created) + " · last seen " + ago(d.lastSeen) + " ago")),
+    h("div", { class: "ctl inline" }, h("button", { class: "btn", type: "button", onclick: async () => {
+      try { phoneData = await api("DELETE", "/api/v1/phone/devices/" + encodeURIComponent(d.id)); renderSettings(); flash(d.name + " removed"); } catch (e) { flash(e.message, true); }
+    } }, "Remove"))));
+  const status = p.listening
+    ? conn(true, "Phone app on", [h("code", {}, p.url), " · open it on a phone on the same Tailscale network or Wi-Fi"])
+    : conn(false, "Phone app off", [p.error ? p.error : "Set the address below to the computer's Tailscale (or Wi-Fi) address and a port, save, and restart ORBYTE."]);
+  return h("section", { class: "set-sec", "aria-labelledby": "s-phone-h" },
+    h("header", {}, h("h2", { id: "s-phone-h" }, "Phone"), h("span", { class: "meta" }, "Answer agents, review plans and open merges from your phone. Only paired phones get in.")),
+    status,
+    row("s-remote", "Address", "Where the phone app listens: this computer's Tailscale address is best (traffic stays encrypted). Never 0.0.0.0. Takes effect on restart.", addr, "remote.addr"),
+    p.listening ? h("div", { class: "set-row" }, h("div", { class: "lbl" }, h("span", {}, "Pair a phone"), h("span", { class: "meta" }, "Makes a one-time code. Pushes from ntfy then open the right mission.")),
+      h("div", { class: "ctl" }, pairBtn, pairBox)) : null,
+    ...devices);
+}
 
 function renderSettings(savedNote) {
   const v = settingsData;
@@ -1377,7 +1414,7 @@ function renderSettings(savedNote) {
     } catch (e) { status.textContent = e.message; status.className = "meta bad-tx"; saveBtn.disabled = false; }
   });
 
-  const restartLabels = { "jira.url": "Jira site", "jira.email": "Jira email", "jira.jql": "Jira tickets", "jira.startStatus": "Jira status", gitlabUrl: "GitLab address", githubApiUrl: "GitHub Enterprise API", coreAutostart: "Start Core" };
+  const restartLabels = { "jira.url": "Jira site", "jira.email": "Jira email", "jira.jql": "Jira tickets", "jira.startStatus": "Jira status", gitlabUrl: "GitLab address", githubApiUrl: "GitHub Enterprise API", coreAutostart: "Start Core", "remote.addr": "Phone address" };
   const restart = (v.restart || []).length ? h("div", { class: "restart-note", role: "status" },
     h("span", {}, "Saved changes to " + v.restart.map((k) => restartLabels[k] || k).join(", ") + " take effect when ORBYTE restarts. Running agents keep working."),
     h("button", { class: "btn", type: "button", onclick: restartDaemon }, "Restart ORBYTE")) : null;
@@ -1385,7 +1422,7 @@ function renderSettings(savedNote) {
   $("settings").replaceChildren(h("div", { class: "set-wrap" },
     h("nav", { class: "crumbs", "aria-label": "Breadcrumb" }, h("button", { class: "crumb-link", type: "button", onclick: closeSettings }, "Missions"), h("span", { "aria-hidden": "true" }, "/"), h("span", { "aria-current": "page" }, "Settings")),
     h("h1", {}, "Settings"),
-    restart, agents, repos, jira, hosts, notes, look,
+    restart, agents, repos, jira, hosts, notes, phoneSection(f, row, text, conn), look,
     h("div", { class: "set-bar" }, status, h("button", { class: "btn", type: "button", onclick: closeSettings }, "Done"), saveBtn)));
 }
 

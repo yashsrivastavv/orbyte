@@ -11,6 +11,7 @@ import (
 	"net"
 	"net/http"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/yashsrivastavv/orbyte/internal/agent/claudecode"
@@ -82,6 +83,14 @@ type Server struct {
 	chats  chatCache
 	alerts alertFeed
 	intake intake
+
+	// PhoneDir holds the paired phones (phones.json); "" keeps none.
+	PhoneDir  string
+	phone     phoneAuth
+	phoneMu   sync.Mutex
+	phoneAddr string
+	phoneUp   bool
+	phoneErr  string
 
 	// Notifier sends desktop and phone notifications; nil sends none.
 	Notifier *notify.Notifier
@@ -501,6 +510,7 @@ func (s *Server) Handler() http.Handler {
 	s.planRoutes(mux)
 	s.settingsRoutes(mux)
 	s.chatRoutes(mux)
+	s.phoneRoutes(mux)
 	if s.UI != nil {
 		mux.Handle("GET /", s.UI)
 	}

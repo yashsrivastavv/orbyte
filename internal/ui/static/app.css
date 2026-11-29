@@ -410,3 +410,7 @@ html.glass .main, html.glass .mission, html.glass .settings-page { background: v
 .core-card .btn { width: 100%; }
 .side-nav .side-btn { margin: 0; }
 .m-title h2 { display: flex; align-items: center; gap: 12px; }
+
+.pair-box { display: flex; flex-direction: column; gap: 6px; margin-top: 8px; padding: 12px; border: 1px solid var(--line); border-radius: 10px; background: var(--bg); }
+.pair-link { overflow-wrap: anywhere; user-select: all; }
+.pair-code { font-size: 22px; letter-spacing: .12em; color: var(--tx); user-select: all; }

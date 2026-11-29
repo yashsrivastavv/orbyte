@@ -52,13 +52,13 @@ agent that already did the work.
 **Your code stays safe.** Every agent works in its own git worktree and branch. ORBYTE never deletes a
 worktree with uncommitted changes and never types into an agent that is waiting for you.
 
-**One list of what needs you.** Plans to approve, permission requests and PRs to merge land in one
-"Needs you" list in the app today, and on your phone later *(Phase 3)*.
+**One list of what needs you, on your phone too.** Plans to approve, permission requests and PRs to
+merge land in one "Needs you" list, with desktop and phone notifications when something new arrives.
 
 <p align="center">
-  <img src="assets/mobile.png" alt="ORBYTE mobile: a Needs you list with approve plan, allow and merge actions, and a mission in QA hands" width="80%">
+  <img src="assets/ui-phone.png" alt="ORBYTE on a phone, four screens: Needs you with a PR to merge, a plan to review and a permission request; Bolt's permission prompt with Deny, Allow always and Allow once; Anvil's conversation; and Core's plan for PAY-151 with Approve and start" width="100%">
 </p>
-<p align="center"><sub>Design preview of the phone app: everything waiting on you, and who holds each mission.</sub></p>
+<p align="center"><sub>The phone app: what needs you, answering a permission prompt, an agent's conversation, and a plan to approve.</sub></p>
 
 <p align="center">
   <img src="assets/ui-mission.png" alt="Mission PAY-147 in the dark theme: Anvil's live Claude Code terminal fixing a failing CI run, the pipeline from Plan to Merge with CI failing and sent back, and the hand-offs between Anvil, Lens and ORBYTE" width="100%">
@@ -407,6 +407,25 @@ marked `allow_failure` or cancelled checks do not count as failures.
   Display status is derived from facts at read time and never stored.
 - A reaper probes tmux every 5 s. A failed probe is recorded, never treated as a dead agent.
 
+## Phone
+
+The phone app answers agents, reviews plans and opens merges without the laptop. It is a second,
+separate listener on an address of your private network; the loopback API stays as it is.
+
+1. Put the computer and phone on the same [Tailscale](https://tailscale.com) network (best: traffic
+   is encrypted and the address is reachable anywhere) or the same Wi-Fi.
+2. In Settings › Phone, set **Address** to the computer's Tailscale address and a port, such as
+   `100.64.0.5:7734` (or `ORBYTE_REMOTE_ADDR`), save, and restart ORBYTE. It never listens on
+   `0.0.0.0`.
+3. Press **Pair a phone** and open the one-time link it shows on your phone (or enter the code).
+   Add the page to your home screen for an app icon.
+
+Every request from the phone needs the device cookie it got when pairing; a code works once, for 10
+minutes, and is spent after five wrong guesses. Settings lists paired phones and removes them. The
+phone can only see what needs you and the crew, read agents' conversations, answer permission
+prompts, message an agent, and approve or revise a plan; merging opens the PR on GitHub or GitLab.
+On plain Wi-Fi the connection is not encrypted, so prefer Tailscale.
+
 ## Notifications
 
 ORBYTE tells you when an agent needs you (with what it wants, such as `Wants to use Bash: make
@@ -459,6 +478,7 @@ addresses and Start Core apply when ORBYTE restarts (Settings has a Restart butt
 | `ORBYTE_NOTIFY_DESKTOP` | on | `0`: no desktop notifications |
 | `ORBYTE_NTFY_URL` | off | ntfy topic URL for phone pushes, e.g. `https://ntfy.sh/<secret-topic>` |
 | `ORBYTE_NTFY_TOKEN` | | access token for a protected ntfy topic |
+| `ORBYTE_REMOTE_ADDR` | off | phone app address, e.g. `100.64.0.5:7734` (a Tailscale address) |
 | `ORBYTE_GITLAB_URL` | `https://gitlab.com` | your GitLab instance (self-hosted supported) |
 | `ORBYTE_GITLAB_TOKEN` | `GITLAB_TOKEN` | GitLab personal or project access token, scope `api` |
 | `ORBYTE_GITHUB_TOKEN` | `GH_TOKEN`, `GITHUB_TOKEN` | GitHub token |
@@ -474,8 +494,8 @@ addresses and Start Core apply when ORBYTE restarts (Settings has a Restart butt
 | --- | --- | --- |
 | 0 · Foundations | Daemon, CLI, worktree per agent, Claude Code in tmux, hooks | Done |
 | 1 · Jira to PR | Jira intake, PRs/MRs on GitHub and GitLab, CI failures routed back to the agent, Core planner you approve, SQLite | In progress (all but SQLite done) |
-| 2 · Crew + review | Review and QA agents, PR comments and conflicts routed back, desktop UI, native macOS window, cost per mission | In progress (agents, feedback, UI done) |
-| 3 · Phone | Approve plans and merges from your phone, push notifications | Planned |
+| 2 · Crew + review | Review and QA agents, PR comments and conflicts routed back, desktop UI, native macOS and Linux apps, cost per mission | Done |
+| 3 · Phone | Approve plans and merges from your phone, push notifications | Done (phone app over Tailscale, ntfy pushes, desktop notifications) |
 | 4 · QA hands | Preview environment per mission, QA agent writes and runs e2e tests, multi-repo missions | Planned |
 | 5 · Launch | Installer, docs, demo | Started (release builds for Linux and macOS, CI) |
 

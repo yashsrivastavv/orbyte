@@ -6,10 +6,14 @@ import (
 	"embed"
 	"io/fs"
 	"net/http"
+	"strings"
 )
 
 //go:embed static
 var files embed.FS
+
+//go:embed phone
+var phoneFiles embed.FS
 
 // Handler serves index.html at "/" and the other static files by name.
 func Handler() http.Handler {
@@ -29,4 +33,30 @@ func Handler() http.Handler {
 func Icon() []byte {
 	b, _ := files.ReadFile("static/logo.svg")
 	return b
+}
+
+// PhoneHandler serves the phone app's files, with the fonts and logo shared
+// with the desktop board.
+func PhoneHandler() http.Handler {
+	phone, err := fs.Sub(phoneFiles, "phone")
+	if err != nil {
+		panic(err)
+	}
+	static, err := fs.Sub(files, "static")
+	if err != nil {
+		panic(err)
+	}
+	phoneServer := http.FileServer(http.FS(phone))
+	shared := http.FileServer(http.FS(static))
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		p := r.URL.Path
+		if strings.HasPrefix(p, "/fonts/") || p == "/mark.svg" || p == "/logo.svg" {
+			shared.ServeHTTP(w, r)
+			return
+		}
+		if p == "/manifest.json" {
+			w.Header().Set("Content-Type", "application/manifest+json")
+		}
+		phoneServer.ServeHTTP(w, r)
+	})
 }

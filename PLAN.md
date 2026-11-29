@@ -156,11 +156,11 @@ Phase 0–2
 
 Phase 3 · Phone
 - [x] Desktop notifications when something needs you (macOS and Linux)
-- [ ] Remote access: a second, authenticated listener (pairing code, token), reachable over
+- [x] Remote access: a second, authenticated listener (pairing code, token), reachable over
       Tailscale or similar; the loopback API stays as it is
-- [ ] Phone screens from the canvas (Inbox, Mission, Merge) on that listener
+- [x] Phone screens from the canvas (Inbox, Mission, Plan; merge opens the PR) on that listener
 - [x] Push notifications (ntfy) for needs-you, plans to review, ready-to-merge and stopped agents
-- [ ] Approve plans, answer permission prompts and open the merge from the phone
+- [x] Approve plans, answer permission prompts and open the merge from the phone
 
 Phase 4 · QA hands
 - [ ] Preview environment per mission (docker compose, a free port per mission, torn down on merge)
