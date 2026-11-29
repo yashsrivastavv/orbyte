@@ -107,8 +107,12 @@ struct PairSheet: View {
         NavigationStack {
             VStack(spacing: 16) {
                 ZStack {
-                    QRScanner(onCode: handle, onError: { error = $0 })
-                        .id(scanKey)
+                    if Demo.on {
+                        DemoCamera()
+                    } else {
+                        QRScanner(onCode: handle, onError: { error = $0 })
+                            .id(scanKey)
+                    }
                     RoundedRectangle(cornerRadius: 20)
                         .strokeBorder(.white.opacity(0.85), lineWidth: 3)
                         .frame(width: 230, height: 230)

@@ -132,7 +132,7 @@ struct API {
     private struct ErrorBody: Decodable { var error: String? }
 
     private func request(_ method: String, _ path: String, body: [String: String]? = nil) async throws -> Data {
-        if host.baseURL.host == Demo.hostName {
+        if Demo.isDemo(host) {
             try await Task.sleep(nanoseconds: 150_000_000)
             return Demo.respond(method, path)
         }

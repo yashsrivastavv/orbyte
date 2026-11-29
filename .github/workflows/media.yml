@@ -1,0 +1,104 @@
+name: iPhone media
+# Full-size iPhone screenshots (dark and light) and a demo recording, made in
+# the iOS Simulator from the app's demo mode, pushed to the "media" branch.
+# Run it from the Actions tab (or: gh workflow run media.yml).
+on:
+  workflow_dispatch:
+permissions:
+  contents: write
+jobs:
+  media:
+    runs-on: macos-latest
+    timeout-minutes: 45
+    defaults:
+      run:
+        working-directory: ios/ORBYTE
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install tools
+        run: brew install xcodegen ffmpeg
+      - name: Pick and boot an iPhone simulator
+        run: |
+          xcodegen generate
+          UDID=$(xcrun simctl list devices available -j | python3 -c '
+          import json, sys
+          devs = json.load(sys.stdin)["devices"]
+          phones = [d for rt in sorted(devs, reverse=True) if "iOS" in rt for d in devs[rt] if d["name"].startswith("iPhone")]
+          best = [d for want in ("iPhone 16 Pro", "iPhone 17 Pro") for d in phones if d["name"] == want] or phones
+          print(best[0]["udid"], best[0]["name"], file=sys.stderr)
+          print(best[0]["udid"])')
+          echo "UDID=$UDID" >> "$GITHUB_ENV"
+          xcrun simctl boot "$UDID"
+          xcrun simctl bootstatus "$UDID" -b > /dev/null
+      - name: Build
+        run: |
+          set -o pipefail
+          xcodebuild -project ORBYTE.xcodeproj -scheme ORBYTE -destination "id=$UDID" -derivedDataPath dd \
+            CODE_SIGN_IDENTITY=- CODE_SIGN_STYLE=Manual DEVELOPMENT_TEAM= build-for-testing 2>&1 \
+            | grep -E "error:|BUILD|TEST BUILD"
+          xcrun simctl install "$UDID" dd/Build/Products/Debug-iphonesimulator/ORBYTE.app
+          xcrun simctl status_bar "$UDID" override --time 9:41 --batteryState charged --batteryLevel 100 \
+            --wifiBars 3 --cellularMode active --cellularBars 4 --operatorName "" || true
+      - name: Screenshots
+        run: |
+          shot() {
+            out=$1; shift
+            xcrun simctl launch --terminate-running-process "$UDID" com.yashsrivastavv.orbyte -demo "$@" > /dev/null
+            sleep 7
+            xcrun simctl io "$UDID" screenshot --type=png "$out" > /dev/null
+          }
+          for theme in dark light; do
+            xcrun simctl ui "$UDID" appearance "$theme"
+            d=../../media/iphone/$theme
+            mkdir -p "$d"
+            shot "$d/1-needs-you.png" -few
+            shot "$d/2-agent-permission.png" -open agent:s-bolt:Bolt
+            shot "$d/3-plan.png" -open plan:PAY-151
+            shot "$d/4-crew.png" -tab crew
+            shot "$d/5-pairing.png" -tab pair
+            shot "$d/6-computers.png" -tab settings
+            shot "$d/extra-needs-you-long.png"
+          done
+      - name: Computer switcher and recordings
+        run: |
+          test_run() { # theme test
+            xcodebuild -project ORBYTE.xcodeproj -scheme ORBYTE -destination "id=$UDID" -derivedDataPath dd \
+              -only-testing:"ORBYTEUITests/DemoFlowTests/$2" -resultBundlePath "results-$1-$2.xcresult" \
+              test-without-building 2>&1 | grep -E "Test Case|error|TEST" || true
+          }
+          for theme in dark light; do
+            xcrun simctl ui "$UDID" appearance "$theme"
+            d=../../media/iphone/$theme
+            test_run "$theme" testComputers
+            rm -rf att && mkdir att
+            if xcrun xcresulttool export attachments --path "results-$theme-testComputers.xcresult" --output-path att; then
+              python3 - "$d" <<'EOF'
+          import json, os, shutil, sys
+          dest = sys.argv[1]
+          for test in json.load(open("att/manifest.json")):
+              for a in test.get("attachments", []):
+                  name = a.get("suggestedHumanReadableName", "")
+                  for want in ("computers-menu", "computers-settings"):
+                      if name.startswith(want):
+                          shutil.copy(os.path.join("att", a["exportedFileName"]), os.path.join(dest, f"6-{want}.png"))
+          EOF
+            fi
+            xcrun simctl io "$UDID" recordVideo --codec=h264 --force "../../media/iphone/demo-$theme.mov" &
+            REC=$!
+            sleep 2
+            test_run "$theme" testFlow
+            sleep 1
+            kill -INT "$REC"; wait "$REC" || true
+            ffmpeg -loglevel error -y -i "../../media/iphone/demo-$theme.mov" -vf "scale=600:-2,fps=30" \
+              -c:v libx264 -pix_fmt yuv420p -crf 26 -movflags +faststart -an "../../media/iphone/demo-$theme-600w.mp4"
+          done
+          ls -lR ../../media
+      - name: Push to the media branch
+        working-directory: media
+        run: |
+          git init -q
+          git checkout -q -b media
+          git add .
+          git -c user.name="github-actions[bot]" -c user.email="41898282+github-actions[bot]@users.noreply.github.com" \
+            commit -qm "iPhone screenshots and demo recording from ${GITHUB_SHA::7}"
+          git push -qf "https://x-access-token:${{ github.token }}@github.com/${{ github.repository }}.git" media

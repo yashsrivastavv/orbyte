@@ -75,9 +75,12 @@ struct RootView: View {
         }
         .onAppear {
             if Demo.on {
-                if store.hosts.isEmpty { store.add(Demo.host, token: "demo") }
+                for h in Demo.hosts where !store.hosts.contains(where: { $0.id == h.id }) {
+                    store.add(h, token: "demo")
+                }
                 tab = Demo.tab
                 live.pendingRoute = Demo.route
+                if Demo.pairing { pairing = true }
             }
             live.attach(store)
             if live.host == nil { live.select(Live.preferred(in: store)) }

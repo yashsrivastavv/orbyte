@@ -46,3 +46,25 @@ targets:
         ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME: AccentColor
         CODE_SIGN_STYLE: Automatic
         GENERATE_INFOPLIST_FILE: NO
+  ORBYTEUITests:
+    type: bundle.ui-testing
+    platform: iOS
+    sources:
+      - UITests
+    dependencies:
+      - target: ORBYTE
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.yashsrivastavv.orbyte.uitests
+        GENERATE_INFOPLIST_FILE: YES
+        TEST_TARGET_NAME: ORBYTE
+        TARGETED_DEVICE_FAMILY: "1"
+schemes:
+  ORBYTE:
+    build:
+      targets:
+        ORBYTE: all
+        ORBYTEUITests: [test]
+    test:
+      targets:
+        - ORBYTEUITests

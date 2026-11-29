@@ -18,7 +18,7 @@ final class Live: ObservableObject {
     private var loop: Task<Void, Never>?
 
     var api: API? {
-        guard let host, let token = store?.token(for: host) ?? (host.id == Demo.host.id ? "demo" : nil) else { return nil }
+        guard let host, let token = store?.token(for: host) ?? (Demo.isDemo(host) ? "demo" : nil) else { return nil }
         return API(host: host, token: token)
     }
 
