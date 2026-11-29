@@ -156,7 +156,7 @@ struct AgentView: View {
             .frame(maxWidth: .infinity)
         }
         .modifier(Prominence(prominent: prominent))
-        .tint(choice == "deny" ? Color.red : Color("AccentColor"))
+        .tint(choice == "deny" ? Color.red : prominent ? Color("AccentColor") : Color(.label))
         .controlSize(.large)
         .disabled(answering != nil)
     }
@@ -212,7 +212,7 @@ private struct MissionHeader: View {
                         Image(systemName: "arrow.triangle.pull")
                         VStack(alignment: .leading, spacing: 2) {
                             Text("#\(pr.number) \(pr.title)").font(.subheadline.weight(.medium)).lineLimit(2)
-                                .foregroundStyle(.primary)
+                                .foregroundStyle(Color.primary)
                             CIBadge(ci: pr.ci)
                         }
                         Spacer()
@@ -322,7 +322,7 @@ struct ChatRow: View {
                     Image(systemName: icon).font(.caption.weight(.semibold))
                         .foregroundStyle(item.error == true ? Color.red : Color.secondary)
                         .frame(width: 16)
-                    Text(item.tool ?? "Tool").font(.caption.weight(.semibold)).foregroundStyle(.primary)
+                    Text(item.tool ?? "Tool").font(.caption.weight(.semibold)).foregroundStyle(Color.primary)
                     Text(item.input ?? "").font(.caption.monospaced()).foregroundStyle(.secondary).lineLimit(1)
                     Spacer(minLength: 0)
                     if item.done != true { ProgressView().controlSize(.mini) }

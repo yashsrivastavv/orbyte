@@ -95,6 +95,7 @@ struct SignOffView: View {
                         .frame(maxWidth: .infinity)
                     }
                     .buttonStyle(.bordered)
+                    .tint(Color(.label))
                 }
                 .controlSize(.large)
                 .disabled(busy != nil)

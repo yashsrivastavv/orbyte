@@ -8,6 +8,7 @@ struct SettingsView: View {
     @Binding var pairing: Bool
     @State private var notifications: UNAuthorizationStatus = .notDetermined
     @State private var forget: Host?
+    @AppStorage("orbyte.appearance") private var appearance = "system"
 
     var body: some View {
         NavigationStack {
@@ -18,13 +19,13 @@ struct SettingsView: View {
                             HStack(spacing: 12) {
                                 Image(systemName: "laptopcomputer")
                                     .font(.title3)
-                                    .foregroundStyle(Color.accentColor)
+                                    .foregroundStyle(Color.secondary)
                                     .frame(width: 32)
                                 VStack(alignment: .leading, spacing: 2) {
-                                    Text(h.name).font(.body.weight(.medium)).foregroundStyle(.primary)
-                                    Text(h.baseURL.absoluteString).font(.caption.monospaced()).foregroundStyle(.secondary)
+                                    Text(h.name).font(.body.weight(.medium)).foregroundStyle(Color.primary)
+                                    Text(h.baseURL.absoluteString).font(.caption.monospaced()).foregroundStyle(Color.secondary)
                                     Text("Paired \(h.paired.formatted(date: .abbreviated, time: .omitted))")
-                                        .font(.caption2).foregroundStyle(.secondary)
+                                        .font(.caption2).foregroundStyle(Color.secondary)
                                 }
                                 Spacer()
                                 if h.id == live.host?.id {
@@ -34,9 +35,14 @@ struct SettingsView: View {
                         }
                         .swipeActions {
                             Button("Forget", role: .destructive) { forget = h }
+                                .tint(.red)
                         }
                     }
-                    Button { pairing = true } label: { Label("Pair a computer", systemImage: "qrcode.viewfinder") }
+                    Button { pairing = true } label: {
+                        Label { Text("Pair a computer").foregroundStyle(Color.primary) } icon: {
+                            Image(systemName: "qrcode.viewfinder").foregroundStyle(Color.accentColor)
+                        }
+                    }
                 } header: {
                     Text("Computers")
                 } footer: {
@@ -63,10 +69,27 @@ struct SettingsView: View {
                     Text("iOS checks your computers now and then in the background and tells you what's new. For instant alerts, also set up ntfy on the computer (README › Notifications).")
                 }
 
+                Section {
+                    Picker("Appearance", selection: $appearance) {
+                        Text("System").tag("system")
+                        Text("Light").tag("light")
+                        Text("Dark").tag("dark")
+                    }
+                    .pickerStyle(.segmented)
+                } header: {
+                    Text("Appearance")
+                }
+
                 Section("About") {
                     LabeledContent("Version", value: Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "")
                     Link(destination: URL(string: "https://github.com/yashsrivastavv/orbyte")!) {
-                        Label("ORBYTE on GitHub", systemImage: "chevron.left.forwardslash.chevron.right")
+                        HStack {
+                            Label { Text("ORBYTE on GitHub").foregroundStyle(Color.primary) } icon: {
+                                Image(systemName: "chevron.left.forwardslash.chevron.right").foregroundStyle(Color.secondary)
+                            }
+                            Spacer()
+                            Image(systemName: "arrow.up.right").font(.caption.weight(.semibold)).foregroundStyle(Color.secondary)
+                        }
                     }
                 }
             }

@@ -54,7 +54,7 @@ struct PRsView: View {
                         } label: {
                             HStack(spacing: 6) {
                                 Text("Project").foregroundStyle(.secondary)
-                                Text(project ?? "All projects").fontWeight(.semibold).foregroundStyle(.primary)
+                                Text(project ?? "All projects").fontWeight(.semibold).foregroundStyle(Color.primary)
                                 Image(systemName: "chevron.up.chevron.down").font(.caption.weight(.semibold)).foregroundStyle(.secondary)
                             }
                             .font(.subheadline)
@@ -145,7 +145,7 @@ struct PRRow: View {
                     .frame(width: 24)
                     .padding(.top, 2)
                 VStack(alignment: .leading, spacing: 5) {
-                    Text(pr.title).font(.body.weight(.medium)).foregroundStyle(.primary).multilineTextAlignment(.leading)
+                    Text(pr.title).font(.body.weight(.medium)).foregroundStyle(Color.primary).multilineTextAlignment(.leading)
                     HStack(spacing: 6) {
                         Text(pr.ref).font(.subheadline.monospacedDigit())
                         if showProject { Text("· \(pr.repo)").lineLimit(1) }

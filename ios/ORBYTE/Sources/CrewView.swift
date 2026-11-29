@@ -108,7 +108,7 @@ struct HostSwitcher: View {
                     .frame(maxWidth: 160, alignment: .leading)
                 if store.hosts.count > 1 { Image(systemName: "chevron.down").font(.caption2.weight(.bold)) }
             }
-            .foregroundStyle(.primary)
+            .foregroundStyle(Color.primary)
         }
         .disabled(store.hosts.count < 2)
         .accessibilityLabel("Computer: \(live.host?.name ?? "none")")
@@ -135,7 +135,7 @@ struct ProjectHeader: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 2) {
-            Text(name).font(.subheadline.weight(.semibold)).foregroundStyle(.primary).textCase(nil)
+            Text(name).font(.subheadline.weight(.semibold)).foregroundStyle(Color.primary).textCase(nil)
             Text(summary).font(.caption).foregroundStyle(.secondary).textCase(nil)
         }
         .padding(.bottom, 2)

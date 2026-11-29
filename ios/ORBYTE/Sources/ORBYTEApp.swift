@@ -8,6 +8,7 @@ struct ORBYTEApp: App {
     @StateObject private var store = HostStore()
     @StateObject private var live = Live()
     @Environment(\.scenePhase) private var phase
+    @AppStorage("orbyte.appearance") private var appearance = "system"
 
     var body: some Scene {
         WindowGroup {
@@ -15,6 +16,7 @@ struct ORBYTEApp: App {
                 .environmentObject(store)
                 .environmentObject(live)
                 .tint(Color("AccentColor"))
+                .preferredColorScheme(appearance == "light" ? .light : appearance == "dark" ? .dark : nil)
         }
         .onChange(of: phase) { p in
             switch p {

@@ -68,6 +68,7 @@ struct PlanView: View {
                     .controlSize(.large)
                     Button { revising = true } label: { Text("Ask for changes").frame(maxWidth: .infinity) }
                         .buttonStyle(.bordered)
+                        .tint(Color(.label))
                         .controlSize(.large)
                 }
                 .disabled(approving || sendingFeedback)
@@ -162,7 +163,7 @@ private struct TaskRow: View {
                 HStack(alignment: .top, spacing: 10) {
                     Avatar(name: Role.label(task.role), role: task.role, size: 28)
                     VStack(alignment: .leading, spacing: 3) {
-                        Text(task.title).font(.subheadline.weight(.medium)).foregroundStyle(.primary)
+                        Text(task.title).font(.subheadline.weight(.medium)).foregroundStyle(Color.primary)
                         HStack(spacing: 6) {
                             Text("\(index) · \(Role.label(task.role))").font(.caption).foregroundStyle(.secondary)
                             if !after.isEmpty {

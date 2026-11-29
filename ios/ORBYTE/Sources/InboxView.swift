@@ -157,7 +157,7 @@ struct NeedCard: View {
             .controlSize(.large)
         case "merge":
             HStack(spacing: 8) {
-                Button { open() } label: { Text("Conversation").frame(maxWidth: .infinity) }.buttonStyle(.bordered)
+                Button { open() } label: { Text("Conversation").frame(maxWidth: .infinity) }.buttonStyle(.bordered).tint(Color(.label))
                 Button {
                     if let s = item.pr?.url, let u = URL(string: s) { safari = WebLink(url: u) }
                 } label: { Label("Open PR", systemImage: "arrow.up.right").frame(maxWidth: .infinity) }
@@ -188,7 +188,7 @@ struct NeedCard: View {
             .frame(maxWidth: .infinity)
         }
         .modifier(Prominence(prominent: prominent))
-        .tint(choice == "deny" ? Color.red : Color("AccentColor"))
+        .tint(choice == "deny" ? Color.red : prominent ? Color("AccentColor") : Color(.label))
         .controlSize(.large)
         .disabled(busy != nil)
     }
