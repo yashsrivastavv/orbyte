@@ -24,3 +24,9 @@ func Handler() http.Handler {
 		fileServer.ServeHTTP(w, r)
 	})
 }
+
+// Icon is ORBYTE's logo as SVG, for the Linux desktop entry.
+func Icon() []byte {
+	b, _ := files.ReadFile("static/logo.svg")
+	return b
+}

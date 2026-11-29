@@ -62,6 +62,9 @@ type Server struct {
 	CodeHosts []string
 	// Shutdown, when set, stops the daemon (POST /api/v1/shutdown).
 	Shutdown func()
+	// Restart, when set, stops the daemon and starts it again in the same
+	// process (POST /api/v1/restart), so it keeps its environment.
+	Restart func()
 	// JiraToken lets Settings test a Jira site and email without a restart.
 	JiraToken string
 	// Connections and StartedWith feed the Settings page.
@@ -466,6 +469,14 @@ func (s *Server) Handler() http.Handler {
 			return
 		}
 		writeJSON(w, 200, s.dto(x))
+	})
+	mux.HandleFunc("POST /api/v1/restart", func(w http.ResponseWriter, r *http.Request) {
+		if s.Restart == nil {
+			writeErr(w, errors.New("restart is not available"))
+			return
+		}
+		writeJSON(w, 200, map[string]string{"status": "restarting"})
+		go s.Restart()
 	})
 	mux.HandleFunc("POST /api/v1/shutdown", func(w http.ResponseWriter, r *http.Request) {
 		if s.Shutdown == nil {

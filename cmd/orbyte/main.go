@@ -45,7 +45,9 @@ const usage = `ORBYTE: a crew of Claude Code agents, each in its own worktree.
 Usage:
   orbyte setup [--force]               one-time: check tools, trust the worktree folder in Claude
   orbyte start                         run the daemon (foreground)
-  orbyte ui                            open the mission board (http://127.0.0.1:7733)
+  orbyte ui                            open the mission board (http://127.0.0.1:7733) in your browser
+  orbyte app                           open ORBYTE in a window of its own, starting the daemon if needed
+  orbyte install-app [--autostart]     Linux: add ORBYTE to the app menu (--remove takes it out)
   orbyte stop                          stop the daemon (agents keep running in tmux)
   orbyte core start [--fresh]          start Core, the orchestrator you talk to (it keeps its last
                                        conversation; --fresh starts it with none)
@@ -121,6 +123,12 @@ func run(args []string) error {
 	}
 	if cmd == "setup" {
 		return runSetup(cfg, rest)
+	}
+	if cmd == "app" {
+		return runApp(cfg, rest)
+	}
+	if cmd == "install-app" {
+		return runInstallApp(cfg, rest)
 	}
 	c := client.New(cfg.Addr, 30*time.Second)
 	ctx := context.Background()
@@ -1047,8 +1055,21 @@ func runStart(cfg config.Config) error {
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
 	srv.Shutdown = stop
+	restart := false
+	srv.Restart = func() { restart = true; stop() }
 	log.Info("state", "dir", cfg.DataDir, "crew", crewSummary(ctx, st))
-	return srv.Run(ctx, cfg.Addr)
+	if err := srv.Run(ctx, cfg.Addr); err != nil || !restart {
+		return err
+	}
+	// Restart in place: same binary, arguments and environment (so the
+	// tokens from the user's shell stay), with settings read afresh.
+	log.Info("restarting")
+	logFile.Close()
+	exe, err := os.Executable()
+	if err != nil {
+		return err
+	}
+	return syscall.Exec(exe, os.Args, os.Environ())
 }
 
 func firstNonEmpty(a, b string) string {

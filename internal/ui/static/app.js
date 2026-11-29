@@ -1417,10 +1417,25 @@ function jiraStatus(jr) {
 function desktopApp() { return !!(window.webkit && window.webkit.messageHandlers && window.webkit.messageHandlers.orbyte); }
 
 async function restartDaemon() {
-  try { await api("POST", "/api/v1/shutdown", {}); } catch { /* it is stopping */ }
-  if (desktopApp()) { window.webkit.messageHandlers.orbyte.postMessage({ restart: true }); return; }
-  $("settings").replaceChildren(h("div", { class: "set-wrap" }, h("h1", {}, "ORBYTE stopped"),
-    h("p", {}, "Start it again in Terminal with ", h("code", { class: "code" }, "orbyte start"), ", then reload this page. Your agents kept running in their terminals.")));
+  // The daemon restarts itself in place (same environment), then the page reloads.
+  try { await api("POST", "/api/v1/restart", {}); }
+  catch {
+    // An older daemon without restart: stop it and let the Mac app start it again.
+    try { await api("POST", "/api/v1/shutdown", {}); } catch { /* it is stopping */ }
+    if (desktopApp()) { window.webkit.messageHandlers.orbyte.postMessage({ restart: true }); return; }
+    $("settings").replaceChildren(h("div", { class: "set-wrap" }, h("h1", {}, "ORBYTE stopped"),
+      h("p", {}, "Start it again with ", h("code", { class: "code" }, "orbyte start"), ", then reload this page. Your agents kept running in their terminals.")));
+    return;
+  }
+  $("settings").replaceChildren(h("div", { class: "set-wrap" }, h("h1", {}, "Restarting ORBYTE…"),
+    h("p", {}, "Your agents keep running in their terminals.")));
+  await new Promise((r) => setTimeout(r, 800));
+  for (let i = 0; i < 40; i++) {
+    try { const res = await fetch("/api/v1/health", { cache: "no-store" }); if (res.ok) { location.reload(); return; } } catch { /* not up yet */ }
+    await new Promise((r) => setTimeout(r, 500));
+  }
+  $("settings").replaceChildren(h("div", { class: "set-wrap" }, h("h1", {}, "ORBYTE did not come back"),
+    h("p", {}, "Start it with ", h("code", { class: "code" }, "orbyte start"), " and reload this page.")));
 }
 
 // Theme: Light or Dark, remembered in this browser.

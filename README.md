@@ -88,6 +88,10 @@ worktree with uncommitted changes and never types into an agent that is waiting 
 
 ## Quick start
 
+Download a build for Linux or macOS (amd64 or arm64) from
+[Releases](https://github.com/yashsrivastavv/orbyte/releases), unpack it and put `orbyte` on your
+PATH, or build it from source as below.
+
 Requirements: macOS or Linux, Go 1.22+, git, tmux (`brew install tmux`), and
 [Claude Code](https://docs.claude.com/en/docs/claude-code) (`claude` on your PATH).
 
@@ -225,6 +229,23 @@ to `~/.orbyte/app-daemon.log`. Closing the window leaves the daemon and the agen
 The window is translucent, with macOS's sidebar material behind the sidebar, and follows the
 Light / Dark switch. With Reduce transparency on (System Settings › Accessibility › Display) it is
 solid. Drag the window by its top edge.
+
+### Linux app
+
+```sh
+orbyte install-app                # adds ORBYTE to your app menu and dock (--autostart: open at login)
+orbyte app                        # or open it from the terminal
+```
+
+`orbyte app` opens the board in a window of its own, using Chrome, Chromium, Brave, Edge or Vivaldi
+in app mode with a separate profile, so it has no tabs or address bar and groups under ORBYTE's icon
+(`--browser` picks one; without any of them it opens your default browser). Like the Mac app, it
+starts the daemon through your login shell when it is not running, so tokens exported in `~/.bashrc`
+or `~/.zshrc` apply; the log goes to `~/.orbyte/app-daemon.log`. `orbyte install-app --remove` takes
+it out of the menu.
+
+**Restart** in Settings restarts the daemon in place on every platform: same binary and environment,
+settings read again, agents untouched.
 
 The board updates live. Columns follow the work: Planning, Dev, QA, Review & CI, Ready to merge, Done.
 Click a card to see the agent's live terminal, message it, rename it, open its PR or MR, start a
@@ -430,7 +451,7 @@ addresses and Start Core apply when ORBYTE restarts (Settings has a Restart butt
 | 2 · Crew + review | Review and QA agents, PR comments and conflicts routed back, desktop UI, native macOS window, cost per mission | In progress (agents, feedback, UI done) |
 | 3 · Phone | Approve plans and merges from your phone, push notifications | Planned |
 | 4 · QA hands | Preview environment per mission, QA agent writes and runs e2e tests, multi-repo missions | Planned |
-| 5 · Launch | Installer, docs, demo | Planned |
+| 5 · Launch | Installer, docs, demo | Started (release builds for Linux and macOS, CI) |
 
 Details and design rules: [PLAN.md](PLAN.md).
 

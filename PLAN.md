@@ -133,6 +133,8 @@ internal/config/       data dir, address
 - [x] Archive, restore and delete agents; drag a Dev card onto QA or Review & CI
 - [x] Settings page saved by the daemon (`~/.orbyte/settings.json`), shell variables win, no tokens
 - [x] Translucent macOS window that follows the theme; restart from Settings
+- [x] Linux app: `orbyte app` (Chromium app window, daemon started through the login shell),
+      `orbyte install-app` (menu entry, icon, optional autostart); in-place daemon restart
 - [x] Right repository: plans and agents refuse a checkout of a different repo than the ticket
       links to; repo picker of known checkouts; agent folders resolve to the main checkout
 - [x] Chat view beside the terminal, read from the agent's Claude Code transcript
@@ -147,7 +149,7 @@ Phase 0–2
 - [ ] Verify on a Mac: translucent window, Restart from Settings, 960x600 minimum size
 - [ ] Verify against real Claude Code: the input-box Enter retry, gh replies in PR threads
 - [ ] Automatic Jira intake (opt-in): new tickets matching the JQL go to Core to plan
-- [ ] CI for ORBYTE itself (go vet, go test -race on Linux and macOS)
+- [x] CI for ORBYTE itself (gofmt, go vet, go test -race on Linux and macOS)
 - [ ] SQLite store (deferred; JSON is enough for one person)
 - [ ] From the redesign canvas, not built: search, filters, list view, Activity, Pause,
       Tests and Diff tabs
@@ -167,7 +169,8 @@ Phase 4 · QA hands
 - [ ] Multi-repo missions (one ticket, PRs in several repos, merged together)
 
 Phase 5 · Launch
-- [ ] Release builds (macOS arm64/x86_64, Linux) and a Homebrew tap
+- [x] Release builds (macOS and Linux, amd64 and arm64) on every `v*` tag
+- [ ] Homebrew tap
 - [ ] Signed and notarized Mac app (needs an Apple Developer ID)
 - [ ] `orbyte doctor`: checks tmux, Claude Code, trust setup, gh/glab, Jira
 - [ ] First-run guide in the app; docs site; demo video; anonymous opt-in metrics
