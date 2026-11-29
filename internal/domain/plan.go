@@ -27,6 +27,9 @@ const (
 	TaskRunning TaskStatus = "running"
 	TaskDone    TaskStatus = "done"
 	TaskFailed  TaskStatus = "failed"
+	// TaskCancelled: you stopped or deleted its agent. Unlike a failure it
+	// raises no alarm; a plan left with nothing to run is cancelled.
+	TaskCancelled TaskStatus = "cancelled"
 )
 
 // PlanTask is one unit of work for one crew member.

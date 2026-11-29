@@ -374,7 +374,7 @@ func (m Manager) advance(ctx context.Context, key string) error {
 		}
 		s, err := m.Store.Get(ctx, t.Session)
 		if errors.Is(err, store.ErrNotFound) {
-			t.Status, t.Note = domain.TaskFailed, "its agent was deleted"
+			t.Status, t.Note = domain.TaskCancelled, "You deleted its agent"
 			continue
 		}
 		if err != nil {
@@ -399,13 +399,16 @@ func (m Manager) advance(ctx context.Context, key string) error {
 		}
 	}
 	// 3. Settle the plan.
-	done, failed := true, false
+	done, failed, cancelled := true, false, false
 	for _, t := range p.Tasks {
 		if t.Status != domain.TaskDone {
 			done = false
 		}
-		if t.Status == domain.TaskFailed {
+		switch t.Status {
+		case domain.TaskFailed:
 			failed = true
+		case domain.TaskCancelled:
+			cancelled = true
 		}
 	}
 	_, err = m.Store.UpdatePlan(ctx, key, func(x *domain.Plan) error {
@@ -416,6 +419,9 @@ func (m Manager) advance(ctx context.Context, key string) error {
 			x.Status, x.CompletedAt = domain.PlanDone, &now
 		case failed && !anyRunnable(p):
 			x.Status, x.CompletedAt = domain.PlanFailed, &now
+		case cancelled && !anyRunnable(p):
+			// Only your own stops ended it: cancelled, not failed.
+			x.Status, x.CompletedAt = domain.PlanRejected, &now
 		}
 		x.UpdatedAt = now
 		return nil
@@ -437,7 +443,7 @@ func taskState(t domain.PlanTask, s domain.Session) (domain.TaskStatus, string) 
 	case t.Role == domain.RoleDev && s.RemoteURL == "" && s.Turns > 0 && s.Activity == domain.ActivityIdle:
 		return domain.TaskDone, ""
 	case s.Terminated:
-		return domain.TaskFailed, s.Name + " was stopped before finishing"
+		return domain.TaskCancelled, "You stopped " + s.Name + " before it finished"
 	case s.Activity == domain.ActivityExited:
 		return domain.TaskFailed, s.Name + " exited before finishing"
 	}
@@ -462,7 +468,7 @@ func anyRunnable(p domain.Plan) bool {
 		if t.Status == domain.TaskPending {
 			blocked := false
 			for _, d := range t.DependsOn {
-				if dt := p.Task(d); dt != nil && dt.Status == domain.TaskFailed {
+				if dt := p.Task(d); dt != nil && (dt.Status == domain.TaskFailed || dt.Status == domain.TaskCancelled) {
 					blocked = true
 				}
 			}

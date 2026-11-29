@@ -45,7 +45,7 @@ import (
 const usage = `ORBYTE: a crew of Claude Code agents, each in its own worktree.
 
 Usage:
-  orbyte setup [--force]               one-time: check tools, trust the worktree folder in Claude
+  orbyte setup [--force]               one-time: check tools, sign in to Claude Code
   orbyte start                         run the daemon (foreground)
   orbyte ui                            open the mission board (http://127.0.0.1:7733) in your browser
   orbyte app                           open ORBYTE in a window of its own, starting the daemon if needed
@@ -971,9 +971,6 @@ func runStart(cfg config.Config) error {
 	if _, err := exec.LookPath("tmux"); err != nil {
 		return errors.New("tmux is not installed (macOS: brew install tmux; Linux: apt install tmux)")
 	}
-	if _, err := os.Stat(cfg.SetupMarkerPath()); err != nil {
-		log.Warn("run `orbyte setup` once, or every agent will stop at Claude's folder-trust prompt")
-	}
 	agent := claudecode.New()
 	if _, err := exec.LookPath(agent.Command[0]); err != nil {
 		log.Warn("agent command not found on PATH; spawns will fail until it is installed", "command", agent.Command[0])
@@ -1017,6 +1014,15 @@ func runStart(cfg config.Config) error {
 		Sessions: session.Manager{
 			Store: st, Lifecycle: lc, Worktrees: workspace.Manager{Root: cfg.WorktreeRoot()},
 			Runtime: rt, Agent: agent, OrbyteBin: bin, Addr: cfg.Addr, MaxLive: cfg.MaxAgents, SCM: router, Settings: prefs,
+			// Each worktree ORBYTE makes is trusted in Claude Code, so agents
+			// don't wait at its "Do you trust this folder?" prompt.
+			TrustFolder: func(dir string) error {
+				err := claudecode.TrustFolder(claudecode.ConfigPath(), dir)
+				if err != nil {
+					log.Warn("could not mark the folder as trusted in Claude Code", "dir", dir, "err", err)
+				}
+				return err
+			},
 		},
 		StartedWith: daemon.SettingsSnapshot(prefs),
 	}
@@ -1106,9 +1112,10 @@ func crewSummary(ctx context.Context, st store.Store) string {
 	return fmt.Sprintf("%d live, %d total", live, len(all))
 }
 
-// runSetup checks the tools ORBYTE needs and has the user trust the worktree
-// root in Claude Code once. Claude remembers trust for a folder and everything
-// under it, so agents in new worktrees no longer stop at the trust prompt.
+// runSetup checks the tools ORBYTE needs and opens Claude Code once in the
+// worktree root, so you sign in and Claude creates its config. Trust for
+// each new worktree is then recorded by the daemon (claudecode.TrustFolder):
+// Claude Code does not reliably carry a parent folder's trust to subfolders.
 func runSetup(cfg config.Config, args []string) error {
 	fs := flag.NewFlagSet("setup", flag.ContinueOnError)
 	force := fs.Bool("force", false, "run the trust step again")
@@ -1141,8 +1148,8 @@ func runSetup(cfg config.Config, args []string) error {
 		return nil
 	}
 	fmt.Printf("\nClaude Code will now open in %s.\n", root)
-	fmt.Println("When it asks whether you trust this folder, choose Yes, then type /exit.")
-	fmt.Println("Every agent ORBYTE starts lives under this folder, so you only do this once.")
+	fmt.Println("Sign in if it asks, choose Yes when it asks whether you trust this folder, then type /exit.")
+	fmt.Println("After this, ORBYTE marks each worktree it creates as trusted, so agents don't stop to ask.")
 	fmt.Print("\nPress Enter to continue...")
 	_, _ = fmt.Scanln()
 	c := exec.Command("claude")

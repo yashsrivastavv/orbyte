@@ -228,3 +228,63 @@ func TestPlanRefusesAnotherRepository(t *testing.T) {
 		t.Fatalf("repos = %+v, %v", res, err)
 	}
 }
+
+// Stopping or deleting a plan's agent yourself cancels its task and, with
+// nothing else left to run, the plan: no "failed" plan, so no alarm.
+func TestPlanCancelledWhenYouStopItsAgents(t *testing.T) {
+	if _, err := exec.LookPath("tmux"); err != nil {
+		t.Skip("tmux not installed")
+	}
+	ctx := context.Background()
+	data := t.TempDir()
+	st, _ := store.OpenFile(filepath.Join(data, "s.json"))
+	rt := tmux.Runtime{Socket: fmt.Sprintf("orbyte-cancel-%d", time.Now().UnixNano())}
+	t.Cleanup(func() { exec.Command("tmux", "-L", rt.Socket, "kill-server").Run() })
+	log := slog.New(slog.NewTextHandler(io.Discard, nil))
+	srv := &daemon.Server{Log: log, Sessions: session.Manager{Store: st, Lifecycle: lifecycle.Manager{Store: st},
+		Worktrees: workspace.Manager{Root: filepath.Join(data, "wt")}, Runtime: rt,
+		Agent: claudecode.Adapter{Command: []string{"sh", "-c", "cat"}}, OrbyteBin: "/x/orbyte"}}
+	srv.Plans = &planner.Manager{Store: st, Sessions: srv.Sessions, Log: log, PlanDir: filepath.Join(data, "plans")}
+	ts := httptest.NewServer(srv.Handler())
+	defer ts.Close()
+	c := client.Client{Base: ts.URL, HTTP: ts.Client()}
+	repo := gitRepo(t)
+
+	run := func(goal string) domain.Plan {
+		p, err := c.StartPlan(ctx, repo, "", goal, []string{"qa", "review"}, false)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := c.SubmitPlan(ctx, string(p.Core), `{"summary":"s","tasks":[{"id":"t1","role":"dev","title":"a","prompt":"b"},{"id":"t2","role":"dev","title":"c","prompt":"d","dependsOn":["t1"]}]}`); err != nil {
+			t.Fatal(err)
+		}
+		p, err = c.PlanAction(ctx, p.Key, "approve", "")
+		if err != nil || p.Tasks[0].Status != domain.TaskRunning {
+			t.Fatalf("approve: %v %+v", err, p)
+		}
+		return p
+	}
+
+	// Deleted.
+	p := run("Delete me")
+	if _, err := c.Delete(ctx, string(p.Tasks[0].Session), true); err != nil {
+		t.Fatal(err)
+	}
+	srv.Reap(ctx)
+	p, _ = c.Plan(ctx, p.Key)
+	if p.Status != domain.PlanRejected || p.Tasks[0].Status != domain.TaskCancelled || p.Tasks[0].Note != "You deleted its agent" ||
+		p.Tasks[1].Status != domain.TaskPending {
+		t.Fatalf("after delete: %s %+v", p.Status, p.Tasks)
+	}
+
+	// Stopped.
+	p = run("Stop me")
+	if _, err := c.Kill(ctx, string(p.Tasks[0].Session), false); err != nil {
+		t.Fatal(err)
+	}
+	srv.Reap(ctx)
+	p, _ = c.Plan(ctx, p.Key)
+	if p.Status != domain.PlanRejected || p.Tasks[0].Status != domain.TaskCancelled || !strings.Contains(p.Tasks[0].Note, "You stopped Forge") {
+		t.Fatalf("after stop: %s %+v", p.Status, p.Tasks)
+	}
+}

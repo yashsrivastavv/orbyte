@@ -50,6 +50,23 @@ type Manager struct {
 	// Models is the default model per role ("" key: every role), from
 	// ORBYTE_MODEL and ORBYTE_MODEL_<ROLE>.
 	Models map[domain.Role]string
+	// TrustFolder marks a folder ORBYTE made as trusted in Claude Code, so
+	// the agent does not stop at "Do you trust this folder?". Nil: skip.
+	TrustFolder func(dir string) error
+}
+
+// trust runs TrustFolder; a failure only means Claude may ask, so the
+// agent still starts and the event log says why it might be waiting.
+func (m Manager) trust(ctx context.Context, id domain.SessionID, dir string) {
+	if m.TrustFolder == nil {
+		return
+	}
+	if err := m.TrustFolder(dir); err != nil {
+		_, _ = m.Store.Update(ctx, id, func(s *domain.Session) error {
+			s.AddEvent("warning", "", "Could not mark this folder as trusted in Claude Code ("+err.Error()+"). If it asks whether you trust the folder, open the agent and choose Yes.")
+			return nil
+		})
+	}
 }
 
 // ErrAmbiguous means a name matched more than one live session.
@@ -187,6 +204,7 @@ func (m Manager) Spawn(ctx context.Context, req SpawnRequest) (domain.Session, e
 	}
 	env := map[string]string{"ORBYTE_SESSION_ID": string(id), "ORBYTE_ADDR": m.Addr, "ORBYTE_AGENT_NAME": name}
 	argv := m.Agent.LaunchCommand(claudecode.LaunchConfig{Name: name, Role: role, Prompt: req.Prompt, Model: rec.Model})
+	m.trust(ctx, id, wt.Path)
 	if err := m.Runtime.Create(ctx, rec.Runtime, wt.Path, env, argv); err != nil {
 		return fail("start runtime", err)
 	}
@@ -593,6 +611,7 @@ func (m Manager) StartCoreWith(ctx context.Context, fresh bool) (domain.Session,
 	}
 	env := map[string]string{"ORBYTE_SESSION_ID": string(id), "ORBYTE_ADDR": m.Addr, "ORBYTE_AGENT_NAME": name}
 	argv := m.Agent.LaunchCommand(cfg)
+	m.trust(ctx, id, dir)
 	if err := m.Runtime.Create(ctx, rec.Runtime, dir, env, argv); err != nil {
 		_, _ = m.Lifecycle.MarkTerminated(ctx, id)
 		return domain.Session{}, fmt.Errorf("start Core: %w", err)
@@ -808,6 +827,7 @@ func (m Manager) SetModel(ctx context.Context, ref, model string, force bool) (d
 	}
 	env := map[string]string{"ORBYTE_SESSION_ID": string(s.ID), "ORBYTE_ADDR": m.Addr, "ORBYTE_AGENT_NAME": s.Name}
 	argv := m.Agent.LaunchCommand(claudecode.LaunchConfig{Name: s.Name, Role: s.Role, Model: model, Continue: true})
+	m.trust(ctx, s.ID, s.Worktree)
 	if err := m.Runtime.Create(ctx, s.Runtime, s.Worktree, env, argv); err != nil {
 		_, _ = m.Lifecycle.MarkTerminated(ctx, s.ID)
 		return s, fmt.Errorf("restart %s: %w", s.Name, err)

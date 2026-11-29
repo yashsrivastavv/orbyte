@@ -104,13 +104,16 @@ cd orbyte
 go build -o bin/orbyte ./cmd/orbyte
 sudo ln -sf "$PWD/bin/orbyte" /usr/local/bin/orbyte   # or add bin/ to your PATH
 
-orbyte setup                      # once: checks tools, trusts ORBYTE's worktree folder in Claude
+orbyte setup                      # once: checks tools, opens Claude Code to sign in
 orbyte start                      # terminal 1: the daemon (foreground)
 ```
 
-`orbyte setup` opens Claude Code once in `~/.orbyte/worktrees`; accept the trust prompt and type
-`/exit`. Claude remembers trust for that folder and everything under it, so agents never stop at
-the prompt.
+`orbyte setup` opens Claude Code once in `~/.orbyte/worktrees` so you can sign in; accept the
+trust prompt and type `/exit`. After that, ORBYTE marks each worktree it creates as trusted in
+Claude Code's config (`~/.claude.json`, or `$CLAUDE_CONFIG_DIR/.claude.json`), just as choosing
+"Yes, I trust this folder" would, so agents don't stop at that prompt. Claude Code doesn't
+reliably carry trust from a parent folder down to new subfolders, so this is done per worktree.
+It only touches worktrees ORBYTE made for repositories you chose, and keeps every other setting.
 
 In a second terminal, inside any git repository:
 

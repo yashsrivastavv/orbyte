@@ -138,7 +138,7 @@ private struct PlanStatus: View {
             case "approved": return ("Running", .green)
             case "done": return ("Done", .green)
             case "failed": return ("Failed", .red)
-            case "rejected": return ("Dropped", .gray)
+            case "rejected": return ("Cancelled", .gray)
             default: return (status.capitalized, .gray)
             }
         }()
@@ -183,7 +183,7 @@ private struct TaskRow: View {
                     .textSelection(.enabled)
             }
             if let note = task.note, !note.isEmpty {
-                Text(note).font(.footnote).foregroundStyle(.red)
+                Text(note).font(.footnote).foregroundStyle(task.status == "cancelled" ? Color.secondary : Color.red)
             }
         }
         .padding(.vertical, 4)
@@ -194,6 +194,7 @@ private struct TaskRow: View {
         case "running": ProgressView().controlSize(.small)
         case "done": Image(systemName: "checkmark.circle.fill").foregroundStyle(.green)
         case "failed": Image(systemName: "xmark.circle.fill").foregroundStyle(.red)
+        case "cancelled": Image(systemName: "minus.circle.fill").foregroundStyle(.secondary)
         default: Image(systemName: "chevron.down").font(.caption.weight(.bold)).foregroundStyle(.tertiary)
             .rotationEffect(.degrees(open ? 180 : 0))
         }
