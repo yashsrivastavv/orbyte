@@ -65,7 +65,7 @@ struct PRsView: View {
                         .pickerStyle(.segmented)
                     }
                     .listRowBackground(Color.clear)
-                    .listRowInsets(EdgeInsets(top: 4, leading: 0, bottom: 4, trailing: 0))
+                    .listRowInsets(EdgeInsets(top: 4, leading: 4, bottom: 4, trailing: 4))
                 }
                 if let error = live.error {
                     Section { Label(error, systemImage: "wifi.exclamationmark").font(.footnote).foregroundStyle(.red) }

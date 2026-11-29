@@ -5,7 +5,12 @@ ORBYTE › Settings › Phone, then:
 
 - **Needs you**: answer permission prompts in place (Allow, Always, Deny),
   reply to questions, review plans and open PRs that are ready to merge.
-- **Crew**: Core and every running agent, with status, mission and PR.
+- **Crew**: Core, then every running agent grouped by project, each project
+  with what its agents are doing now (need you, to merge, CI failed, working).
+- **PRs**: every pull and merge request the crew opened, filtered by project
+  and Open / Merged / All, grouped into Ready to merge, Needs fixing, In
+  review, Merged and Closed. Tap one to open it and merge; swipe for the
+  agent's conversation.
 - **Agent**: the whole conversation, tool calls you can expand, a box to
   message the agent, and a bar to answer its permission prompt.
 - **Plan**: Core's summary and tasks; approve and start, or ask for changes.

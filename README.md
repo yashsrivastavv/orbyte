@@ -438,7 +438,8 @@ separate listener on an address of your private network; the loopback API stays 
 <p align="center"><sub>Settings › Phone: pick an address and press <b>Turn on and pair</b>, then scan the QR code.</sub></p>
 
 **iPhone app.** `ios/ORBYTE` is a native SwiftUI app: what needs you with Allow and Deny in place,
-the crew, each agent's conversation, and plans to approve. It pairs by scanning that QR code, keeps
+the crew by project, each agent's conversation, plans to approve, and a Pull requests tab (ready to
+merge, needs fixing, in review, merged) for every PR and MR the crew opened. It pairs by scanning that QR code, keeps
 each computer's device token in the Keychain, and switches between your paired computers.
 <p align="center">
   <picture>
