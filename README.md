@@ -92,6 +92,8 @@ merge land in one "Needs you" list, with desktop and phone notifications when so
 | Settings | Agent limit, model per role, Jira, code hosts and per-repository defaults in the app; secrets stay in your shell |
 | Control | `send` a message, `attach` to watch or take over, `kill` to stop |
 
+<p align="center"><img src="assets/ui-signoff.png" alt="Sign-off: the Dev agent's summary, commits and changed files, waiting for your approval" width="900"></p>
+
 ## Install
 
 Orbyte needs git, tmux and [Claude Code](https://docs.claude.com/en/docs/claude-code) (`claude` on
@@ -440,6 +442,8 @@ until you merge it yourself. The PR/MR description carries the full task the age
 merge, Needs fixing (failing CI or conflicts), In review, Merged and Closed, with a project filter
 and a button to open it on GitHub or GitLab. The number beside it counts what is ready to merge.
 The phone app has the same list in its PRs tab.
+
+<p align="center"><img src="assets/ui-prs.png" alt="Pull requests page grouped by Ready to merge, Needs fixing and In review" width="900"></p>
 
 ## How it works
 
