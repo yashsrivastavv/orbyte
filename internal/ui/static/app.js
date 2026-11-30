@@ -1334,6 +1334,16 @@ function phoneSection(f, row, text, conn) {
     renderSettings();
   };
   const pairBox = h("div", { class: "pair-box", id: "pair-box", hidden: true });
+  // When the phone finds the address but the page never loads, a firewall
+  // is the usual cause; Linux desktops often block incoming ports.
+  const firewallHint = (info) => {
+    const port = ((info.addr || "").split(":").pop()) || "7734";
+    if (/^127\./.test(info.addr || "")) return null;
+    return h("span", { class: "meta" }, "Page doesn't load on the phone? Check it is on the same Wi-Fi (or on Tailscale), then ",
+      info.os === "linux"
+        ? ["let the port through the firewall: ", h("code", {}, "sudo ufw allow " + port + "/tcp"), " (Ubuntu) or ", h("code", {}, "sudo firewall-cmd --add-port=" + port + "/tcp"), " (Fedora)."]
+        : ["allow incoming connections for orbyte if macOS asks, or in System Settings › Network › Firewall."]);
+  };
 
   const pair = async () => {
     try {
@@ -1344,7 +1354,8 @@ function phoneSection(f, row, text, conn) {
         h("span", { class: "meta" }, "Scan it with the ORBYTE iPhone app, or with the phone's camera to pair in the browser. It works once, for 10 minutes."),
         h("code", { class: "code pair-link" }, x.url),
         h("span", { class: "meta" }, "Or open ", h("code", {}, x.url.split("/pair")[0]), " on the phone and enter the code"),
-        h("span", { class: "pair-code mono" }, x.code));
+        h("span", { class: "pair-code mono" }, x.code),
+        firewallHint(p));
       pairBox.scrollIntoView({ block: "nearest", behavior: "smooth" });
     } catch (e) { flash(e.message, true); }
   };

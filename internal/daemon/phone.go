@@ -22,6 +22,7 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+	"runtime"
 	"sort"
 	"strings"
 	"sync"
@@ -70,6 +71,8 @@ type PhoneInfo struct {
 	Suggest []PhoneAddr `json:"suggest"`
 	// Shell names the variable when the shell sets the address.
 	Shell string `json:"shell,omitempty"`
+	// OS is the computer's system (linux, darwin): firewall advice differs.
+	OS string `json:"os"`
 }
 
 // PhoneAddr is one address the phone app could listen on.
@@ -83,8 +86,7 @@ const DefaultPhonePort = "7734"
 
 // phoneAddrs finds this computer's Tailscale and private-network addresses.
 func phoneAddrs() []PhoneAddr {
-	var ts, lan []PhoneAddr
-	_, cgnat, _ := net.ParseCIDR("100.64.0.0/10")
+	var found []ifaceAddr
 	ifaces, _ := net.Interfaces()
 	for _, ifc := range ifaces {
 		if ifc.Flags&net.FlagUp == 0 || ifc.Flags&net.FlagLoopback != 0 {
@@ -92,18 +94,55 @@ func phoneAddrs() []PhoneAddr {
 		}
 		addrs, _ := ifc.Addrs()
 		for _, a := range addrs {
-			ipn, ok := a.(*net.IPNet)
-			if !ok || ipn.IP.To4() == nil {
-				continue
+			if ipn, ok := a.(*net.IPNet); ok {
+				found = append(found, ifaceAddr{ifc.Name, ipn.IP})
 			}
-			ip := ipn.IP.To4()
-			hp := net.JoinHostPort(ip.String(), DefaultPhonePort)
+		}
+	}
+	return suggestAddrs(found)
+}
+
+type ifaceAddr struct {
+	name string
+	ip   net.IP
+}
+
+// virtualIface names interfaces a phone can never reach: containers and
+// virtual machines (Docker, Podman, libvirt, VirtualBox, VMware, Kubernetes).
+func virtualIface(name string) bool {
+	for _, p := range []string{"docker", "br-", "veth", "virbr", "vboxnet", "vmnet", "lxcbr", "lxdbr", "podman", "cni", "flannel", "cali", "weave", "kube", "tap", "bridge", "anpi", "awdl", "llw", "ap1"} {
+		if strings.HasPrefix(name, p) {
+			return true
+		}
+	}
+	return false
+}
+
+// suggestAddrs picks the addresses a phone could reach, Tailscale first,
+// named after the kind of network they are on.
+func suggestAddrs(found []ifaceAddr) []PhoneAddr {
+	var ts, lan []PhoneAddr
+	_, cgnat, _ := net.ParseCIDR("100.64.0.0/10")
+	for _, f := range found {
+		ip := f.ip.To4()
+		if ip == nil || virtualIface(f.name) {
+			continue
+		}
+		hp := net.JoinHostPort(ip.String(), DefaultPhonePort)
+		switch {
+		case cgnat.Contains(ip):
+			ts = append(ts, PhoneAddr{hp, "Tailscale (" + f.name + "): works anywhere, encrypted"})
+		case ip.IsPrivate():
+			kind := "Local network"
 			switch {
-			case cgnat.Contains(ip):
-				ts = append(ts, PhoneAddr{hp, "Tailscale (" + ifc.Name + "): works anywhere, encrypted"})
-			case ip.IsPrivate():
-				lan = append(lan, PhoneAddr{hp, "Wi-Fi / local network (" + ifc.Name + "): same network only"})
+			case strings.HasPrefix(f.name, "wl") || strings.HasPrefix(f.name, "wifi"):
+				kind = "Wi-Fi"
+			case strings.HasPrefix(f.name, "en") && runtime.GOOS == "darwin":
+				kind = "Wi-Fi / Ethernet"
+			case strings.HasPrefix(f.name, "en") || strings.HasPrefix(f.name, "eth"):
+				kind = "Ethernet"
 			}
+			lan = append(lan, PhoneAddr{hp, kind + " (" + f.name + "): same network only"})
 		}
 	}
 	return append(ts, lan...)
@@ -320,7 +359,7 @@ func (s *Server) phoneRoutes(mux *http.ServeMux) {
 
 func (s *Server) phoneInfo() PhoneInfo {
 	s.phoneMu.Lock()
-	info := PhoneInfo{Addr: s.phoneAddr, Listening: s.phoneUp, Error: s.phoneErr, URL: s.PhoneURL}
+	info := PhoneInfo{Addr: s.phoneAddr, Listening: s.phoneUp, Error: s.phoneErr, URL: s.PhoneURL, OS: runtime.GOOS}
 	s.phoneMu.Unlock()
 	if info.Addr != "" {
 		if info.URL == "" {
