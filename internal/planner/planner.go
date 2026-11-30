@@ -451,8 +451,12 @@ func taskState(t domain.PlanTask, s domain.Session, signOff bool) (domain.TaskSt
 		return domain.TaskDone, ""
 	case s.Terminated:
 		return domain.TaskCancelled, "You stopped " + s.Name + " before it finished"
+	case s.Activity == domain.ActivityExited && t.Role == domain.RoleDev && s.ApprovedHead != "":
+		// You approved its work; the agent closing afterwards loses nothing
+		// (its commits are on the branch, and the PR can still be opened).
+		return domain.TaskDone, s.Name + " closed after you approved its work"
 	case s.Activity == domain.ActivityExited:
-		return domain.TaskFailed, s.Name + " exited before finishing"
+		return domain.TaskFailed, s.Name + " exited before finishing (Claude Code closed: it was quit, crashed, or the computer restarted)"
 	}
 	return domain.TaskRunning, ""
 }

@@ -736,11 +736,22 @@ function pipeline(s) {
   const steps = [];
   if (plan) {
     const ps = { drafting: ["Planning now", "active"], proposed: ["Needs your approval", "attn"], approved: ["Approved by you", "ok"], done: ["Done", "ok"], failed: ["Failed", "bad"], rejected: ["Cancelled", "bad"] }[plan.status] || [plan.status, "active"];
+    // Say why a plan stopped: the task that failed (or was stopped), in its own words.
+    if (plan.status === "failed" || plan.status === "rejected") {
+      const t = (plan.tasks || []).find((x) => x.status === (plan.status === "failed" ? "failed" : "cancelled") && x.note)
+        || (plan.tasks || []).find((x) => x.note);
+      if (t) ps[0] += ": " + t.note;
+      else if (plan.feedback) ps[0] += ": " + plan.feedback;
+    }
     steps.push(step("Plan", { name: "Core", role: "core" }, ps[0], ps[1]));
   } else {
     steps.push(step("Plan", null, "Started directly", "skip"));
   }
-  steps.push(step("Dev", ...agentStep(dev, "Not started"), dev && dev.id === s.id));
+  if (!dev && s.reviewOf) {
+    // The Dev whose work this checks was deleted from ORBYTE.
+    const by = ((s.events || []).find((e) => e.kind === "spawn") || {}).from;
+    steps.push(step("Dev", by ? { name: by, role: "dev" } : null, "Deleted from ORBYTE", "none"));
+  } else steps.push(step("Dev", ...agentStep(dev, "Not started"), dev && dev.id === s.id));
   if (skip.includes("qa") && !qa) steps.push(step("QA", null, "Skipped", "skip"));
   else steps.push(step("QA", ...agentStep(qa, dev ? "Not started" : "After Dev"), qa && qa.id === s.id));
   steps.push(step("Pull request", pr ? { name: prLabel(pr), letter: "#", cls: "r-ok" } : null,
@@ -1557,7 +1568,7 @@ function renderSettings(savedNote) {
     const eff = v.effective[key];
     if (input.type === "checkbox") input.checked = !!eff;
     else if (input.tagName === "INPUT" && eff !== undefined) input.value = eff;
-    return h("span", { class: "shell-note" }, "Set in your shell by ", h("code", {}, shell[key]), ". Remove it from ~/.zshrc to change it here.");
+    return h("span", { class: "shell-note" }, "Set in your shell by ", h("code", {}, shell[key]), ". Remove it from " + RC_FILE + " to change it here.");
   };
   const row = (id, label, help, input, key, inline) => h("div", { class: "set-row" },
     h("div", { class: "lbl" }, h("label", { for: id }, label), help ? h("span", { class: "meta" }, help) : null),
@@ -1636,7 +1647,7 @@ function renderSettings(savedNote) {
     ...(repoRows.length ? repoRows : [h("div", { class: "conn" }, h("span", { class: "meta" }, "Repositories appear here once an agent or a plan has worked in one."))]));
 
   const c = v.connections || {};
-  const conn = (ok, title, lines) => h("div", { class: "conn" }, h("span", { class: "dot " + (ok ? "up" : "down") }),
+  const conn = (ok, title, lines) => h("div", { class: "conn" }, h("span", { class: "dot " + (ok === null ? "" : ok ? "up" : "down") }),
     h("div", {}, h("span", {}, title), ...lines.map((l) => h("span", { class: "meta" }, ...[].concat(l)))));
   const gh = c.github || {}, gl = c.gitlab || {}, jr = c.jira || {}, cl = c.claude || {};
   const jira = h("section", { class: "set-sec", "aria-labelledby": "s-jira-h" },
@@ -1657,7 +1668,7 @@ function renderSettings(savedNote) {
       [gh.connected ? ["Using " + (gh.from === "gh auth token" ? "your gh login" : "a token from your shell") + " · " + gh.api] : ["Run ", h("code", {}, "gh auth login"), ", then restart ORBYTE."]]),
     row("s-gh-api", "GitHub Enterprise API", "Leave empty for github.com.", text("s-gh-api", f.githubApiUrl, "https://github.yourco.com/api/v3", (x) => { f.githubApiUrl = x; }), "githubApiUrl"),
     conn(gl.connected, gl.connected ? "GitLab connected" : "GitLab not connected",
-      [gl.connected ? [gl.url] : ["Add ", h("code", {}, "export ORBYTE_GITLAB_TOKEN=…"), " to ~/.zshrc, then restart ORBYTE."]]),
+      [gl.connected ? [gl.url] : ["Add ", h("code", {}, "export ORBYTE_GITLAB_TOKEN=…"), " to " + RC_FILE + ", then restart ORBYTE."]]),
     row("s-gl-url", "GitLab address", "For self-hosted GitLab. Leave empty for gitlab.com.", text("s-gl-url", f.gitlabUrl, "https://gitlab.yourco.com", (x) => { f.gitlabUrl = x; }), "gitlabUrl"),
     conn(cl.found, cl.found ? "Claude Code found" : "Claude Code not found",
       [cl.found ? [h("code", {}, cl.command)] : [h("code", {}, cl.command), " is not on the daemon's PATH. Install Claude Code, then restart ORBYTE."]]));
@@ -1665,16 +1676,17 @@ function renderSettings(savedNote) {
   const ntfyOn = !!v.effective["notify.ntfy"];
   const notes = h("section", { class: "set-sec", "aria-labelledby": "s-notify-h" },
     h("header", {}, h("h2", { id: "s-notify-h" }, "Notifications"), h("span", { class: "meta" }, "When an agent needs you, a plan needs review, a PR is ready to merge, or an agent stops.")),
-    row("s-notify-desktop", "Desktop notifications", "macOS Notification Center, or notify-send on Linux.", toggle("s-notify-desktop", f.notify.desktop ?? v.effective["notify.desktop"], (x) => { f.notify.desktop = x; }), "notify.desktop", true),
-    conn(ntfyOn, ntfyOn ? "Phone pushes on (ntfy)" : "Phone pushes off",
-      [ntfyOn ? ["Sent to the ntfy topic in ", h("code", {}, "ORBYTE_NTFY_URL"), "."]
-        : ["Install the ntfy app, subscribe to a topic only you know, then add ", h("code", {}, "export ORBYTE_NTFY_URL=https://ntfy.sh/<your-topic>"), " to ~/.zshrc and restart ORBYTE."]]),
+    row("s-notify-desktop", "Desktop notifications", IS_MAC ? "In macOS Notification Center. Not sent while the ORBYTE window is in front." : "Through notify-send. Not sent while the ORBYTE window is in front.", toggle("s-notify-desktop", f.notify.desktop ?? v.effective["notify.desktop"], (x) => { f.notify.desktop = x; }), "notify.desktop", true),
+    conn(ntfyOn ? true : null, ntfyOn ? "Instant phone alerts on (ntfy)" : "Instant phone alerts: not set up (optional)",
+      [ntfyOn ? ["Each alert is pushed to your phone the moment it happens, through the ntfy topic in ", h("code", {}, "ORBYTE_NTFY_URL"), "."]
+        : [((phoneData && (phoneData.devices || []).length) ? "Your paired phone's ORBYTE app checks in on its own, but iOS only lets it do that every 15 minutes or more in the background. " : "")
+          + "For alerts the moment something happens, install the ntfy app, subscribe to a long random topic, then add ", h("code", {}, "export ORBYTE_NTFY_URL=https://ntfy.sh/<your-topic>"), " to " + RC_FILE + " and restart ORBYTE."]]),
     h("div", { class: "set-row" },
       h("div", { class: "lbl" }, h("span", {}, "Try it"), h("span", { class: "meta" }, "Sends a test to every channel that is on.")),
       h("button", { class: "btn", type: "button", onclick: () => act(async () => {
         const r = await api("POST", "/api/v1/notify/test", {});
         const say = (k, label) => r[k] === "sent" ? label + " sent" : r[k] === "off" ? label + " off" : label + " failed: " + r[k];
-        flash(say("desktop", "Desktop") + " · " + say("ntfy", "Phone (ntfy)"), r.desktop !== "sent" && r.ntfy !== "sent");
+        flash(say("desktop", "Desktop") + " · " + say("ntfy", "Instant phone alert"), r.desktop !== "sent" && r.ntfy !== "sent");
       }) }, "Send a test")));
 
   const translucent = h("input", { id: "s-glass", type: "checkbox" });
@@ -1732,7 +1744,7 @@ function jiraStatus(jr) {
     lines.push(["Everything is filled in. Test it, then restart ORBYTE to connect."]);
   }
   lines.push(jr.tokenSet ? ["API token: set in your shell (", h("code", {}, "ORBYTE_JIRA_TOKEN"), ")"]
-    : ["API token: add ", h("code", {}, "export ORBYTE_JIRA_TOKEN=…"), " to ~/.zshrc, then restart ORBYTE. Tokens are never saved here."]);
+    : ["API token: add ", h("code", {}, "export ORBYTE_JIRA_TOKEN=…"), " to " + RC_FILE + ", then restart ORBYTE. Tokens are never saved here."]);
   if (jr.error) lines.push([jr.error]);
   const result = h("span", { class: "meta" });
   const test = h("button", { class: "btn", type: "button" }, "Test connection");
@@ -1752,6 +1764,9 @@ function jiraStatus(jr) {
       h("span", { class: "row", style: "margin-top: 6px" }, test, result)));
 }
 
+// The daemon runs on this computer, so the browser's OS is the daemon's.
+const IS_MAC = /Mac/i.test(navigator.platform || navigator.userAgent || "");
+const RC_FILE = IS_MAC ? "~/.zshrc" : "~/.bashrc";
 function desktopApp() { return !!(window.webkit && window.webkit.messageHandlers && window.webkit.messageHandlers.orbyte); }
 
 async function restartDaemon() {
