@@ -137,3 +137,22 @@ func TestNewRejectsPlainHTTP(t *testing.T) {
 		t.Fatalf("got %v", err)
 	}
 }
+
+func TestCommentsOldestFirst(t *testing.T) {
+	c := fakeJira(t, func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path != "/rest/api/3/issue/PAY-7/comment" || r.URL.Query().Get("orderBy") != "-created" {
+			t.Errorf("unexpected request %s", r.URL)
+		}
+		io.WriteString(w, `{"comments":[
+ {"id":"11","author":{"displayName":"Priya"},"created":"2026-11-30T10:05:00.000+0530","body":{"type":"doc","version":1,"content":[{"type":"paragraph","content":[{"type":"text","text":"Expire after 24h"}]}]}},
+ {"id":"10","author":{"displayName":"Yash"},"created":"2026-11-30T10:00:00.000+0530","body":{"type":"doc","version":1,"content":[{"type":"paragraph","content":[{"type":"text","text":"ORBYTE: started"}]}]}}]}`)
+	})
+	cs, err := c.Comments(context.Background(), "PAY-7")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(cs) != 2 || cs[0].ID != "10" || !cs[0].FromORBYTE() || cs[1].Author != "Priya" || cs[1].Text != "Expire after 24h" ||
+		cs[1].At.IsZero() || cs[1].FromORBYTE() {
+		t.Fatalf("comments %+v", cs)
+	}
+}

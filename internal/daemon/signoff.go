@@ -138,7 +138,7 @@ func (s *Server) answerSignOff(ctx context.Context, ref string, req SignOffReque
 			return SignOffResult{}, fmt.Errorf("send to qa or review, not %q", r)
 		}
 	}
-	head := x.SignOff.Head
+	head, so := x.SignOff.Head, x.SignOff
 	x, err = s.Sessions.Store.Update(ctx, x.ID, func(cur *domain.Session) error {
 		cur.SignOff, cur.ApprovedHead, cur.ReviewedHead = nil, head, head
 		what := "Approved by you"
@@ -157,6 +157,7 @@ func (s *Server) answerSignOff(ctx context.Context, ref string, req SignOffReque
 	if err != nil {
 		return SignOffResult{}, err
 	}
+	go s.jiraOnSignOff(context.WithoutCancel(ctx), x, so)
 	res := SignOffResult{}
 	// A plan's own QA and Review tasks start as the plan goes on; checkers
 	// already on the work are asked to look again.

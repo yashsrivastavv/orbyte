@@ -173,8 +173,19 @@ repository. Tickets already there when you turn it on are left alone, each ticke
 and every plan still waits for your approval.
 
 The agent's task is built from the ticket's summary, link and description, plus your note.
-Set `ORBYTE_JIRA_START_STATUS="In Progress"` to have ORBYTE move the ticket and add a comment when a
-Dev agent starts. It is off by default.
+
+**Two-way sync.** With **Keep Jira in sync** on (Settings › Jira, on by default; `ORBYTE_JIRA_SYNC=0`
+turns it off), the ticket and the crew stay in step:
+
+| Where | What happens |
+| --- | --- |
+| Jira gets | A comment when you approve a plan (its summary and tasks), when a Dev starts (its branch), when you sign off (the agent's summary and every file it changed), when its PR/MR opens, and when it merges |
+| Jira moves | To the status you set for each step: **When a Dev starts** (`ORBYTE_JIRA_START_STATUS`), **When a PR opens** (`ORBYTE_JIRA_REVIEW_STATUS`), **When merged** (`ORBYTE_JIRA_DONE_STATUS`). Empty leaves the status alone |
+| The agent gets | Every comment a person adds to its ticket, and the new description when the ticket is edited, typed in as a message from "Jira" as soon as it is not waiting on you |
+| You get | A notification when someone moves a ticket to a done status while an agent is still on it |
+
+ORBYTE's own comments start with "ORBYTE", so they are never sent back to the agent. Turning sync on
+or restarting ORBYTE never replays old comments, and these settings take effect without a restart.
 
 ## Desktop UI
 

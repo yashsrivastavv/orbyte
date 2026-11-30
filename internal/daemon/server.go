@@ -109,6 +109,11 @@ type Server struct {
 	// seen; "" turns intake off. IntakeEvery is how often it looks (2 min).
 	IntakePath  string
 	IntakeEvery time.Duration
+	// JiraSyncPath is where two-way Jira sync keeps what it has passed on;
+	// "" turns it off. JiraSyncEvery is how often it looks (1 min).
+	JiraSyncPath  string
+	JiraSyncEvery time.Duration
+	jsync         jiraSync
 
 	// Plans runs the Core planning flow; nil disables it.
 	Plans *planner.Manager
@@ -170,15 +175,21 @@ func (s *Server) AnnouncePR(ctx context.Context, x domain.Session, pr domain.Pul
 	if err := s.Tracker.Comment(ctx, x.Mission, msg); err != nil {
 		s.Log.Warn("jira comment", "issue", x.Mission, "err", err)
 	}
+	if to := s.jiraStatusFor("jira.reviewStatus"); to != "" && x.Role == domain.RoleDev && s.jiraSyncOn() {
+		if err := s.Tracker.Transition(ctx, x.Mission, to); err != nil {
+			s.Log.Warn("jira transition", "issue", x.Mission, "to", to, "err", err)
+		}
+	}
 }
 
 // AnnounceStart moves the ticket and leaves a comment, if the user opted in.
 // Failures are logged, never fatal: the agent is already working.
 func (s *Server) AnnounceStart(ctx context.Context, x domain.Session) {
-	if s.Tracker == nil || s.StartStatus == "" || x.Mission == "" || x.Role != domain.RoleDev {
+	to := s.jiraStatusFor("jira.startStatus")
+	if s.Tracker == nil || to == "" || x.Mission == "" || x.Role != domain.RoleDev {
 		return
 	}
-	if err := s.Tracker.Transition(ctx, x.Mission, s.StartStatus); err != nil {
+	if err := s.Tracker.Transition(ctx, x.Mission, to); err != nil {
 		s.Log.Warn("jira transition", "issue", x.Mission, "err", err)
 	}
 	msg := fmt.Sprintf("ORBYTE: %s (%s agent) started on branch %s.", x.Name, x.Role.Label(), x.Branch)
@@ -713,6 +724,7 @@ func (s *Server) Run(ctx context.Context, addr string) error {
 				return
 			case <-t.C:
 				s.intakeTick(ctx)
+				s.jiraSyncTick(ctx)
 			}
 		}
 	}()

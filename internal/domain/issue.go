@@ -3,6 +3,7 @@ package domain
 import (
 	"fmt"
 	"strings"
+	"time"
 )
 
 // Issue is a ticket from the tracker (Jira), normalized for ORBYTE.
@@ -37,4 +38,18 @@ func (i Issue) TaskPrompt(extra string) string {
 		fmt.Fprintf(&b, "\nAdditional instructions:\n%s\n", e)
 	}
 	return strings.TrimSpace(b.String())
+}
+
+// IssueComment is a comment on a ticket.
+type IssueComment struct {
+	ID     string    `json:"id"`
+	Author string    `json:"author"`
+	Text   string    `json:"text"` // plain text
+	At     time.Time `json:"at"`
+}
+
+// FromORBYTE reports whether ORBYTE wrote the comment: every comment it
+// posts starts with "ORBYTE".
+func (c IssueComment) FromORBYTE() bool {
+	return strings.HasPrefix(strings.TrimSpace(c.Text), "ORBYTE")
 }

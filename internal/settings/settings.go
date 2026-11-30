@@ -66,6 +66,14 @@ type Jira struct {
 	StartStatus string `json:"startStatus,omitempty"`
 	// AutoPlan sends new tickets matching JQL to Core to plan.
 	AutoPlan *bool `json:"autoPlan,omitempty"`
+	// ReviewStatus: where a ticket moves when its PR/MR opens ("In Review").
+	ReviewStatus string `json:"reviewStatus,omitempty"`
+	// DoneStatus: where a ticket moves when its PR/MR is merged ("Done").
+	DoneStatus string `json:"doneStatus,omitempty"`
+	// Sync keeps Jira and the crew in step: ORBYTE comments plans, sign-offs
+	// and merges on tickets, and passes people's ticket comments and edits on
+	// to the agent doing the work. On unless set to false.
+	Sync *bool `json:"sync,omitempty"`
 }
 
 // Repo holds per-repository preferences, keyed by the repository's path.
@@ -80,26 +88,29 @@ var Roles = []string{"", "dev", "qa", "review", "core"}
 
 // Env names the shell variable behind each setting.
 var Env = map[string]string{
-	"maxAgents":        "ORBYTE_MAX_AGENTS",
-	"model":            "ORBYTE_MODEL",
-	"model.dev":        "ORBYTE_MODEL_DEV",
-	"model.qa":         "ORBYTE_MODEL_QA",
-	"model.review":     "ORBYTE_MODEL_REVIEW",
-	"model.core":       "ORBYTE_MODEL_CORE",
-	"autoReview":       "ORBYTE_AUTO_REVIEW",
-	"coreAutostart":    "ORBYTE_CORE",
-	"coreLive":         "ORBYTE_CORE_LIVE",
-	"signOff":          "ORBYTE_SIGN_OFF",
-	"jira.url":         "ORBYTE_JIRA_URL",
-	"jira.email":       "ORBYTE_JIRA_EMAIL",
-	"jira.jql":         "ORBYTE_JIRA_JQL",
-	"jira.startStatus": "ORBYTE_JIRA_START_STATUS",
-	"jira.autoPlan":    "ORBYTE_JIRA_AUTO_PLAN",
-	"notify.desktop":   "ORBYTE_NOTIFY_DESKTOP",
-	"remote.addr":      "ORBYTE_REMOTE_ADDR",
-	"remote.url":       "ORBYTE_PHONE_URL",
-	"gitlabUrl":        "ORBYTE_GITLAB_URL",
-	"githubApiUrl":     "ORBYTE_GITHUB_API_URL",
+	"maxAgents":         "ORBYTE_MAX_AGENTS",
+	"model":             "ORBYTE_MODEL",
+	"model.dev":         "ORBYTE_MODEL_DEV",
+	"model.qa":          "ORBYTE_MODEL_QA",
+	"model.review":      "ORBYTE_MODEL_REVIEW",
+	"model.core":        "ORBYTE_MODEL_CORE",
+	"autoReview":        "ORBYTE_AUTO_REVIEW",
+	"coreAutostart":     "ORBYTE_CORE",
+	"coreLive":          "ORBYTE_CORE_LIVE",
+	"signOff":           "ORBYTE_SIGN_OFF",
+	"jira.url":          "ORBYTE_JIRA_URL",
+	"jira.email":        "ORBYTE_JIRA_EMAIL",
+	"jira.jql":          "ORBYTE_JIRA_JQL",
+	"jira.startStatus":  "ORBYTE_JIRA_START_STATUS",
+	"jira.autoPlan":     "ORBYTE_JIRA_AUTO_PLAN",
+	"jira.reviewStatus": "ORBYTE_JIRA_REVIEW_STATUS",
+	"jira.doneStatus":   "ORBYTE_JIRA_DONE_STATUS",
+	"jira.sync":         "ORBYTE_JIRA_SYNC",
+	"notify.desktop":    "ORBYTE_NOTIFY_DESKTOP",
+	"remote.addr":       "ORBYTE_REMOTE_ADDR",
+	"remote.url":        "ORBYTE_PHONE_URL",
+	"gitlabUrl":         "ORBYTE_GITLAB_URL",
+	"githubApiUrl":      "ORBYTE_GITHUB_API_URL",
 }
 
 // DefaultMaxAgents is the agent limit when nothing is set.
@@ -163,6 +174,10 @@ func (f File) clone() File {
 	if f.SignOff != nil {
 		v := *f.SignOff
 		out.SignOff = &v
+	}
+	if f.Jira.Sync != nil {
+		v := *f.Jira.Sync
+		out.Jira.Sync = &v
 	}
 	if f.Jira.AutoPlan != nil {
 		v := *f.Jira.AutoPlan
@@ -345,6 +360,16 @@ func (st *Store) JiraAutoPlan() bool {
 	return f.Jira.AutoPlan != nil && *f.Jira.AutoPlan
 }
 
+// JiraSync reports whether ORBYTE keeps Jira tickets and the crew in step
+// (on by default).
+func (st *Store) JiraSync() bool {
+	if v, ok := st.env("jira.sync"); ok {
+		return !(v == "0" || strings.EqualFold(v, "false"))
+	}
+	f := st.File()
+	return f.Jira.Sync == nil || *f.Jira.Sync
+}
+
 // NotifyDesktop reports whether ORBYTE shows desktop notifications (on by default).
 func (st *Store) NotifyDesktop() bool {
 	if v, ok := st.env("notify.desktop"); ok {
@@ -407,6 +432,10 @@ func (st *Store) Value(key, def string) string {
 		v = f.Jira.JQL
 	case "jira.startStatus":
 		v = f.Jira.StartStatus
+	case "jira.reviewStatus":
+		v = f.Jira.ReviewStatus
+	case "jira.doneStatus":
+		v = f.Jira.DoneStatus
 	case "gitlabUrl":
 		v = f.GitLabURL
 	case "githubApiUrl":

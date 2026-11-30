@@ -256,3 +256,28 @@ func (c *Client) Transition(ctx context.Context, key, to string) error {
 	}
 	return fmt.Errorf("jira: %s cannot move to %q from here (available: %s)", key, to, strings.Join(names, ", "))
 }
+
+// Comments returns an issue's newest comments (up to 50), oldest first.
+func (c *Client) Comments(ctx context.Context, key string) ([]domain.IssueComment, error) {
+	var resp struct {
+		Comments []struct {
+			ID     string `json:"id"`
+			Author struct {
+				DisplayName string `json:"displayName"`
+			} `json:"author"`
+			Body    json.RawMessage `json:"body"`
+			Created string          `json:"created"`
+		} `json:"comments"`
+	}
+	path := "/rest/api/3/issue/" + url.PathEscape(key) + "/comment?orderBy=-created&maxResults=50"
+	if err := c.do(ctx, "GET", path, nil, &resp); err != nil {
+		return nil, err
+	}
+	out := make([]domain.IssueComment, 0, len(resp.Comments))
+	for i := len(resp.Comments) - 1; i >= 0; i-- {
+		r := resp.Comments[i]
+		at, _ := time.Parse("2006-01-02T15:04:05.000-0700", r.Created)
+		out = append(out, domain.IssueComment{ID: r.ID, Author: r.Author.DisplayName, Text: ADFToText(r.Body), At: at})
+	}
+	return out, nil
+}

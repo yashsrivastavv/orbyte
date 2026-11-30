@@ -1640,12 +1640,15 @@ function renderSettings(savedNote) {
     h("div", {}, h("span", {}, title), ...lines.map((l) => h("span", { class: "meta" }, ...[].concat(l)))));
   const gh = c.github || {}, gl = c.gitlab || {}, jr = c.jira || {}, cl = c.claude || {};
   const jira = h("section", { class: "set-sec", "aria-labelledby": "s-jira-h" },
-    h("header", {}, h("h2", { id: "s-jira-h" }, "Jira"), h("span", { class: "meta" }, "Changes here take effect when ORBYTE restarts.")),
+    h("header", {}, h("h2", { id: "s-jira-h" }, "Jira"), h("span", { class: "meta" }, "Site, email and search take effect when ORBYTE restarts; the rest at once.")),
     jiraStatus(jr),
     row("s-jira-url", "Site", "Your Atlassian address.", text("s-jira-url", f.jira.url, "https://yourco.atlassian.net", (x) => { f.jira.url = x; }), "jira.url"),
     row("s-jira-email", "Email", "The account the API token belongs to.", text("s-jira-email", f.jira.email, "you@yourco.com", (x) => { f.jira.email = x; }), "jira.email"),
     row("s-jira-jql", "Which tickets", "A JQL search for Import from Jira.", text("s-jira-jql", f.jira.jql, v.defaults["jira.jql"], (x) => { f.jira.jql = x; }), "jira.jql"),
-    row("s-jira-start", "Move tickets to", "When a Dev agent starts, move the ticket to this status and comment on it. Empty: leave tickets alone.", text("s-jira-start", f.jira.startStatus, "In Progress", (x) => { f.jira.startStatus = x; }), "jira.startStatus"),
+    row("s-jira-sync", "Keep Jira in sync", "ORBYTE comments approved plans, your sign-offs (with the agent's summary and files), PRs and merges on the ticket. Comments people add to the ticket, and edits to its description, go to the Dev agent working on it. You are told if someone closes a ticket an agent is still on.", toggle("s-jira-sync", f.jira.sync ?? v.effective["jira.sync"], (x) => { f.jira.sync = x; }), "jira.sync", true),
+    row("s-jira-start", "When a Dev starts", "Move the ticket to this status and comment the branch. Empty: leave the status alone.", text("s-jira-start", f.jira.startStatus, "In Progress", (x) => { f.jira.startStatus = x; }), "jira.startStatus"),
+    row("s-jira-review", "When a PR opens", "Move the ticket to this status. Empty: leave it.", text("s-jira-review", f.jira.reviewStatus, "In Review", (x) => { f.jira.reviewStatus = x; }), "jira.reviewStatus"),
+    row("s-jira-done", "When merged", "Move the ticket to this status. Empty: leave it.", text("s-jira-done", f.jira.doneStatus, "Done", (x) => { f.jira.doneStatus = x; }), "jira.doneStatus"),
     row("s-jira-auto", "Plan new tickets", "Every few minutes, tickets that newly match the search go to Core to plan in their repository. Tickets already there when you turn this on are left alone; every plan still waits for your approval.", toggle("s-jira-auto", f.jira.autoPlan ?? v.effective["jira.autoPlan"], (x) => { f.jira.autoPlan = x; }), "jira.autoPlan", true));
 
   const hosts = h("section", { class: "set-sec", "aria-labelledby": "s-hosts-h" },
@@ -1703,7 +1706,7 @@ function renderSettings(savedNote) {
     } catch (e) { status.textContent = e.message; status.className = "meta bad-tx"; saveBtn.disabled = false; }
   });
 
-  const restartLabels = { "jira.url": "Jira site", "jira.email": "Jira email", "jira.jql": "Jira tickets", "jira.startStatus": "Jira status", gitlabUrl: "GitLab address", githubApiUrl: "GitHub Enterprise API", coreAutostart: "Start Core" };
+  const restartLabels = { "jira.url": "Jira site", "jira.email": "Jira email", "jira.jql": "Jira tickets", gitlabUrl: "GitLab address", githubApiUrl: "GitHub Enterprise API", coreAutostart: "Start Core" };
   const restart = (v.restart || []).length ? h("div", { class: "restart-note", role: "status" },
     h("span", {}, "Saved changes to " + v.restart.map((k) => restartLabels[k] || k).join(", ") + " take effect when ORBYTE restarts. Running agents keep working."),
     h("button", { class: "btn", type: "button", onclick: restartDaemon }, "Restart ORBYTE")) : null;
