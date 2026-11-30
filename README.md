@@ -247,9 +247,13 @@ model with its conversation kept. Both use `--model`, so your own default is unt
 ### macOS app
 
 ```sh
-desktop/macos/build.sh                          # needs Xcode or its Command Line Tools
-cp -R desktop/macos/build/Orbyte.app /Applications/
+desktop/macos/build.sh      # needs Xcode or its Command Line Tools
 ```
+
+The script builds the app, quits it if it is open, removes any older copy (including one named
+`ORBYTE.app`), installs it in `/Applications` and opens it, so there is only ever one Orbyte in
+Spotlight and the Dock. Run it again after `git pull` to update. Add `--no-open` to install
+without opening.
 
 Orbyte.app is a native window around the board. If the daemon is not running, it starts it through
 a login shell, so your `~/.zshrc` settings (tokens, Jira, GitLab URL) apply; the daemon's log goes
