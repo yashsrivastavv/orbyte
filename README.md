@@ -92,14 +92,28 @@ merge land in one "Needs you" list, with desktop and phone notifications when so
 | Settings | Agent limit, model per role, Jira, code hosts and per-repository defaults in the app; secrets stay in your shell |
 | Control | `send` a message, `attach` to watch or take over, `kill` to stop |
 
+## Install
+
+Orbyte needs git, tmux and [Claude Code](https://docs.claude.com/en/docs/claude-code) (`claude` on
+your PATH, signed in). For pull requests: the GitHub CLI (`gh`) or `glab`.
+
+| | Download | Then |
+| --- | --- | --- |
+| **macOS** 12+ (Apple silicon and Intel) | [Orbyte.dmg](https://github.com/yashsrivastavv/orbyte/releases/latest/download/Orbyte.dmg) | Open it, drag Orbyte to Applications. `brew install tmux` if you do not have it. |
+| **Debian / Ubuntu** (x86-64) | [orbyte_amd64.deb](https://github.com/yashsrivastavv/orbyte/releases/latest/download/orbyte_amd64.deb) | `sudo apt install ./orbyte_amd64.deb` (installs tmux and git too) |
+| **Debian / Ubuntu** (ARM64) | [orbyte_arm64.deb](https://github.com/yashsrivastavv/orbyte/releases/latest/download/orbyte_arm64.deb) | `sudo apt install ./orbyte_arm64.deb` |
+| Other Linux, or by hand | [Releases](https://github.com/yashsrivastavv/orbyte/releases/latest) | Unpack `orbyte_*.tar.gz` and put `orbyte` on your PATH |
+
+**macOS, first open:** the app is not notarized yet (that needs a paid Apple Developer ID), so macOS
+blocks it once. Open System Settings › Privacy & Security, scroll down and click **Open Anyway**.
+The app carries its own `orbyte`; for the command in Terminal too, choose **Orbyte › Install
+Command Line Tool…**.
+
+**Linux:** open Orbyte from your app menu, or run `orbyte app`.
+
 ## Quick start
 
-Download a build for Linux or macOS (amd64 or arm64) from
-[Releases](https://github.com/yashsrivastavv/orbyte/releases), unpack it and put `orbyte` on your
-PATH, or build it from source as below.
-
-Requirements: macOS or Linux, Go 1.24+ (older Go builds binaries that macOS 26 refuses to start), git, tmux (`brew install tmux`), and
-[Claude Code](https://docs.claude.com/en/docs/claude-code) (`claude` on your PATH).
+To build from source instead: Go 1.24+ (older Go builds binaries that macOS 26 refuses to start).
 
 ```sh
 git clone https://github.com/yashsrivastavv/orbyte.git

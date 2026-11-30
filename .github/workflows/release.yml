@@ -1,11 +1,24 @@
 name: Release
+# On a v* tag: builds the command-line archives, Orbyte.dmg (macOS) and
+# orbyte_amd64.deb / orbyte_arm64.deb (Debian, Ubuntu) and publishes them.
+# Asset names stay the same in every release, so the site can link to
+#   https://github.com/yashsrivastavv/orbyte/releases/latest/download/Orbyte.dmg
+# Run by hand (Actions › Release › Run workflow) with a version to build the
+# current main as that release, creating it or replacing its files.
 on:
   push:
     tags: ["v*"]
+  workflow_dispatch:
+    inputs:
+      version:
+        description: "Release version, such as v0.3.1"
+        required: true
 permissions:
   contents: write
+env:
+  VERSION: ${{ github.event_name == 'push' && github.ref_name || inputs.version }}
 jobs:
-  release:
+  linux:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -13,8 +26,78 @@ jobs:
         with:
           go-version-file: go.mod
           cache: false # no dependencies to cache
-      - run: scripts/release.sh "$GITHUB_REF_NAME"
-      - name: Publish the release
+      - run: sudo apt-get update && sudo apt-get install -y imagemagick
+      - run: scripts/release.sh "$VERSION"
+      - run: scripts/package-deb.sh "$VERSION"
+      - name: Check the package installs
+        run: |
+          sudo apt-get install -y ./dist/orbyte_amd64.deb
+          orbyte --help | head -1
+          test -f /usr/share/applications/orbyte.desktop
+      - uses: actions/upload-artifact@v4
+        with:
+          name: linux
+          path: |
+            dist/*.tar.gz
+            dist/*.deb
+
+  macos:
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+          cache: false
+      - run: scripts/package-macos.sh "$VERSION"
+      - name: Check the disk image
+        run: |
+          hdiutil attach dist/Orbyte.dmg -mountpoint /tmp/orbyte-dmg -nobrowse
+          test -x "/tmp/orbyte-dmg/Orbyte.app/Contents/MacOS/Orbyte"
+          "/tmp/orbyte-dmg/Orbyte.app/Contents/Resources/bin/orbyte" --help | head -1
+          lipo -archs "/tmp/orbyte-dmg/Orbyte.app/Contents/MacOS/Orbyte"
+          hdiutil detach /tmp/orbyte-dmg
+      - uses: actions/upload-artifact@v4
+        with:
+          name: macos
+          path: dist/Orbyte.dmg
+
+  publish:
+    needs: [linux, macos]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          path: dist
+          merge-multiple: true
+      - name: Checksums
+        run: cd dist && sha256sum Orbyte.dmg *.deb *.tar.gz > SHA256SUMS && cat SHA256SUMS
+      - name: Release notes
+        run: |
+          cat > notes.md <<'EOF'
+          ## Install
+
+          **macOS** (Apple silicon and Intel, macOS 12+): download **Orbyte.dmg**, open it and drag Orbyte
+          to Applications. The app is not notarized yet, so the first time macOS blocks it: open
+          System Settings › Privacy & Security and click **Open Anyway** (once). For `orbyte` in
+          Terminal, choose Orbyte › Install Command Line Tool… in the app.
+
+          **Debian / Ubuntu**: download **orbyte_amd64.deb** (or **orbyte_arm64.deb**), then
+          `sudo apt install ./orbyte_amd64.deb`. Open Orbyte from the app menu, or run `orbyte app`.
+
+          **Other Linux / by hand**: the `orbyte_*_linux_*.tar.gz` and `*_darwin_*.tar.gz` archives hold the
+          `orbyte` binary.
+
+          Orbyte needs tmux, git and Claude Code (signed in). GitHub CLI (`gh`) or `glab` for PRs/MRs.
+          EOF
+      - name: Publish
         env:
           GH_TOKEN: ${{ github.token }}
-        run: gh release create "$GITHUB_REF_NAME" dist/*.tar.gz dist/SHA256SUMS --title "Orbyte $GITHUB_REF_NAME" --generate-notes
+        run: |
+          if gh release view "$VERSION" >/dev/null 2>&1; then
+            gh release upload "$VERSION" dist/* --clobber
+            gh release edit "$VERSION" --notes-file notes.md --title "Orbyte $VERSION"
+          else
+            gh release create "$VERSION" dist/* --target "$GITHUB_SHA" --title "Orbyte $VERSION" --notes-file notes.md --generate-notes
+          fi

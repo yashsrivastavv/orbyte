@@ -136,13 +136,48 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKNavigationDelegate, 
     func startDaemon() {
         let p = Process()
         p.executableURL = URL(fileURLWithPath: "/bin/zsh")
-        p.arguments = ["-lic", "mkdir -p \"$HOME/.orbyte\" && exec orbyte start >> \"$HOME/.orbyte/app-daemon.log\" 2>&1"]
+        // The app from the DMG carries its own orbyte; a hand-built app uses
+        // the one on the user's PATH.
+        let bin = bundledOrbyte().map { "'" + $0.replacingOccurrences(of: "'", with: "'\\''") + "'" } ?? "orbyte"
+        p.arguments = ["-lic", "mkdir -p \"$HOME/.orbyte\" && exec \(bin) start >> \"$HOME/.orbyte/app-daemon.log\" 2>&1"]
         p.standardInput = FileHandle.nullDevice
         p.standardOutput = FileHandle.nullDevice
         p.standardError = FileHandle.nullDevice
         do { try p.run() } catch {
             showMessage("Could not run orbyte: \(error.localizedDescription)")
         }
+    }
+
+    func bundledOrbyte() -> String? {
+        guard let path = Bundle.main.resourceURL?.appendingPathComponent("bin/orbyte").path,
+              FileManager.default.isExecutableFile(atPath: path) else { return nil }
+        return path
+    }
+
+    // Puts the app's orbyte in /usr/local/bin, so Terminal (and Claude Code
+    // outside Orbyte) can run it. macOS asks for an administrator password.
+    @objc func installCommandLineTool(_ sender: Any?) {
+        guard let bin = bundledOrbyte() else {
+            alert("This copy of Orbyte has no command-line tool inside.", "Install orbyte from the README, or download Orbyte from getorbyte.dev.")
+            return
+        }
+        let q = { (s: String) in "'" + s.replacingOccurrences(of: "'", with: "'\\''") + "'" }
+        let shell = "mkdir -p /usr/local/bin && ln -sf \(q(bin)) /usr/local/bin/orbyte"
+        let script = "do shell script \"" + shell.replacingOccurrences(of: "\\", with: "\\\\").replacingOccurrences(of: "\"", with: "\\\"") + "\" with administrator privileges"
+        var error: NSDictionary?
+        NSAppleScript(source: script)?.executeAndReturnError(&error)
+        if let error = error, (error[NSAppleScript.errorNumber] as? Int) != -128 {
+            alert("Could not install the command-line tool.", (error[NSAppleScript.errorMessage] as? String) ?? "")
+        } else if error == nil {
+            alert("orbyte is installed.", "Open a new Terminal window and run: orbyte ls")
+        }
+    }
+
+    func alert(_ title: String, _ text: String) {
+        let a = NSAlert()
+        a.messageText = title
+        a.informativeText = text
+        a.runModal()
     }
 
     func showMessage(_ text: String) {
@@ -202,6 +237,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKNavigationDelegate, 
         let appItem = NSMenuItem()
         let appMenu = NSMenu()
         appMenu.addItem(withTitle: "About Orbyte", action: #selector(NSApplication.orderFrontStandardAboutPanel(_:)), keyEquivalent: "")
+        appMenu.addItem(.separator())
+        let cli = NSMenuItem(title: "Install Command Line Tool…", action: #selector(installCommandLineTool(_:)), keyEquivalent: "")
+        cli.target = self
+        appMenu.addItem(cli)
         appMenu.addItem(.separator())
         appMenu.addItem(withTitle: "Hide Orbyte", action: #selector(NSApplication.hide(_:)), keyEquivalent: "h")
         appMenu.addItem(withTitle: "Quit Orbyte", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q")

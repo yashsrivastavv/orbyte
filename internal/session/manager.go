@@ -208,7 +208,7 @@ func (m Manager) Spawn(ctx context.Context, req SpawnRequest) (domain.Session, e
 	if err := claudecode.InstallHooks(wt.Path, m.OrbyteBin); err != nil {
 		return fail("install hooks", err)
 	}
-	env := map[string]string{"ORBYTE_SESSION_ID": string(id), "ORBYTE_ADDR": m.Addr, "ORBYTE_AGENT_NAME": name}
+	env := agentEnv(map[string]string{"ORBYTE_SESSION_ID": string(id), "ORBYTE_ADDR": m.Addr, "ORBYTE_AGENT_NAME": name})
 	argv := m.Agent.LaunchCommand(claudecode.LaunchConfig{Name: name, Role: role, Prompt: req.Prompt, Model: rec.Model})
 	m.trust(ctx, id, wt.Path)
 	if err := m.Runtime.Create(ctx, rec.Runtime, wt.Path, env, argv); err != nil {
@@ -638,7 +638,7 @@ func (m Manager) StartCoreWith(ctx context.Context, fresh bool) (domain.Session,
 	if err := m.Store.Create(ctx, rec); err != nil {
 		return domain.Session{}, err
 	}
-	env := map[string]string{"ORBYTE_SESSION_ID": string(id), "ORBYTE_ADDR": m.Addr, "ORBYTE_AGENT_NAME": name}
+	env := agentEnv(map[string]string{"ORBYTE_SESSION_ID": string(id), "ORBYTE_ADDR": m.Addr, "ORBYTE_AGENT_NAME": name})
 	argv := m.Agent.LaunchCommand(cfg)
 	m.trust(ctx, id, dir)
 	if err := m.Runtime.Create(ctx, rec.Runtime, dir, env, argv); err != nil {
@@ -865,7 +865,7 @@ func (m Manager) SetModel(ctx context.Context, ref, model string, force bool) (d
 	if err := m.Runtime.Kill(ctx, s.Runtime); err != nil {
 		return s, fmt.Errorf("stop %s: %w", s.Name, err)
 	}
-	env := map[string]string{"ORBYTE_SESSION_ID": string(s.ID), "ORBYTE_ADDR": m.Addr, "ORBYTE_AGENT_NAME": s.Name}
+	env := agentEnv(map[string]string{"ORBYTE_SESSION_ID": string(s.ID), "ORBYTE_ADDR": m.Addr, "ORBYTE_AGENT_NAME": s.Name})
 	argv := m.Agent.LaunchCommand(claudecode.LaunchConfig{Name: s.Name, Role: s.Role, Model: model, Continue: true})
 	m.trust(ctx, s.ID, s.Worktree)
 	if err := m.Runtime.Create(ctx, s.Runtime, s.Worktree, env, argv); err != nil {
@@ -996,4 +996,15 @@ func (m Manager) SignOffOn() bool {
 		return m.Settings.SignOff()
 	}
 	return m.SignOffGate
+}
+
+// agentEnv adds the daemon's PATH to an agent's environment. The daemon puts
+// its own folder first (see cmd/orbyte), so agents run the same orbyte as the
+// daemon even when it came inside Orbyte.app or a package and is not on the
+// user's PATH. A tmux server started earlier would otherwise keep an old PATH.
+func agentEnv(env map[string]string) map[string]string {
+	if p := os.Getenv("PATH"); p != "" {
+		env["PATH"] = p
+	}
+	return env
 }

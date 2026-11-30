@@ -986,6 +986,9 @@ func runStart(cfg config.Config) error {
 	if resolved, err := filepath.EvalSymlinks(bin); err == nil {
 		bin = resolved
 	}
+	// Agents call orbyte by name; make that this binary even when it is not
+	// on the user's PATH (inside Orbyte.app, for example).
+	os.Setenv("PATH", filepath.Dir(bin)+string(os.PathListSeparator)+os.Getenv("PATH"))
 	prefs, err := settings.Open(cfg.SettingsPath())
 	if err != nil {
 		return err
