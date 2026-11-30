@@ -427,9 +427,10 @@ func (m Manager) OpenPR(ctx context.Context, ref string, opt PROptions) (domain.
 	if err := workspace.Push(ctx, s.Worktree, s.Branch); err != nil {
 		return s, err
 	}
-	task := s.Prompt
-	if len(task) > 1500 {
-		task = task[:1500] + "..."
+	// The whole task: GitHub takes 65,536 characters, GitLab far more.
+	task := strings.TrimSpace(s.Prompt)
+	if r := []rune(task); len(r) > 60000 {
+		task = string(r[:60000]) + "\n\n(The rest of the task is in ORBYTE.)"
 	}
 	body := fmt.Sprintf("Opened by ORBYTE · %s (%s agent)\n\n**Task**\n\n%s\n", s.Name, s.Role.Label(), task)
 	pr, err := prov.OpenPR(ctx, repo, scm.OpenRequest{Head: s.Branch, Base: base, Title: title, Body: body, Draft: opt.Draft})
@@ -703,6 +704,11 @@ with orbyte send; otherwise tell the user exactly what they need to decide.
 ORBYTE itself sends CI failures and review comments to the Dev agent, and sends a PR back to its Review agent after
 the Dev pushes fixes, so you need not do those. Hand Dev work to QA or Review when the user asks or it is clearly
 next, unless the user said to skip them.
+ORBYTE itself is not your work. Never search the disk for ORBYTE's source, edit its files, settings or binary, or
+offer to change how ORBYTE behaves. If the user wants ORBYTE to work differently, say it is a request for ORBYTE
+and that they can raise it at https://github.com/yashsrivastavv/orbyte/issues; then carry on with their work. (The
+one exception: the user explicitly asks the crew to work on the ORBYTE repository as a project, like any other repo.)
+Do not run broad searches of the whole disk (find /, find ~): look only in the repositories the crew works in.
 Do not approve plans, merge, or stop agents unless the user asked you to. When a Dev agent finishes, the user signs off
 its changes before QA or Review (status sign_off): never approve that for them; point them to it.
 

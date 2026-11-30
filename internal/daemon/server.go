@@ -12,6 +12,7 @@ import (
 	"net/http"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/yashsrivastavv/orbyte/internal/agent/claudecode"
@@ -114,6 +115,10 @@ type Server struct {
 
 	// AutoReview starts a Review agent when a Dev agent's PR/MR first appears.
 	AutoReview bool
+	// held: agents' questions waiting for Core before they alert you.
+	held sync.Map
+	// uiFocus: when the app last said its window is in front (time.Time).
+	uiFocus atomic.Value
 	// CoreLive types crew updates into Core's chat as they happen; Settings,
 	// when set, takes its place. Off: they come with your next message.
 	CoreLive bool
@@ -539,6 +544,9 @@ func (s *Server) Handler() http.Handler {
 	s.settingsRoutes(mux)
 	s.chatRoutes(mux)
 	s.signOffRoutes(mux)
+	s.focusRoutes(mux)
+	// Every PR/MR the crew opened, for the app's Pull requests page.
+	mux.HandleFunc("GET /api/v1/prs", s.phonePRs)
 	s.phoneRoutes(mux)
 	if s.UI != nil {
 		mux.Handle("GET /", s.UI)

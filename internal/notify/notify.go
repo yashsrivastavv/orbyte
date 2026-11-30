@@ -25,6 +25,8 @@ type Note struct {
 	Urgent bool
 	// Tag is a short ntfy tag (an emoji shortcode such as "warning").
 	Tag string
+	// About is the agent the note is about (for the daemon; not sent).
+	About string
 }
 
 // Notifier sends notes. Its zero value sends nothing.

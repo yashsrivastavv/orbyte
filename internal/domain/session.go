@@ -225,6 +225,11 @@ func (s Session) Status() Status {
 		case CIPassing:
 			return StatusPRReady
 		}
+		// No pipeline at all: ready once you signed off on what is pushed.
+		if (s.PR.CI == CINone || s.PR.CI == "") && !s.PR.Draft && s.ApprovedHead != "" &&
+			(s.PR.HeadSHA == "" || s.PR.HeadSHA == s.ApprovedHead) {
+			return StatusPRReady
+		}
 		return StatusPROpen
 	case s.Activity == ActivityExited:
 		return StatusExited

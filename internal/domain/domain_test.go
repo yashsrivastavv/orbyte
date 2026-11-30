@@ -79,3 +79,28 @@ func TestValidateTasks(t *testing.T) {
 		}
 	}
 }
+
+// A repository with no pipeline reaches Ready to merge once you signed off
+// on the commit that is pushed; a newer push needs another sign-off.
+func TestNoPipelineReadyAfterSignOff(t *testing.T) {
+	s := Session{Activity: ActivityIdle, PR: &PullRequest{State: PROpen, CI: CINone, HeadSHA: "b5446fa"}}
+	if s.Status() != StatusPROpen {
+		t.Fatalf("before sign-off: %s", s.Status())
+	}
+	s.ApprovedHead = "b5446fa"
+	if s.Status() != StatusPRReady {
+		t.Fatalf("after sign-off: %s", s.Status())
+	}
+	s.PR.HeadSHA = "c0ffee1"
+	if s.Status() != StatusPROpen {
+		t.Fatalf("new push: %s", s.Status())
+	}
+	s.PR.HeadSHA, s.PR.Draft = "b5446fa", true
+	if s.Status() != StatusPROpen {
+		t.Fatalf("draft: %s", s.Status())
+	}
+	s.PR.Draft, s.PR.CI = false, CIPending
+	if s.Status() != StatusCIPending {
+		t.Fatalf("with a pipeline: %s", s.Status())
+	}
+}

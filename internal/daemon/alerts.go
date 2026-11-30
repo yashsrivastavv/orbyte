@@ -3,7 +3,9 @@ package daemon
 import (
 	"context"
 	"fmt"
+	"net/http"
 	"sync"
+	"time"
 
 	"github.com/yashsrivastavv/orbyte/internal/domain"
 	"github.com/yashsrivastavv/orbyte/internal/notify"
@@ -48,14 +50,18 @@ func (f *alertFeed) notes(sessions []domain.Session, plans []domain.Plan, link f
 				body = "Waiting for your answer"
 			}
 			out = append(out, notify.Note{Title: s.Name + " needs you", Body: body + " (" + who + ")",
-				Urgent: true, Tag: "raising_hand", Link: link("/m/" + string(s.ID))})
+				Urgent: true, Tag: "raising_hand", Link: link("/m/" + string(s.ID)), About: string(s.ID)})
 		case st == domain.StatusSignOff && was != st && s.SignOff != nil:
 			out = append(out, notify.Note{Title: s.Name + " is done: approve its changes",
 				Body:   fmt.Sprintf("%d commit(s), +%d −%d (%s). Approve to send it to QA and Review, or ask for changes.", len(s.SignOff.Commits)+s.SignOff.More, s.SignOff.Added, s.SignOff.Deleted, who),
 				Urgent: true, Tag: "memo", Link: link("/m/" + string(s.ID))})
 		case st == domain.StatusPRReady && was != st && s.PR != nil:
+			why := "CI passed"
+			if s.PR.CI != domain.CIPassing {
+				why = "you signed off and there is no pipeline"
+			}
 			out = append(out, notify.Note{Title: "Ready to merge: " + s.PR.Title,
-				Body: fmt.Sprintf("#%d by %s: CI passed", s.PR.Number, who), Tag: "white_check_mark", Link: link("/m/" + string(s.ID))})
+				Body: fmt.Sprintf("#%d by %s: %s", s.PR.Number, who, why), Tag: "white_check_mark", Link: link("/m/" + string(s.ID))})
 		case st == domain.StatusMerged && was != st && s.PR != nil:
 			out = append(out, notify.Note{Title: "Merged: " + s.PR.Title, Body: fmt.Sprintf("#%d by %s", s.PR.Number, who), Tag: "tada"})
 		case st == domain.StatusExited && known && was != st && !s.Terminated:
@@ -83,15 +89,65 @@ func (f *alertFeed) notes(sessions []domain.Session, plans []domain.Plan, link f
 	return out
 }
 
-// alert sends what changed since the last look.
+// coreWait is how long an agent's question waits before it alerts you when
+// Core watches the crew live and may answer it itself.
+const coreWait = 45 * time.Second
+
+// focusFresh is how long a "the window is in front" report from the app lasts.
+const focusFresh = 12 * time.Second
+
+type heldNote struct {
+	note      notify.Note
+	attention string
+	due       time.Time
+}
+
+// alert sends what changed since the last look. While the ORBYTE window is
+// in front of you, nothing is sent: you see it there. With live crew
+// updates, an agent's question first waits a little for Core to answer it.
 func (s *Server) alert(ctx context.Context, sessions []domain.Session) {
 	if s.Notifier == nil {
 		return
 	}
 	plans, _ := s.Sessions.Store.ListPlans(ctx)
+	now := time.Now()
+	byID := map[string]domain.Session{}
+	for _, x := range sessions {
+		byID[string(x.ID)] = x
+	}
+	var send []notify.Note
 	for _, n := range s.alerts.notes(sessions, plans, s.phoneLink) {
+		if x, ok := byID[n.About]; ok && n.Tag == "raising_hand" && s.coreLive() && x.Role != domain.RoleCore && x.Asking == nil {
+			s.held.Store(n.About, heldNote{note: n, attention: x.Attention, due: now.Add(coreWait)})
+			continue
+		}
+		send = append(send, n)
+	}
+	s.held.Range(func(k, v any) bool {
+		h := v.(heldNote)
+		x, ok := byID[k.(string)]
+		switch {
+		case !ok || x.Status() != domain.StatusNeedsInput || x.Attention != h.attention:
+			s.held.Delete(k) // answered meanwhile (by Core, or by you)
+		case now.After(h.due):
+			s.held.Delete(k)
+			send = append(send, h.note)
+		}
+		return true
+	})
+	if len(send) > 0 && s.focused(now) {
+		s.Log.Debug("alerts not sent: the ORBYTE window is in front", "count", len(send))
+		return
+	}
+	for _, n := range send {
 		s.Notifier.Send(ctx, n)
 	}
+}
+
+// focused reports whether the app said recently that its window is in front.
+func (s *Server) focused(now time.Time) bool {
+	t, _ := s.uiFocus.Load().(time.Time)
+	return !t.IsZero() && now.Sub(t) < focusFresh
 }
 
 // phoneLink is a link into the phone app for a path, or "" without one.
@@ -101,4 +157,24 @@ func (s *Server) phoneLink(path string) string {
 		return ""
 	}
 	return base + path
+}
+
+// focusRoutes: the app says while its window is in front (every few seconds)
+// and when it goes to the back.
+func (s *Server) focusRoutes(mux *http.ServeMux) {
+	mux.HandleFunc("POST /api/v1/ui/focus", func(w http.ResponseWriter, r *http.Request) {
+		var req struct {
+			Focused bool `json:"focused"`
+		}
+		if err := decode(r, &req); err != nil {
+			writeErr(w, err)
+			return
+		}
+		if req.Focused {
+			s.uiFocus.Store(time.Now())
+		} else {
+			s.uiFocus.Store(time.Time{})
+		}
+		w.WriteHeader(http.StatusNoContent)
+	})
 }

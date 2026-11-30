@@ -401,6 +401,15 @@ Find the cause from the log above, fix it, run the tests locally, then commit an
 It is never sent to an agent that is waiting on you (a permission prompt, a question), and jobs
 marked `allow_failure` or cancelled checks do not count as failures.
 
+A repo with no pipeline at all is ready to merge once you have signed off on the Dev's work and
+nothing was pushed after your approval; with sign-off off, an open PR without CI stays "in review"
+until you merge it yourself. The PR/MR description carries the full task the agent was given.
+
+**Pull requests** in the desktop sidebar lists every PR and MR the crew opened, grouped as Ready to
+merge, Needs fixing (failing CI or conflicts), In review, Merged and Closed, with a project filter
+and a button to open it on GitHub or GitLab. The number beside it counts what is ready to merge.
+The phone app has the same list in its PRs tab.
+
 ## How it works
 
 ```
@@ -474,6 +483,11 @@ On plain Wi-Fi the connection is not encrypted, so prefer Tailscale.
 ORBYTE tells you when an agent needs you (with what it wants, such as `Wants to use Bash: make
 migrate-up`), when a plan is ready for review, when a PR is ready to merge or merged, and when an
 agent stops by itself. Nothing is repeated, and starting the daemon never replays old news.
+
+ORBYTE stays quiet when you are already looking: while the ORBYTE window (or its browser tab) is in
+front, no desktop or phone notification is sent. When Core watches the crew live (Settings › Core,
+`ORBYTE_CORE_LIVE=1`), an agent's question waits 45 seconds for Core to deal with it, and you are
+only told if it is still waiting after that.
 
 - **Desktop:** macOS Notification Center, or `notify-send` on Linux. On by default; Settings ›
   Notifications turns it off.

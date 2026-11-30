@@ -354,8 +354,13 @@ function signOffDialog(id) {
     return h("label", { class: "check", for: "so-" + role }, c, " " + label);
   };
   const note = h("textarea", { id: "so-note", placeholder: "Optional for approving: anything QA or Review should look at. Needed for asking for changes: what " + s.name + " should change." });
-  const files = (so.files || []).map((f) => h("li", {}, h("span", { class: "mono" }, f.path),
-    h("span", { class: "meta" }, f.binary ? " binary" : " +" + f.added + " −" + f.deleted)));
+  // The file name first, its folder after in grey: long paths stay readable.
+  const files = (so.files || []).map((f) => {
+    const cut = f.path.lastIndexOf("/");
+    return h("li", { title: f.path },
+      h("span", { class: "so-path" }, h("span", { class: "mono so-file" }, f.path.slice(cut + 1)), cut > 0 ? h("span", { class: "mono so-dir" }, f.path.slice(0, cut)) : null),
+      h("span", { class: "so-num" }, f.binary ? "binary" : [h("span", { class: "add" }, "+" + f.added), " ", h("span", { class: "del" }, "−" + f.deleted)]));
+  });
   const body = [
     h("p", { class: "meta" }, (s.mission ? s.mission + " · " : "") + changeLine(so) + (s.pr ? " · " : ""),
       s.pr ? h("a", { href: s.pr.url, target: "_blank", rel: "noopener" }, prLabel(s.pr) + " on " + (s.pr.provider === "gitlab" ? "GitLab" : "GitHub")) : null),
@@ -380,6 +385,7 @@ function signOffDialog(id) {
     const both = checks.has("qa") && checks.has("review");
     $("m-ok").textContent = s.inPlan ? "Approve" : both ? "Approve, send to QA & Review" : checks.has("qa") ? "Approve, send to QA" : checks.has("review") ? "Approve, send to Review" : "Approve, no checks";
   };
+  $("modal").classList.add("wide");
   modal(s.name + " is done: approve its changes?", body, "Approve", async () => {
     const res = await api("POST", `/api/v1/sessions/${s.id}/signoff`, { action: "approve", send: [...checks], note: note.value.trim() });
     closeModal();
@@ -1008,7 +1014,7 @@ async function pollScreen() {
 // shown as messages: what was sent, Claude's replies, and each tool call.
 
 let view = store.get("orbyte.view", "terminal") === "chat" ? "chat" : "terminal";
-let chatTimer = null, chatRev = 0, chatFor = null;
+let chatTimer = null, chatRev = 0, chatFor = null, chatSigs = [], chatFastUntil = 0;
 
 function setView(v) {
   view = v;
@@ -1026,30 +1032,71 @@ async function pollChat() {
   clearTimeout(chatTimer);
   if (!openId || view !== "chat") return;
   const id = openId;
-  if (chatFor !== id) { chatFor = id; chatRev = 0; $("d-chat").replaceChildren(); }
+  if (chatFor !== id) { chatFor = id; chatRev = 0; chatSigs = []; $("d-chat").replaceChildren(); }
   try {
     const res = await api("GET", `/api/v1/sessions/${id}/chat?rev=${chatRev}`);
     if (id !== openId) return;
     if (!res.same) { chatRev = res.rev; renderChat(res); }
     else renderLive();
   } catch { /* the board shows connection errors */ }
-  chatTimer = setTimeout(pollChat, 1500);
+  // Right after you send, look more often so the reply shows up quickly.
+  chatTimer = setTimeout(pollChat, Date.now() < chatFastUntil ? 350 : 1500);
 }
 
+// Only new or changed messages are drawn, so the conversation does not
+// flicker or lose its place, and open tool calls stay open.
 function renderChat(res) {
   const box = $("d-chat");
-  const atBottom = box.scrollHeight - box.scrollTop - box.clientHeight < 60 || !box.childElementCount;
-  const open = new Set([...box.querySelectorAll("details[open]")].map((d) => d.dataset.k));
+  const atBottom = box.scrollHeight - box.scrollTop - box.clientHeight < 80 || !box.childElementCount;
   const s = sessions.find((x) => x.id === openId);
   const items = res.items || [];
-  const out = [];
-  if (res.more) out.push(h("div", { class: "c-more" }, "Earlier messages are in the terminal history."));
-  if (!items.length) out.push(h("div", { class: "c-empty" }, res.note || "No messages yet."));
-  items.forEach((it, i) => out.push(chatItem(it, i, s, open)));
-  out.push(h("div", { class: "c-live", id: "c-live" }));
-  box.replaceChildren(...out);
+  let headEl = $("c-head"), live = $("c-live");
+  if (!headEl || !live) {
+    box.replaceChildren();
+    chatSigs = [];
+    headEl = h("div", { id: "c-head", class: "c-head" });
+    live = h("div", { class: "c-live", id: "c-live" });
+    box.append(headEl, live);
+  }
+  headEl.replaceChildren(...[res.more ? h("div", { class: "c-more" }, "Earlier messages are in the terminal history.") : null,
+    !items.length && !box.querySelector(".c-pending") ? h("div", { class: "c-empty" }, res.note || "No messages yet.") : null].filter(Boolean));
+  const nodes = [...box.querySelectorAll(":scope > [data-i]")];
+  const firstDraw = chatSigs.length === 0;
+  const anchor = box.querySelector(":scope > .c-pending") || live;
+  const sigs = items.map((it) => JSON.stringify(it));
+  items.forEach((it, i) => {
+    if (nodes[i] && chatSigs[i] === sigs[i]) return;
+    const open = new Set(nodes[i] ? [...nodes[i].querySelectorAll("details[open]"), ...(nodes[i].matches("details[open]") ? [nodes[i]] : [])].map((d) => d.dataset.k) : []);
+    const el = chatItem(it, i, s, open);
+    el.dataset.i = i;
+    if (nodes[i]) nodes[i].replaceWith(el);
+    else {
+      if (!firstDraw) el.classList.add("c-in");
+      box.insertBefore(el, anchor);
+    }
+  });
+  nodes.slice(items.length).forEach((n) => n.remove());
+  chatSigs = sigs;
+  // A message you sent shows at once; it goes when the agent has read it.
+  const said = new Set(items.filter((it) => it.kind === "user" && (it.from || "You") === "You").map((it) => (it.text || "").trim()));
+  box.querySelectorAll(".c-pending").forEach((p) => { if (said.has(p.dataset.text)) p.remove(); });
   renderLive();
-  if (atBottom) box.scrollTop = box.scrollHeight;
+  if (atBottom) box.scrollTo({ top: box.scrollHeight, behavior: firstDraw ? "auto" : "smooth" });
+}
+
+// The message you just sent, until the agent's conversation shows it.
+function showPending(text) {
+  const box = $("d-chat");
+  const live = $("c-live");
+  if (!box || !live || box.hidden) return null;
+  const who = h("div", { class: "c-who" }, "You", h("time", {}, "sending…"));
+  const el = h("div", { class: "c-msg c-user c-pending c-in", "data-text": text.trim() }, who, h("div", { class: "c-body" }, md(text)));
+  box.insertBefore(el, live);
+  box.scrollTo({ top: box.scrollHeight, behavior: "smooth" });
+  // Claude reads a message when it finishes its current step.
+  setTimeout(() => { if (el.isConnected) who.lastChild.textContent = "sent · read when it finishes its current step"; }, 2500);
+  setTimeout(() => el.remove(), 120000);
+  return el;
 }
 
 function renderLive() {
@@ -1070,7 +1117,7 @@ function chatItem(it, i, s, open) {
   if (it.kind === "user" && it.updates && it.updates.length) {
     // What ORBYTE told Core about the crew: one collapsed line, not a message.
     const n = it.updates.length, k = "u" + i;
-    const d = h("details", { class: "c-updates", "data-k": k },
+    const d = h("details", { class: "c-updates" + (it.text ? "" : " c-alone"), "data-k": k },
       h("summary", {}, h("span", { class: "dot", style: "background: var(--acct)" }),
         it.text ? n + " crew update" + (n === 1 ? "" : "s") + " went to Core with your message" : "ORBYTE told Core about " + n + " crew update" + (n === 1 ? "" : "s"),
         when && !it.text ? when : null),
@@ -1082,7 +1129,8 @@ function chatItem(it, i, s, open) {
   if (it.kind === "user") {
     const from = it.from || "You";
     const kind = from === "You" ? "" : from === "ORBYTE" || /^Plan /.test(from) ? " c-from-orbyte" : " c-from-agent";
-    const label = it.task ? "Task · from " + from : from;
+    // Messages from agents or ORBYTE are not yours: say who sent them.
+    const label = it.task ? "Task · from " + from : from === "You" ? "You" : from + " → " + (s ? s.name : "this agent");
     const el = h("div", { class: "c-msg c-user" + kind + (it.task ? " c-task" : "") }, h("div", { class: "c-who" }, label, when), h("div", { class: "c-body" }, md(it.text)));
     if (it.task && it.text.split("\n").length > 6) {
       const t = h("button", { class: "linkish c-toggle", type: "button" }, "Show the whole task");
@@ -1109,7 +1157,7 @@ function toolName(t) {
 }
 
 // A small, safe Markdown subset (built as DOM, never as HTML): paragraphs,
-// headings, lists, fenced code, `code` and **bold**.
+// headings, lists, tables, fenced code, `code`, **bold** and links.
 function md(text) {
   const out = [];
   const lines = String(text || "").replace(/\r/g, "").split("\n");
@@ -1124,6 +1172,19 @@ function md(text) {
       const code = [];
       for (i++; i < lines.length && !/^\s*```/.test(lines[i]); i++) code.push(lines[i]);
       out.push(h("pre", {}, h("code", {}, code.join("\n"))));
+      continue;
+    }
+    // A table: a | row, then a |---| row.
+    if (/^\s*\|.*\|\s*$/.test(l) && i + 1 < lines.length && /^\s*\|?\s*:?-{2,}/.test(lines[i + 1])) {
+      flushPara(); flushList();
+      const cells = (row) => row.trim().replace(/^\|/, "").replace(/\|$/, "").split("|").map((c) => c.trim());
+      const head = cells(l);
+      const rows = [];
+      for (i += 2; i < lines.length && /^\s*\|/.test(lines[i]); i++) rows.push(cells(lines[i]));
+      i--;
+      out.push(h("div", { class: "md-table" }, h("table", {},
+        h("thead", {}, h("tr", {}, head.map((c) => h("th", {}, ...inline(c))))),
+        h("tbody", {}, rows.map((r) => h("tr", {}, head.map((_, j) => h("td", {}, ...inline(r[j] || "")))))))));
       continue;
     }
     const head = l.match(/^#{1,6}\s+(.*)$/);
@@ -1144,11 +1205,13 @@ function md(text) {
 
 function inline(t) {
   const parts = [];
-  const re = /`([^`]+)`|\*\*([^*]+)\*\*/g;
+  const re = /`([^`]+)`|\*\*([^*]+)\*\*|\[([^\]]+)\]\((https?:\/\/[^)\s]+)\)/g;
   let last = 0, m;
   while ((m = re.exec(t))) {
     if (m.index > last) parts.push(t.slice(last, m.index));
-    parts.push(m[1] !== undefined ? h("code", {}, m[1]) : h("b", {}, m[2]));
+    parts.push(m[1] !== undefined ? h("code", {}, m[1])
+      : m[2] !== undefined ? h("b", {}, m[2])
+      : h("a", { href: m[4], target: "_blank", rel: "noopener" }, m[3]));
     last = re.lastIndex;
   }
   if (last < t.length) parts.push(t.slice(last));
@@ -1182,7 +1245,7 @@ function modal(titleText, body, okText, onSubmit) {
   const first = $("m-body").querySelector("input, textarea, select, button");
   if (first) first.focus();
 }
-function closeModal() { $("modal").hidden = true; modalSubmit = null; }
+function closeModal() { $("modal").hidden = true; $("modal").classList.remove("wide"); modalSubmit = null; }
 
 function field(id, label, input, hint) {
   return h("div", { class: "field" }, h("label", { for: id }, label), input, hint ? h("small", {}, hint) : null);
@@ -1275,6 +1338,7 @@ $("d-close").addEventListener("click", closeDrawer);
 document.addEventListener("keydown", (e) => {
   if (e.key !== "Escape") return;
   if (!$("modal").hidden) closeModal(); else if ($("d-more").open) $("d-more").open = false; else if (openId) closeDrawer(); else if (!$("settings").hidden && e.target.tagName !== "INPUT" && e.target.tagName !== "SELECT") closeSettings();
+  else if (!$("prs").hidden && e.target.tagName !== "SELECT") { showPage("board"); render(); }
 });
 $("new-btn").addEventListener("click", () => spawnDialog());
 $("add-agent").addEventListener("click", () => spawnDialog());
@@ -1298,7 +1362,10 @@ function showPage(which) {
   $("main").hidden = which !== "board";
   $("drawer").hidden = which !== "mission";
   $("settings").hidden = which !== "settings";
+  $("prs").hidden = which !== "prs";
   $("settings-btn").classList.toggle("on", which === "settings");
+  $("nav-prs").classList.toggle("on", which === "prs");
+  if (which !== "prs") clearTimeout(prsTimer);
   const core = sessions.find((x) => x.resident && !x.terminated);
   $("nav-missions").classList.toggle("on", which === "board" || (which === "mission" && !(core && openId === core.id)));
   window.scrollTo(0, 0);
@@ -1318,6 +1385,80 @@ async function openSettings() {
 }
 
 function closeSettings() { showPage("board"); render(); }
+
+// ---- Pull requests: every PR/MR the crew opened, grouped by what it needs.
+let prsTimer = null, prsData = null, prsFilter = { repo: "", state: "open" };
+const PR_STAGES = [["ready", "Ready to merge"], ["fixing", "Needs fixing"], ["progress", "In review"], ["merged", "Merged"], ["closed", "Closed"]];
+function prStage(p) {
+  if (p.state === "merged" || p.state === "closed") return p.state;
+  if (p.conflict || p.ci === "failing") return "fixing";
+  if (p.draft || p.ci === "pending") return "progress";
+  return "ready";
+}
+async function openPRs() {
+  if (openId) { openId = null; clearTimeout(screenTimer); clearTimeout(chatTimer); }
+  showPage("prs");
+  if (!prsData) $("prs").replaceChildren(h("div", { class: "set-wrap" }, h("p", { class: "meta" }, "Loading pull requests…")));
+  await loadPRs();
+}
+async function loadPRs() {
+  clearTimeout(prsTimer);
+  try { prsData = (await api("GET", "/api/v1/prs")).prs || []; } catch (e) { if (!prsData) $("prs").replaceChildren(h("div", { class: "set-wrap" }, h("h1", {}, "Pull requests"), h("p", { class: "bad-tx" }, e.message))); }
+  updatePRCount();
+  if (!$("prs").hidden && prsData) renderPRs();
+  if (!$("prs").hidden) prsTimer = setTimeout(loadPRs, 5000);
+}
+function updatePRCount() {
+  const n = (prsData || []).filter((p) => prStage(p) === "ready").length;
+  $("nav-prs-n").textContent = n ? String(n) : "";
+}
+function renderPRs() {
+  const all = prsData || [];
+  const repos = [...new Set(all.map((p) => p.repo))].sort();
+  if (prsFilter.repo && !repos.includes(prsFilter.repo)) prsFilter.repo = "";
+  const shown = all.filter((p) => (!prsFilter.repo || p.repo === prsFilter.repo) &&
+    (prsFilter.state === "all" || (prsFilter.state === "open" ? p.state === "open" : p.state === "merged")));
+  const seg = (val, label) => h("button", { type: "button", class: "seg", "aria-pressed": String(prsFilter.state === val),
+    onclick: () => { prsFilter.state = val; renderPRs(); } }, label);
+  const repoSel = h("select", { class: "pr-repo", "aria-label": "Project",
+    onchange: (e) => { prsFilter.repo = e.target.value; renderPRs(); } },
+    h("option", { value: "" }, "All projects"), ...repos.map((r) => h("option", { value: r, selected: r === prsFilter.repo }, r)));
+  const ciLabel = { passing: "CI passed", failing: "CI failing", pending: "CI running", none: "No pipeline", "": "No pipeline" };
+  const card = (p) => {
+    const kind = p.provider === "gitlab" ? "MR" : "PR", ref = (p.provider === "gitlab" ? "!" : "#") + p.number;
+    const st = prStage(p);
+    const tags = [
+      p.state === "open" ? h("span", { class: "pr-tag ci-" + (p.ci || "none") }, ciLabel[p.ci || ""] || p.ci) : null,
+      p.draft ? h("span", { class: "pr-tag" }, "Draft") : null,
+      p.conflict ? h("span", { class: "pr-tag ci-failing" }, "Conflicts") : null];
+    return h("li", { class: "pr-card st-" + st },
+      h("div", { class: "pr-main" },
+        h("a", { class: "pr-title", href: p.url, target: "_blank", rel: "noopener" }, p.title || "(untitled)"),
+        h("div", { class: "meta pr-meta" },
+          h("span", { class: "mono" }, kind + " " + ref), h("span", {}, p.repo),
+          p.branch ? h("span", { class: "mono pr-branch", title: p.branch }, p.branch) : null,
+          h("span", {}, "by " + p.agent), p.at ? h("span", {}, ago(p.at)) : null)),
+      h("div", { class: "pr-side" }, ...tags,
+        p.live ? h("button", { class: "btn small", type: "button", onclick: () => openDrawer(p.agentId) }, "Open agent") : null,
+        h("a", { class: "btn small" + (st === "ready" ? " btn-p" : ""), href: p.url, target: "_blank", rel: "noopener" }, st === "ready" ? "Merge on " + (p.provider === "gitlab" ? "GitLab" : "GitHub") : "View " + kind)));
+  };
+  const groups = PR_STAGES.map(([k, title]) => {
+    const items = shown.filter((p) => prStage(p) === k);
+    if (!items.length) return null;
+    return h("section", { class: "pr-group" },
+      h("h2", { class: "pr-h" }, title, h("span", { class: "count" }, String(items.length))),
+      h("ul", { class: "pr-list" }, ...items.map(card)));
+  }).filter(Boolean);
+  const empty = h("div", { class: "pr-empty" },
+    h("p", {}, all.length ? "Nothing matches these filters." : "No pull or merge requests yet."),
+    h("p", { class: "meta" }, all.length ? "" : "When a Dev agent finishes and you sign off its work, it opens one here."));
+  $("prs").replaceChildren(h("div", { class: "set-wrap pr-wrap" },
+    h("nav", { class: "crumbs", "aria-label": "Breadcrumb" }, h("button", { class: "crumb-link", type: "button", onclick: () => { showPage("board"); render(); } }, "Missions"), h("span", { "aria-hidden": "true" }, "/"), h("span", { "aria-current": "page" }, "Pull requests")),
+    h("div", { class: "pr-top" }, h("h1", {}, "Pull requests"),
+      h("div", { class: "pr-filters" }, repos.length > 1 ? repoSel : null,
+        h("div", { class: "seg-group", role: "group", "aria-label": "Show" }, seg("open", "Open"), seg("merged", "Merged"), seg("all", "All")))),
+    ...(groups.length ? groups : [empty])));
+}
 
 let phoneData = null;
 
@@ -1643,7 +1784,8 @@ function setTheme(t) {
 }
 $("archived-btn").addEventListener("click", archivedDialog);
 $("settings-btn").addEventListener("click", openSettings);
-$("nav-missions").addEventListener("click", () => { if (!$("settings").hidden) closeSettings(); else if (openId) closeDrawer(); else showPage("board"); });
+$("nav-missions").addEventListener("click", () => { if (!$("settings").hidden) closeSettings(); else if (openId) closeDrawer(); else { showPage("board"); render(); } });
+$("nav-prs").addEventListener("click", openPRs);
 $("theme-light").addEventListener("click", () => setTheme("light"));
 $("theme-dark").addEventListener("click", () => setTheme("dark"));
 setTheme(document.documentElement.getAttribute("data-theme") === "light" ? "light" : "dark");
@@ -1651,21 +1793,29 @@ document.addEventListener("click", (e) => { const m = $("d-more"); if (m.open &&
 $("v-term").addEventListener("click", () => setView("terminal"));
 $("v-chat").addEventListener("click", () => setView("chat"));
 
+let sending = false;
 $("d-send").addEventListener("submit", async (e) => {
   e.preventDefault();
-  const msg = $("d-msg").value.trim();
-  if (!msg || !openId) return;
   const input = $("d-msg");
-  input.disabled = true;
+  const msg = input.value.trim();
+  if (!msg || !openId || sending) return;
+  // Show it straight away and clear the box; put it back if it fails.
+  sending = true;
+  input.value = "";
+  const pending = view === "chat" ? showPending(msg) : null;
+  chatFastUntil = Date.now() + 20000;
   try {
     const x = await api("POST", `/api/v1/sessions/${openId}/send`, { message: msg });
-    $("d-msg").value = "";
     const i = sessions.findIndex((y) => y.id === x.id);
     if (i >= 0) { sessions[i] = x; fillDrawer(); }
     pollScreen();
-    if (view === "chat") setTimeout(pollChat, 400);
-  } catch (err) { flash(err.message, true); }
-  input.disabled = false;
+    if (view === "chat") pollChat();
+  } catch (err) {
+    if (pending) pending.remove();
+    if (!input.value) input.value = msg;
+    flash(err.message, true);
+  }
+  sending = false;
   input.focus();
 });
 
@@ -1712,4 +1862,30 @@ showPage("board");
     $("jira-btn").hidden = !info.jira;
   } catch (e) { flash("Cannot reach the ORBYTE daemon: " + e.message, true); }
   connect();
+  prsCount();
 })();
+
+// The sidebar's "ready to merge" count, kept fresh while the PR page is shut.
+async function prsCount() {
+  if ($("prs").hidden) {
+    try { prsData = (await api("GET", "/api/v1/prs")).prs || []; updatePRCount(); } catch { /* daemon away */ }
+  }
+  setTimeout(prsCount, 20000);
+}
+
+// Tell the daemon while this window is in front, so it does not also send
+// desktop or phone notifications about what you are already looking at.
+let focusBeat = null;
+function sendFocus(on) {
+  fetch("/api/v1/ui/focus", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ focused: on }), keepalive: true }).catch(() => {});
+}
+function focusChanged() {
+  const on = document.hasFocus() && !document.hidden;
+  clearInterval(focusBeat);
+  sendFocus(on);
+  if (on) focusBeat = setInterval(() => sendFocus(document.hasFocus() && !document.hidden), 5000);
+}
+window.addEventListener("focus", focusChanged);
+window.addEventListener("blur", focusChanged);
+document.addEventListener("visibilitychange", focusChanged);
+focusChanged();
