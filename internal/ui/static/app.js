@@ -1,4 +1,4 @@
-// ORBYTE desktop UI. Plain JavaScript; every value from the daemon is
+// Orbyte desktop UI. Plain JavaScript; every value from the daemon is
 // inserted as text (never as HTML), because tickets and agents write it.
 "use strict";
 
@@ -430,7 +430,7 @@ function planDialog(key) {
   } : null);
 }
 
-// Repository picker: the checkouts ORBYTE knows, with the one the Jira
+// Repository picker: the checkouts Orbyte knows, with the one the Jira
 // ticket links to preselected, plus "Other folder…" for a path. A ticket
 // that links to a repository not on this computer says so.
 function repoPicker(id, issueInput) {
@@ -481,7 +481,7 @@ function repoPicker(id, issueInput) {
     value: () => (sel.value === OTHER || !known.length ? path.value : sel.value).trim(),
     force: () => force.checked,
     // A refusal because the ticket links to another repository: switch to the
-    // checkout ORBYTE found, or offer to go ahead here.
+    // checkout Orbyte found, or offer to go ahead here.
     mismatch(err) {
       const d = err && err.data;
       if (!d || d.code !== "repo_mismatch") return err;
@@ -522,7 +522,7 @@ function planStartDialog(issueKey) {
 
 function card(s) {
   const d = doing(s);
-  const back = (s.events || []).filter((e) => e.from === "ORBYTE" && /ci|review|conflict/.test(e.kind)).length;
+  const back = (s.events || []).filter((e) => isOrbyte(e.from) && /ci|review|conflict/.test(e.kind)).length;
   let tag = null;
   if (s.status === "needs_input") tag = h("span", { class: "tag tag-you" }, h("span", { class: "dot" }), "Waiting on you");
   else if (s.status === "pr_ready") tag = h("span", { class: "tag tag-you" }, h("span", { class: "dot" }), "Waiting on you · merge");
@@ -654,7 +654,7 @@ function archiveAgent(s) {
 function deleteDialog(s) {
   const rm = h("input", { id: "f-delwt", type: "checkbox" });
   modal("Delete " + s.name + "?", [
-    h("p", {}, (s.terminated ? "" : s.name + " is stopped first. ") + "Its history, messages and hand-offs are removed from ORBYTE and can't be brought back. Its git branch " + s.branch + " stays."),
+    h("p", {}, (s.terminated ? "" : s.name + " is stopped first. ") + "Its history, messages and hand-offs are removed from Orbyte and can't be brought back. Its git branch " + s.branch + " stays."),
     s.resident ? null : h("label", { class: "row", for: "f-delwt" }, rm, "Also remove its worktree folder (kept if it has uncommitted changes)"),
   ], "Delete for good", async () => {
     const res = await api("DELETE", `/api/v1/sessions/${s.id}`, { removeWorktree: rm.checked });
@@ -748,9 +748,9 @@ function pipeline(s) {
     steps.push(step("Plan", null, "Started directly", "skip"));
   }
   if (!dev && s.reviewOf) {
-    // The Dev whose work this checks was deleted from ORBYTE.
+    // The Dev whose work this checks was deleted from Orbyte.
     const by = ((s.events || []).find((e) => e.kind === "spawn") || {}).from;
-    steps.push(step("Dev", by ? { name: by, role: "dev" } : null, "Deleted from ORBYTE", "none"));
+    steps.push(step("Dev", by ? { name: by, role: "dev" } : null, "Deleted from Orbyte", "none"));
   } else steps.push(step("Dev", ...agentStep(dev, "Not started"), dev && dev.id === s.id));
   if (skip.includes("qa") && !qa) steps.push(step("QA", null, "Skipped", "skip"));
   else steps.push(step("QA", ...agentStep(qa, dev ? "Not started" : "After Dev"), qa && qa.id === s.id));
@@ -770,7 +770,7 @@ function timeline(s) {
   const group = s.resident ? [s] : missionGroup(s);
   const items = [];
   // What you type yourself lives in the live terminal; hand-offs are what
-  // passes between agents, Core and ORBYTE.
+  // passes between agents, Core and Orbyte.
   for (const x of group) for (const e of x.events || []) if (!(e.kind === "message" && e.from === "You")) items.push({ e, x });
   items.sort((a, b) => new Date(a.e.at) - new Date(b.e.at));
   const lastNeed = {};
@@ -786,7 +786,7 @@ function timeline(s) {
         if (e.from) meta = "Started by " + e.from;
         break;
       case "message":
-        if (e.from === "ORBYTE") { dot = orbyte(); line = "ORBYTE → " + x.name; }
+        if (isOrbyte(e.from)) { dot = orbyte(); line = "Orbyte → " + x.name; }
         else { const from = agentNamed(e.from); dot = from ? av(from) : av({ name: e.from || "?", role: "core" }); line = e.from + " → " + x.name; }
         break;
       case "needs":
@@ -795,7 +795,7 @@ function timeline(s) {
         break;
       case "turn": line = x.name + " finished a turn"; extra = ""; break;
       case "review":
-        if (e.from === "ORBYTE") { dot = orbyte(); line = "ORBYTE → " + x.name; }
+        if (isOrbyte(e.from)) { dot = orbyte(); line = "Orbyte → " + x.name; }
         else if (e.from && e.from !== x.name) {
           const by = agentNamed(e.from);
           dot = by ? av(by) : dot;
@@ -805,7 +805,7 @@ function timeline(s) {
         break;
       case "ci":
       case "conflict":
-        if (e.from === "ORBYTE") { dot = orbyte(); line = "ORBYTE → " + x.name; break; }
+        if (isOrbyte(e.from)) { dot = orbyte(); line = "Orbyte → " + x.name; break; }
         if (e.kind === "conflict" || /fail/i.test(e.text)) dot = av({ letter: "!" }, "r-bad");
         line = x.name + ": " + e.text; extra = "";
         break;
@@ -864,7 +864,7 @@ function fillDrawer() {
   const strip = $("d-watch");
   strip.hidden = !(w.problem || w.held);
   strip.className = "strip" + (w.problem ? "" : " held");
-  strip.textContent = w.problem ? "ORBYTE can't watch this PR: " + w.problem : w.held || "";
+  strip.textContent = w.problem ? "Orbyte can't watch this PR: " + w.problem : w.held || "";
 
   const pipe = $("d-pipe");
   if (s.resident) {
@@ -927,7 +927,7 @@ function fillDrawer() {
 
   const u = s.usage || {};
   const tok = (u.input || 0) + (u.cacheWrite || 0) + (u.cacheRead || 0) + (u.output || 0);
-  const back = (s.events || []).filter((e) => (e.from === "ORBYTE" && /ci|review|conflict/.test(e.kind)) || (e.kind === "message" && e.from && e.from !== "You" && e.from !== "ORBYTE")).length;
+  const back = (s.events || []).filter((e) => (isOrbyte(e.from) && /ci|review|conflict/.test(e.kind)) || (e.kind === "message" && e.from && e.from !== "You" && e.from !== "Orbyte")).length;
   const tiles = [["Tokens", fmtTok(tok)], ["Turns", String(s.turns || 0)]];
   if (s.resident) tiles.push(["Crew", workers.length + " running"], ["Waiting on you", String(needItems().length)]);
   else {
@@ -1126,11 +1126,11 @@ function chatItem(it, i, s, open) {
     return h("div", { class: "c-msg c-assistant" }, h("div", { class: "c-who" }, s ? s.name : "Claude", when), h("div", { class: "c-body" }, md(it.text)));
   }
   if (it.kind === "user" && it.updates && it.updates.length) {
-    // What ORBYTE told Core about the crew: one collapsed line, not a message.
+    // What Orbyte told Core about the crew: one collapsed line, not a message.
     const n = it.updates.length, k = "u" + i;
     const d = h("details", { class: "c-updates" + (it.text ? "" : " c-alone"), "data-k": k },
       h("summary", {}, h("span", { class: "dot", style: "background: var(--acct)" }),
-        it.text ? n + " crew update" + (n === 1 ? "" : "s") + " went to Core with your message" : "ORBYTE told Core about " + n + " crew update" + (n === 1 ? "" : "s"),
+        it.text ? n + " crew update" + (n === 1 ? "" : "s") + " went to Core with your message" : "Orbyte told Core about " + n + " crew update" + (n === 1 ? "" : "s"),
         when && !it.text ? when : null),
       h("ul", {}, it.updates.map((u) => h("li", {}, u))));
     if (open.has(k)) d.open = true;
@@ -1139,8 +1139,8 @@ function chatItem(it, i, s, open) {
   }
   if (it.kind === "user") {
     const from = it.from || "You";
-    const kind = from === "You" ? "" : from === "ORBYTE" || /^Plan /.test(from) ? " c-from-orbyte" : " c-from-agent";
-    // Messages from agents or ORBYTE are not yours: say who sent them.
+    const kind = from === "You" ? "" : isOrbyte(from) || /^Plan /.test(from) ? " c-from-orbyte" : " c-from-agent";
+    // Messages from agents or Orbyte are not yours: say who sent them.
     const label = it.task ? "Task · from " + from : from === "You" ? "You" : from + " → " + (s ? s.name : "this agent");
     const el = h("div", { class: "c-msg c-user" + kind + (it.task ? " c-task" : "") }, h("div", { class: "c-who" }, label, when), h("div", { class: "c-body" }, md(it.text)));
     if (it.task && it.text.split("\n").length > 6) {
@@ -1327,7 +1327,7 @@ async function jiraDialog(query) {
           h("button", { class: "btn", type: "button", onclick: () => spawnDialog(i.key) }, "Start agent"))))
       : h("p", { class: "meta" }, text
           ? "No ticket matches \u201c" + text + "\u201d."
-          : "No tickets match your Jira search. By default ORBYTE lists open tickets labelled \u201corbyte\u201d: add that label in Jira, change Which tickets in Settings, or search above for any ticket.");
+          : "No tickets match your Jira search. By default Orbyte lists open tickets labelled \u201corbyte\u201d: add that label in Jira, change Which tickets in Settings, or search above for any ticket.");
     $("m-body").replaceChildren(form, h("p", { class: "meta mono" }, res.jql), list);
     q.focus();
   } catch (e) {
@@ -1503,7 +1503,7 @@ function phoneSection(f, row, text, conn) {
       pairBox.hidden = false;
       pairBox.replaceChildren(
         x.qr ? h("img", { class: "pair-qr", src: "data:image/svg+xml;charset=utf-8," + encodeURIComponent(x.qr), alt: "QR code for the pairing link", width: "220", height: "220" }) : null,
-        h("span", { class: "meta" }, "Scan it with the ORBYTE iPhone app, or with the phone's camera to pair in the browser. It works once, for 10 minutes."),
+        h("span", { class: "meta" }, "Scan it with the Orbyte iPhone app, or with the phone's camera to pair in the browser. It works once, for 10 minutes."),
         h("code", { class: "code pair-link" }, x.url),
         h("span", { class: "meta" }, "Or open ", h("code", {}, x.url.split("/pair")[0]), " on the phone and enter the code"),
         h("span", { class: "pair-code mono" }, x.code),
@@ -1626,8 +1626,8 @@ function renderSettings(savedNote) {
       modelSelect(role))),
     row("s-signoff", "Approve Dev work before QA and Review", "When a Dev agent finishes, you see its summary, commits and files and approve them before QA or Review starts, or send it back with notes.", toggle("s-signoff", f.signOff ?? v.effective.signOff, (x) => { f.signOff = x; }), "signOff", true),
     row("s-review", "Review every new PR", "Start a Review agent when a Dev agent opens a pull request.", toggle("s-review", f.autoReview ?? v.effective.autoReview, (x) => { f.autoReview = x; }), "autoReview", true),
-    row("s-core", "Start Core with ORBYTE", "Core starts when the daemon starts. Takes effect on restart.", toggle("s-core", f.coreAutostart ?? v.effective.coreAutostart, (x) => { f.coreAutostart = x; }), "coreAutostart", true),
-    row("s-core-live", "Live crew updates in Core's chat", "Off: Core hears what changed in the crew with your next message, so its chat stays yours. On: ORBYTE types each update into Core's chat as it happens, and Core reacts on its own (uses more tokens).", toggle("s-core-live", f.coreLive ?? v.effective.coreLive, (x) => { f.coreLive = x; }), "coreLive", true));
+    row("s-core", "Start Core with Orbyte", "Core starts when the daemon starts. Takes effect on restart.", toggle("s-core", f.coreAutostart ?? v.effective.coreAutostart, (x) => { f.coreAutostart = x; }), "coreAutostart", true),
+    row("s-core-live", "Live crew updates in Core's chat", "Off: Core hears what changed in the crew with your next message, so its chat stays yours. On: Orbyte types each update into Core's chat as it happens, and Core reacts on its own (uses more tokens).", toggle("s-core-live", f.coreLive ?? v.effective.coreLive, (x) => { f.coreLive = x; }), "coreLive", true));
 
   const repoRows = (v.repos || []).map((path) => {
     const r = Object.assign({ baseBranch: "", skipQA: false, skipReview: false }, f.repos[path] || {});
@@ -1651,36 +1651,36 @@ function renderSettings(savedNote) {
     h("div", {}, h("span", {}, title), ...lines.map((l) => h("span", { class: "meta" }, ...[].concat(l)))));
   const gh = c.github || {}, gl = c.gitlab || {}, jr = c.jira || {}, cl = c.claude || {};
   const jira = h("section", { class: "set-sec", "aria-labelledby": "s-jira-h" },
-    h("header", {}, h("h2", { id: "s-jira-h" }, "Jira"), h("span", { class: "meta" }, "Site, email and search take effect when ORBYTE restarts; the rest at once.")),
+    h("header", {}, h("h2", { id: "s-jira-h" }, "Jira"), h("span", { class: "meta" }, "Site, email and search take effect when Orbyte restarts; the rest at once.")),
     jiraStatus(jr),
     row("s-jira-url", "Site", "Your Atlassian address.", text("s-jira-url", f.jira.url, "https://yourco.atlassian.net", (x) => { f.jira.url = x; }), "jira.url"),
     row("s-jira-email", "Email", "The account the API token belongs to.", text("s-jira-email", f.jira.email, "you@yourco.com", (x) => { f.jira.email = x; }), "jira.email"),
     row("s-jira-jql", "Which tickets", "A JQL search for Import from Jira.", text("s-jira-jql", f.jira.jql, v.defaults["jira.jql"], (x) => { f.jira.jql = x; }), "jira.jql"),
-    row("s-jira-sync", "Keep Jira in sync", "ORBYTE comments approved plans, your sign-offs (with the agent's summary and files), PRs and merges on the ticket. Comments people add to the ticket, and edits to its description, go to the Dev agent working on it. You are told if someone closes a ticket an agent is still on.", toggle("s-jira-sync", f.jira.sync ?? v.effective["jira.sync"], (x) => { f.jira.sync = x; }), "jira.sync", true),
+    row("s-jira-sync", "Keep Jira in sync", "Orbyte comments approved plans, your sign-offs (with the agent's summary and files), PRs and merges on the ticket. Comments people add to the ticket, and edits to its description, go to the Dev agent working on it. You are told if someone closes a ticket an agent is still on.", toggle("s-jira-sync", f.jira.sync ?? v.effective["jira.sync"], (x) => { f.jira.sync = x; }), "jira.sync", true),
     row("s-jira-start", "When a Dev starts", "Move the ticket to this status and comment the branch. Empty: leave the status alone.", text("s-jira-start", f.jira.startStatus, "In Progress", (x) => { f.jira.startStatus = x; }), "jira.startStatus"),
     row("s-jira-review", "When a PR opens", "Move the ticket to this status. Empty: leave it.", text("s-jira-review", f.jira.reviewStatus, "In Review", (x) => { f.jira.reviewStatus = x; }), "jira.reviewStatus"),
     row("s-jira-done", "When merged", "Move the ticket to this status. Empty: leave it.", text("s-jira-done", f.jira.doneStatus, "Done", (x) => { f.jira.doneStatus = x; }), "jira.doneStatus"),
     row("s-jira-auto", "Plan new tickets", "Every few minutes, tickets that newly match the search go to Core to plan in their repository. Tickets already there when you turn this on are left alone; every plan still waits for your approval.", toggle("s-jira-auto", f.jira.autoPlan ?? v.effective["jira.autoPlan"], (x) => { f.jira.autoPlan = x; }), "jira.autoPlan", true));
 
   const hosts = h("section", { class: "set-sec", "aria-labelledby": "s-hosts-h" },
-    h("header", {}, h("h2", { id: "s-hosts-h" }, "GitHub and GitLab"), h("span", { class: "meta" }, "Sign-ins come from gh and glab or your shell; ORBYTE keeps no tokens. Address changes take effect on restart.")),
+    h("header", {}, h("h2", { id: "s-hosts-h" }, "GitHub and GitLab"), h("span", { class: "meta" }, "Sign-ins come from gh and glab or your shell; Orbyte keeps no tokens. Address changes take effect on restart.")),
     conn(gh.connected, gh.connected ? "GitHub connected" : "GitHub not connected",
-      [gh.connected ? ["Using " + (gh.from === "gh auth token" ? "your gh login" : "a token from your shell") + " · " + gh.api] : ["Run ", h("code", {}, "gh auth login"), ", then restart ORBYTE."]]),
+      [gh.connected ? ["Using " + (gh.from === "gh auth token" ? "your gh login" : "a token from your shell") + " · " + gh.api] : ["Run ", h("code", {}, "gh auth login"), ", then restart Orbyte."]]),
     row("s-gh-api", "GitHub Enterprise API", "Leave empty for github.com.", text("s-gh-api", f.githubApiUrl, "https://github.yourco.com/api/v3", (x) => { f.githubApiUrl = x; }), "githubApiUrl"),
     conn(gl.connected, gl.connected ? "GitLab connected" : "GitLab not connected",
-      [gl.connected ? [gl.url] : ["Add ", h("code", {}, "export ORBYTE_GITLAB_TOKEN=…"), " to " + RC_FILE + ", then restart ORBYTE."]]),
+      [gl.connected ? [gl.url] : ["Add ", h("code", {}, "export ORBYTE_GITLAB_TOKEN=…"), " to " + RC_FILE + ", then restart Orbyte."]]),
     row("s-gl-url", "GitLab address", "For self-hosted GitLab. Leave empty for gitlab.com.", text("s-gl-url", f.gitlabUrl, "https://gitlab.yourco.com", (x) => { f.gitlabUrl = x; }), "gitlabUrl"),
     conn(cl.found, cl.found ? "Claude Code found" : "Claude Code not found",
-      [cl.found ? [h("code", {}, cl.command)] : [h("code", {}, cl.command), " is not on the daemon's PATH. Install Claude Code, then restart ORBYTE."]]));
+      [cl.found ? [h("code", {}, cl.command)] : [h("code", {}, cl.command), " is not on the daemon's PATH. Install Claude Code, then restart Orbyte."]]));
 
   const ntfyOn = !!v.effective["notify.ntfy"];
   const notes = h("section", { class: "set-sec", "aria-labelledby": "s-notify-h" },
     h("header", {}, h("h2", { id: "s-notify-h" }, "Notifications"), h("span", { class: "meta" }, "When an agent needs you, a plan needs review, a PR is ready to merge, or an agent stops.")),
-    row("s-notify-desktop", "Desktop notifications", IS_MAC ? "In macOS Notification Center. Not sent while the ORBYTE window is in front." : "Through notify-send. Not sent while the ORBYTE window is in front.", toggle("s-notify-desktop", f.notify.desktop ?? v.effective["notify.desktop"], (x) => { f.notify.desktop = x; }), "notify.desktop", true),
+    row("s-notify-desktop", "Desktop notifications", IS_MAC ? "In macOS Notification Center. Not sent while the Orbyte window is in front." : "Through notify-send. Not sent while the Orbyte window is in front.", toggle("s-notify-desktop", f.notify.desktop ?? v.effective["notify.desktop"], (x) => { f.notify.desktop = x; }), "notify.desktop", true),
     conn(ntfyOn ? true : null, ntfyOn ? "Instant phone alerts on (ntfy)" : "Instant phone alerts: not set up (optional)",
       [ntfyOn ? ["Each alert is pushed to your phone the moment it happens, through the ntfy topic in ", h("code", {}, "ORBYTE_NTFY_URL"), "."]
-        : [((phoneData && (phoneData.devices || []).length) ? "Your paired phone's ORBYTE app checks in on its own, but iOS only lets it do that every 15 minutes or more in the background. " : "")
-          + "For alerts the moment something happens, install the ntfy app, subscribe to a long random topic, then add ", h("code", {}, "export ORBYTE_NTFY_URL=https://ntfy.sh/<your-topic>"), " to " + RC_FILE + " and restart ORBYTE."]]),
+        : [((phoneData && (phoneData.devices || []).length) ? "Your paired phone's Orbyte app checks in on its own, but iOS only lets it do that every 15 minutes or more in the background. " : "")
+          + "For alerts the moment something happens, install the ntfy app, subscribe to a long random topic, then add ", h("code", {}, "export ORBYTE_NTFY_URL=https://ntfy.sh/<your-topic>"), " to " + RC_FILE + " and restart Orbyte."]]),
     h("div", { class: "set-row" },
       h("div", { class: "lbl" }, h("span", {}, "Try it"), h("span", { class: "meta" }, "Sends a test to every channel that is on.")),
       h("button", { class: "btn", type: "button", onclick: () => act(async () => {
@@ -1720,8 +1720,8 @@ function renderSettings(savedNote) {
 
   const restartLabels = { "jira.url": "Jira site", "jira.email": "Jira email", "jira.jql": "Jira tickets", gitlabUrl: "GitLab address", githubApiUrl: "GitHub Enterprise API", coreAutostart: "Start Core" };
   const restart = (v.restart || []).length ? h("div", { class: "restart-note", role: "status" },
-    h("span", {}, "Saved changes to " + v.restart.map((k) => restartLabels[k] || k).join(", ") + " take effect when ORBYTE restarts. Running agents keep working."),
-    h("button", { class: "btn", type: "button", onclick: restartDaemon }, "Restart ORBYTE")) : null;
+    h("span", {}, "Saved changes to " + v.restart.map((k) => restartLabels[k] || k).join(", ") + " take effect when Orbyte restarts. Running agents keep working."),
+    h("button", { class: "btn", type: "button", onclick: restartDaemon }, "Restart Orbyte")) : null;
 
   $("settings").replaceChildren(h("div", { class: "set-wrap" },
     h("nav", { class: "crumbs", "aria-label": "Breadcrumb" }, h("button", { class: "crumb-link", type: "button", onclick: closeSettings }, "Missions"), h("span", { "aria-hidden": "true" }, "/"), h("span", { "aria-current": "page" }, "Settings")),
@@ -1739,12 +1739,12 @@ function jiraStatus(jr) {
   const lines = [];
   if (!jr.connected && missing.length) {
     title = "Not connected: needs " + missing.map((m) => names[m]).join(" and ");
-    if (missing.includes("site") || missing.includes("email")) lines.push(["Fill in the missing details below, save, then restart ORBYTE."]);
+    if (missing.includes("site") || missing.includes("email")) lines.push(["Fill in the missing details below, save, then restart Orbyte."]);
   } else if (!jr.connected) {
-    lines.push(["Everything is filled in. Test it, then restart ORBYTE to connect."]);
+    lines.push(["Everything is filled in. Test it, then restart Orbyte to connect."]);
   }
   lines.push(jr.tokenSet ? ["API token: set in your shell (", h("code", {}, "ORBYTE_JIRA_TOKEN"), ")"]
-    : ["API token: add ", h("code", {}, "export ORBYTE_JIRA_TOKEN=…"), " to " + RC_FILE + ", then restart ORBYTE. Tokens are never saved here."]);
+    : ["API token: add ", h("code", {}, "export ORBYTE_JIRA_TOKEN=…"), " to " + RC_FILE + ", then restart Orbyte. Tokens are never saved here."]);
   if (jr.error) lines.push([jr.error]);
   const result = h("span", { class: "meta" });
   const test = h("button", { class: "btn", type: "button" }, "Test connection");
@@ -1755,7 +1755,7 @@ function jiraStatus(jr) {
     try {
       const r = await api("POST", "/api/v1/settings/jira/test", {});
       result.className = "meta " + (r.ok ? "ok-tx" : "bad-tx");
-      result.textContent = r.ok ? "Works: signed in as " + r.user + (jr.connected ? "." : ". Restart ORBYTE to connect.") : r.error;
+      result.textContent = r.ok ? "Works: signed in as " + r.user + (jr.connected ? "." : ". Restart Orbyte to connect.") : r.error;
     } catch (e) { result.className = "meta bad-tx"; result.textContent = e.message; }
     test.disabled = false;
   });
@@ -1767,6 +1767,8 @@ function jiraStatus(jr) {
 // The daemon runs on this computer, so the browser's OS is the daemon's.
 const IS_MAC = /Mac/i.test(navigator.platform || navigator.userAgent || "");
 const RC_FILE = IS_MAC ? "~/.zshrc" : "~/.bashrc";
+// Messages Orbyte itself sent (older versions signed them "ORBYTE").
+function isOrbyte(from) { return /^orbyte$/i.test(from || ""); }
 function desktopApp() { return !!(window.webkit && window.webkit.messageHandlers && window.webkit.messageHandlers.orbyte); }
 
 async function restartDaemon() {
@@ -1776,18 +1778,18 @@ async function restartDaemon() {
     // An older daemon without restart: stop it and let the Mac app start it again.
     try { await api("POST", "/api/v1/shutdown", {}); } catch { /* it is stopping */ }
     if (desktopApp()) { window.webkit.messageHandlers.orbyte.postMessage({ restart: true }); return; }
-    $("settings").replaceChildren(h("div", { class: "set-wrap" }, h("h1", {}, "ORBYTE stopped"),
+    $("settings").replaceChildren(h("div", { class: "set-wrap" }, h("h1", {}, "Orbyte stopped"),
       h("p", {}, "Start it again with ", h("code", { class: "code" }, "orbyte start"), ", then reload this page. Your agents kept running in their terminals.")));
     return;
   }
-  $("settings").replaceChildren(h("div", { class: "set-wrap" }, h("h1", {}, "Restarting ORBYTE…"),
+  $("settings").replaceChildren(h("div", { class: "set-wrap" }, h("h1", {}, "Restarting Orbyte…"),
     h("p", {}, "Your agents keep running in their terminals.")));
   await new Promise((r) => setTimeout(r, 800));
   for (let i = 0; i < 40; i++) {
     try { const res = await fetch("/api/v1/health", { cache: "no-store" }); if (res.ok) { location.reload(); return; } } catch { /* not up yet */ }
     await new Promise((r) => setTimeout(r, 500));
   }
-  $("settings").replaceChildren(h("div", { class: "set-wrap" }, h("h1", {}, "ORBYTE did not come back"),
+  $("settings").replaceChildren(h("div", { class: "set-wrap" }, h("h1", {}, "Orbyte did not come back"),
     h("p", {}, "Start it with ", h("code", { class: "code" }, "orbyte start"), " and reload this page.")));
 }
 
@@ -1878,7 +1880,7 @@ showPage("board");
   try {
     info = await api("GET", "/api/v1/info");
     $("jira-btn").hidden = !info.jira;
-  } catch (e) { flash("Cannot reach the ORBYTE daemon: " + e.message, true); }
+  } catch (e) { flash("Cannot reach the Orbyte daemon: " + e.message, true); }
   connect();
   prsCount();
 })();

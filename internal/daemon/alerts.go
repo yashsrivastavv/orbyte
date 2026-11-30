@@ -102,7 +102,7 @@ type heldNote struct {
 	due       time.Time
 }
 
-// alert sends what changed since the last look. While the ORBYTE window is
+// alert sends what changed since the last look. While the Orbyte window is
 // in front of you, nothing is sent: you see it there. With live crew
 // updates, an agent's question first waits a little for Core to answer it.
 func (s *Server) alert(ctx context.Context, sessions []domain.Session) {
@@ -136,7 +136,7 @@ func (s *Server) alert(ctx context.Context, sessions []domain.Session) {
 		return true
 	})
 	if len(send) > 0 && s.focused(now) {
-		s.Log.Debug("alerts not sent: the ORBYTE window is in front", "count", len(send))
+		s.Log.Debug("alerts not sent: the Orbyte window is in front", "count", len(send))
 		return
 	}
 	for _, n := range send {

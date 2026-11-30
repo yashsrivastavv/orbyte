@@ -35,14 +35,14 @@ jobs:
       - name: Install XcodeGen
         run: brew install xcodegen
       - name: Build the iPhone app
-        working-directory: ios/ORBYTE
+        working-directory: ios/Orbyte
         run: |
           xcodegen generate
           set -o pipefail
-          xcodebuild -project ORBYTE.xcodeproj -target ORBYTE -sdk iphonesimulator \
+          xcodebuild -project Orbyte.xcodeproj -target Orbyte -sdk iphonesimulator \
             -configuration Debug CODE_SIGNING_ALLOWED=NO build 2>&1 | grep -E "error:|warning:|BUILD (SUCCEEDED|FAILED)"
       - name: Screenshots in the simulator
-        working-directory: ios/ORBYTE
+        working-directory: ios/Orbyte
         run: |
           UDID=$(xcrun simctl list devices available -j | python3 -c '
           import json, sys
@@ -54,7 +54,7 @@ jobs:
           xcrun simctl bootstatus "$UDID" -b > /dev/null
           xcrun simctl ui "$UDID" appearance dark
           xcrun simctl status_bar "$UDID" override --time 9:41 --batteryState charged --batteryLevel 100 --wifiBars 3 || true
-          xcrun simctl install "$UDID" build/Debug-iphonesimulator/ORBYTE.app
+          xcrun simctl install "$UDID" build/Debug-iphonesimulator/Orbyte.app
           mkdir -p shots
           shot() {
             name=$1; shift
@@ -70,7 +70,7 @@ jobs:
           xcrun simctl ui "$UDID" appearance light
           shot 6-inbox-light
       - name: Print small previews of the screenshots
-        working-directory: ios/ORBYTE/shots
+        working-directory: ios/Orbyte/shots
         run: |
           for f in *.png; do
             sips -s format jpeg -s formatOptions 70 -Z 1000 "$f" --out "/tmp/${f%.png}.jpg" > /dev/null
@@ -79,4 +79,4 @@ jobs:
       - uses: actions/upload-artifact@v4
         with:
           name: iphone-screenshots
-          path: ios/ORBYTE/shots
+          path: ios/Orbyte/shots

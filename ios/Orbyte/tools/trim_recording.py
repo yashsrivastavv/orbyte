@@ -1,9 +1,9 @@
 #!/usr/bin/env python3
-"""Trims a simulator recording to the part where ORBYTE is on screen.
+"""Trims a simulator recording to the part where Orbyte is on screen.
 
-The home screen's wallpaper is colourful; ORBYTE's screens are mostly grey,
+The home screen's wallpaper is colourful; Orbyte's screens are mostly grey,
 black or white. Cuts from the first frame that differs from the blank launch
-screen to the last ORBYTE frame, then
+screen to the last Orbyte frame, then
 writes a full-size H.264 .mov and a small looping .mp4 for the web.
 
 Usage: trim_recording.py in.mov out-stem   (writes out-stem.mov, out-stem-600w.mp4)
@@ -13,7 +13,7 @@ import subprocess
 import sys
 
 FPS, W, H = 10, 24, 48
-CALM = 40  # average channel spread; the wallpaper scores ~75, ORBYTE < 20
+CALM = 40  # average channel spread; the wallpaper scores ~75, Orbyte < 20
 DRAWN = 4  # mean brightness change from the launch screen
 
 
@@ -27,7 +27,7 @@ def main(src: str, stem: str) -> None:
     luma = [[sum(f[j:j + 3]) / 3 for j in range(0, size, 3)] for f in frames]
     calm = [sum(max(f[j:j + 3]) - min(f[j:j + 3]) for j in range(0, size, 3)) / (W * H) < CALM for f in frames]
     if True not in calm:
-        sys.exit("no ORBYTE frames found")
+        sys.exit("no Orbyte frames found")
     # The first calm frame is the launch screen; the clip starts once the
     # app has drawn something different from it.
     launch = luma[calm.index(True)]

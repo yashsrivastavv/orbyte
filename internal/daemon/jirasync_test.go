@@ -90,10 +90,10 @@ func TestJiraSyncBothWays(t *testing.T) {
 		t.Fatalf("first look must be quiet: %v %v", tr.posted, rt.sent)
 	}
 
-	// A person comments; ORBYTE's own comment is ignored; the description changes.
+	// A person comments; Orbyte's own comment is ignored; the description changes.
 	tr.mu.Lock()
 	tr.comments = append(tr.comments, domain.IssueComment{ID: "2", Author: "Priya", Text: "Keys must expire after 24h, not 48h"},
-		domain.IssueComment{ID: "3", Author: "Yash", Text: "ORBYTE: Pull request opened"})
+		domain.IssueComment{ID: "3", Author: "Yash", Text: "Orbyte: Pull request opened"})
 	tr.issue.Description = "Add idempotency keys. They expire after 24 hours."
 	tr.mu.Unlock()
 	// While Forge waits on you, nothing is typed.
@@ -125,8 +125,8 @@ func TestJiraSyncBothWays(t *testing.T) {
 	})
 	tick()
 	tick()
-	if len(tr.posted) != 2 || !strings.HasPrefix(tr.posted[0], "PAY-8: ORBYTE: Plan approved: Refund legs") ||
-		!strings.Contains(tr.posted[0], "[Dev] Split legs") || !strings.Contains(tr.posted[1], "PAY-7: ORBYTE: Pull request #9 merged") {
+	if len(tr.posted) != 2 || !strings.HasPrefix(tr.posted[0], "PAY-8: Orbyte: Plan approved: Refund legs") ||
+		!strings.Contains(tr.posted[0], "[Dev] Split legs") || !strings.Contains(tr.posted[1], "PAY-7: Orbyte: Pull request #9 merged") {
 		t.Fatalf("posted %q", tr.posted)
 	}
 	if len(tr.transitions) != 0 {

@@ -61,7 +61,7 @@ type settingsView struct {
 	Shell     map[string]string `json:"shell"` // setting -> the shell variable that sets it
 	Defaults  map[string]any    `json:"defaults"`
 	Repos     []string          `json:"repos"`
-	// Restart lists saved settings that take effect when ORBYTE restarts.
+	// Restart lists saved settings that take effect when Orbyte restarts.
 	Restart     []string    `json:"restart"`
 	Connections Connections `json:"connections"`
 }
@@ -105,7 +105,7 @@ func (s *Server) settingsView(r *http.Request) settingsView {
 			v.Restart = append(v.Restart, k)
 		}
 	}
-	// Repositories ORBYTE knows: those of agents and plans, and any with settings.
+	// Repositories Orbyte knows: those of agents and plans, and any with settings.
 	seen := map[string]bool{}
 	for p := range v.File.Repos {
 		seen[p] = true

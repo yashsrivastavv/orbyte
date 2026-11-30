@@ -210,7 +210,7 @@ func TestPlanRefusesAnotherRepository(t *testing.T) {
 		}
 	}
 	portfolioTop, _ := workspace.RepoTop(ctx, portfolio)
-	// ORBYTE has planned in the portfolio checkout before.
+	// Orbyte has planned in the portfolio checkout before.
 	if err := st.CreatePlan(ctx, domain.Plan{Key: "OLD-1", RepoPath: portfolioTop, Status: domain.PlanDone}); err != nil {
 		t.Fatal(err)
 	}

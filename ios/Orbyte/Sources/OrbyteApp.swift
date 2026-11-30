@@ -1,11 +1,11 @@
 import SwiftUI
 import UserNotifications
 
-/// ORBYTE for iPhone: a native client for the ORBYTE app on your computers.
-/// Pair by scanning the QR code in ORBYTE › Settings › Phone. The device
+/// Orbyte for iPhone: a native client for the Orbyte app on your computers.
+/// Pair by scanning the QR code in Orbyte › Settings › Phone. The device
 /// token stays in the Keychain; the app talks to the computer's phone API.
 @main
-struct ORBYTEApp: App {
+struct OrbyteApp: App {
     @UIApplicationDelegateAdaptor(AppDelegate.self) private var appDelegate
     @StateObject private var store = HostStore()
     @StateObject private var live = Live()
@@ -35,7 +35,7 @@ struct ORBYTEApp: App {
     }
 }
 
-/// Shows ORBYTE's notifications as banners even while the app is open.
+/// Shows Orbyte's notifications as banners even while the app is open.
 final class AppDelegate: NSObject, UIApplicationDelegate, UNUserNotificationCenterDelegate {
     func application(_ application: UIApplication,
                      didFinishLaunchingWithOptions launchOptions: [UIApplication.LaunchOptionsKey: Any]? = nil) -> Bool {
@@ -93,7 +93,7 @@ struct RootView: View {
             Button("Scan code") { pairing = true }
             Button("Later", role: .cancel) {}
         } message: {
-            Text("\(live.host?.name ?? "This computer") no longer knows this iPhone. Scan a new pairing code from ORBYTE › Settings › Phone.")
+            Text("\(live.host?.name ?? "This computer") no longer knows this iPhone. Scan a new pairing code from Orbyte › Settings › Phone.")
         }
         .onAppear {
             if Demo.on {
@@ -134,7 +134,7 @@ private struct Welcome: View {
                 .frame(width: 96, height: 96)
                 .background(Color.accentColor.opacity(0.14), in: RoundedRectangle(cornerRadius: 28, style: .continuous))
             VStack(spacing: 8) {
-                Text("ORBYTE").font(.largeTitle.weight(.bold)).tracking(4)
+                Text("Orbyte").font(.largeTitle.weight(.bold))
                 Text("Your agent crew, in your pocket.").font(.title3).foregroundStyle(.secondary)
             }
             VStack(alignment: .leading, spacing: 14) {
@@ -151,7 +151,7 @@ private struct Welcome: View {
                 }
                 .buttonStyle(.borderedProminent)
                 .controlSize(.large)
-                Text("On your computer: ORBYTE › Settings › Phone › Turn on and pair")
+                Text("On your computer: Orbyte › Settings › Phone › Turn on and pair")
                     .font(.footnote).foregroundStyle(.secondary).multilineTextAlignment(.center)
             }
         }

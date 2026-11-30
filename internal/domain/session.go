@@ -1,4 +1,4 @@
-// Package domain holds ORBYTE's shared vocabulary and durable facts.
+// Package domain holds Orbyte's shared vocabulary and durable facts.
 // It imports nothing from the rest of the module.
 package domain
 
@@ -284,7 +284,7 @@ func (s Session) TotalUsage() Usage {
 type Event struct {
 	At   time.Time `json:"at"`
 	Kind string    `json:"kind"`           // spawn, message, needs, turn, handoff, pr, ci, review, conflict, merged, stopped
-	From string    `json:"from,omitempty"` // who sent a message: You, Core, an agent name, ORBYTE
+	From string    `json:"from,omitempty"` // who sent a message: You, Core, an agent name, Orbyte
 	Text string    `json:"text"`
 }
 

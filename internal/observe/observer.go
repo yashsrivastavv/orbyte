@@ -43,7 +43,7 @@ type Observer struct {
 
 // Watch is what the observer knows about one session beyond its stored facts.
 type Watch struct {
-	// Problem says why ORBYTE cannot watch the PR, e.g. no GitHub login.
+	// Problem says why Orbyte cannot watch the PR, e.g. no GitHub login.
 	Problem string `json:"problem,omitempty"`
 	// Held says what feedback is waiting because the agent is busy with you.
 	Held string `json:"held,omitempty"`
@@ -80,11 +80,11 @@ func Problem(err error) string {
 	case err == nil:
 		return ""
 	case strings.Contains(err.Error(), "no code host configured"):
-		return "No code host login: run `gh auth login` (or set GH_TOKEN / ORBYTE_GITLAB_TOKEN), then restart ORBYTE"
+		return "No code host login: run `gh auth login` (or set GH_TOKEN / ORBYTE_GITLAB_TOKEN), then restart Orbyte"
 	case errors.As(err, &he) && (he.Status == 401):
-		return "The " + he.Host + " token was rejected (401): log in again, then restart ORBYTE"
+		return "The " + he.Host + " token was rejected (401): log in again, then restart Orbyte"
 	case errors.As(err, &he) && (he.Status == 403 || he.Status == 429):
-		return "The " + he.Host + " API refused or rate-limited ORBYTE (" + strconv.Itoa(he.Status) + "); it will retry"
+		return "The " + he.Host + " API refused or rate-limited Orbyte (" + strconv.Itoa(he.Status) + "); it will retry"
 	case errors.As(err, &he) && he.Status == 404:
 		return "The " + he.Host + " token cannot see this repository (404): check its scopes"
 	}
@@ -205,7 +205,7 @@ func (o *Observer) reactReviews(ctx context.Context, s domain.Session, prov scm.
 		if s.Activity.NeedsInput() {
 			why = "has its answer from you"
 		}
-		held := fmt.Sprintf("%d new comment(s) on %s #%d are waiting. ORBYTE sends them once %s %s.", len(fresh), kindOf(pr), pr.Number, s.Name, why)
+		held := fmt.Sprintf("%d new comment(s) on %s #%d are waiting. Orbyte sends them once %s %s.", len(fresh), kindOf(pr), pr.Number, s.Name, why)
 		if old := o.note(s.ID, func(w *Watch) { w.Held = held }); old.Held != held {
 			o.Log.Info("review comments held", "session", s.ID, "name", s.Name, "count", len(fresh), "activity", s.Activity)
 		}
@@ -280,7 +280,7 @@ func FormatCIFailure(pr domain.PullRequest, failed []domain.Check, total int) st
 	if total > len(failed) {
 		fmt.Fprintf(&b, "\n%d more failing checks are not shown.\n", total-len(failed))
 	}
-	b.WriteString("\nFind the cause from the log above, fix it, run the tests locally, then commit and push. ORBYTE will check CI again.")
+	b.WriteString("\nFind the cause from the log above, fix it, run the tests locally, then commit and push. Orbyte will check CI again.")
 	return b.String()
 }
 

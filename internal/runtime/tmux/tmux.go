@@ -30,7 +30,7 @@ func New() Runtime {
 	return Runtime{Socket: s}
 }
 
-// SessionName is the tmux session used for an ORBYTE session id.
+// SessionName is the tmux session used for an Orbyte session id.
 func SessionName(id string) string { return "orbyte-" + id }
 
 func (r Runtime) run(ctx context.Context, args ...string) (string, error) {
@@ -95,7 +95,7 @@ func (r Runtime) Alive(ctx context.Context, name string) (bool, error) {
 // Send types text into the agent and submits it. Text always goes in as a
 // bracketed paste, so newlines stay inside one message. Claude Code ignores an
 // Enter that arrives while it is still taking in a paste, so after pressing
-// Enter ORBYTE looks at the composer: if the text is still sitting there
+// Enter Orbyte looks at the composer: if the text is still sitting there
 // unsent, it presses Enter again.
 func (r Runtime) Send(ctx context.Context, name, text string) error {
 	target := "=" + name + ":"

@@ -2,11 +2,11 @@
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0">
 <dict>
-	<key>CFBundleName</key><string>ORBYTE</string>
-	<key>CFBundleDisplayName</key><string>ORBYTE</string>
+	<key>CFBundleName</key><string>Orbyte</string>
+	<key>CFBundleDisplayName</key><string>Orbyte</string>
 	<key>CFBundleIdentifier</key><string>dev.orbyte.desktop</string>
-	<key>CFBundleExecutable</key><string>ORBYTE</string>
-	<key>CFBundleIconFile</key><string>ORBYTE</string>
+	<key>CFBundleExecutable</key><string>Orbyte</string>
+	<key>CFBundleIconFile</key><string>Orbyte</string>
 	<key>CFBundlePackageType</key><string>APPL</string>
 	<key>CFBundleShortVersionString</key><string>0.1.0</string>
 	<key>CFBundleVersion</key><string>1</string>

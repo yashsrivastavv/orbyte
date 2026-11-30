@@ -1,4 +1,4 @@
-// Package claudecode is ORBYTE's adapter for Claude Code: how to launch it,
+// Package claudecode is Orbyte's adapter for Claude Code: how to launch it,
 // what role prompt to give it, and which hooks report its activity.
 package claudecode
 
@@ -97,7 +97,7 @@ func (a Adapter) LaunchCommand(cfg LaunchConfig) []string {
 
 // RolePrompt tells the agent who it is on the crew and what its job covers.
 func RolePrompt(name string, role domain.Role) string {
-	base := fmt.Sprintf("You are %s, the %s agent on an ORBYTE crew. You work in your own git worktree on your own branch. ", name, role.Label())
+	base := fmt.Sprintf("You are %s, the %s agent on an Orbyte crew. You work in your own git worktree on your own branch. ", name, role.Label())
 	switch role {
 	case domain.RoleQA:
 		return base + "Your job is quality: write and run tests that prove the change works, including edge cases. Do not rewrite product code yourself; when something fails, report the failing test, the command and the output clearly so the Dev agent can fix it."
@@ -106,11 +106,11 @@ func RolePrompt(name string, role domain.Role) string {
 	case domain.RoleCore:
 		return base + "You coordinate the crew. Do not write code yourself; break work into tasks and hand them to Dev, QA and Review agents."
 	default:
-		return base + "Your job is implementation: make the change, add or update tests, run them, and commit with clear messages. When the work is done and the tests pass, run `orbyte pr open` to push your branch and open the pull request (or merge request). If ORBYTE later sends you a CI failure, fix it, commit and push; the PR updates by itself. ORBYTE sends you each comment on your PR as it is posted, with the gh or glab commands for its thread. Address each relevant thread, push the fix, reply inside the thread, and mark every thread you fixed as resolved. Leave a question's thread open for the person who asked."
+		return base + "Your job is implementation: make the change, add or update tests, run them, and commit with clear messages. When the work is done and the tests pass, run `orbyte pr open` to push your branch and open the pull request (or merge request). If Orbyte later sends you a CI failure, fix it, commit and push; the PR updates by itself. Orbyte sends you each comment on your PR as it is posted, with the gh or glab commands for its thread. Address each relevant thread, push the fix, reply inside the thread, and mark every thread you fixed as resolved. Leave a question's thread open for the person who asked."
 	}
 }
 
-// hookEvents maps Claude Code hook events to the event names ORBYTE receives.
+// hookEvents maps Claude Code hook events to the event names Orbyte receives.
 var hookEvents = []struct {
 	Event, Name string
 	Matcher     bool
@@ -125,7 +125,7 @@ var hookEvents = []struct {
 	{"SessionEnd", "session-end", false},
 }
 
-// HookCommandMarker identifies hook entries ORBYTE owns, so reinstalling
+// HookCommandMarker identifies hook entries Orbyte owns, so reinstalling
 // replaces them and leaves the user's own hooks untouched.
 const HookCommandMarker = " hooks claude-code "
 
@@ -134,7 +134,7 @@ type hookCmd struct {
 	Command string `json:"command"`
 }
 
-// InstallHooks merges ORBYTE's hooks into <worktree>/.claude/settings.local.json.
+// InstallHooks merges Orbyte's hooks into <worktree>/.claude/settings.local.json.
 // orbyteBin is the absolute path of the orbyte binary the hooks call.
 func InstallHooks(worktree, orbyteBin string) error {
 	path := filepath.Join(worktree, SettingsFile)
@@ -213,7 +213,7 @@ func ActivityForEvent(event string) (domain.Activity, bool) {
 	return "", false
 }
 
-// HookDetail is what ORBYTE keeps from a hook's stdin payload.
+// HookDetail is what Orbyte keeps from a hook's stdin payload.
 type HookDetail struct {
 	NotificationType string `json:"notificationType,omitempty"`
 	Message          string `json:"message,omitempty"`

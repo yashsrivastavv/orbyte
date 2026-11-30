@@ -132,12 +132,12 @@ func (s *Server) feedCore(ctx context.Context) {
 	if !ok || core.Activity.NeedsInput() || core.Activity == domain.ActivityStarting {
 		return // keep them until Core can read them
 	}
-	msg := "ORBYTE update:\n- " + strings.Join(pending, "\n- ")
+	msg := "Orbyte update:\n- " + strings.Join(pending, "\n- ")
 	if err := s.Sessions.Runtime.Send(ctx, core.Runtime, msg); err != nil {
 		s.Log.Warn("core feed", "err", err)
 		return
 	}
-	s.Sessions.Lifecycle.AddEvent(ctx, core.ID, "message", "ORBYTE", strings.Join(pending, " · "))
+	s.Sessions.Lifecycle.AddEvent(ctx, core.ID, "message", "Orbyte", strings.Join(pending, " · "))
 	s.feed.mu.Lock()
 	s.feed.pending = s.feed.pending[len(pending):]
 	s.feed.mu.Unlock()
@@ -177,8 +177,8 @@ func (s *Server) withCrewUpdates(ctx context.Context, x domain.Session, from, te
 	}
 }
 
-// SplitCrewUpdates separates the crew updates ORBYTE put before a message
-// to Core from what you wrote. Live "ORBYTE update" messages are all updates.
+// SplitCrewUpdates separates the crew updates Orbyte put before a message
+// to Core from what you wrote. Live "Orbyte update" messages are all updates.
 func SplitCrewUpdates(text string) (updates []string, rest string) {
 	switch {
 	case strings.HasPrefix(text, updatesOpen):
@@ -194,8 +194,8 @@ func SplitCrewUpdates(text string) (updates []string, rest string) {
 			}
 		}
 		return updates, rest
-	case strings.HasPrefix(text, "ORBYTE update:"):
-		for _, l := range strings.Split(strings.TrimPrefix(text, "ORBYTE update:"), "\n") {
+	case strings.HasPrefix(strings.ToLower(text), "orbyte update:"):
+		for _, l := range strings.Split(strings.TrimPrefix(text, "Orbyte update:"), "\n") {
 			if l = strings.TrimSpace(strings.TrimPrefix(strings.TrimSpace(l), "- ")); l != "" {
 				updates = append(updates, l)
 			}

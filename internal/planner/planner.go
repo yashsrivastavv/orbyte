@@ -139,7 +139,7 @@ func repoLabel(ctx context.Context, path string) string {
 	return path
 }
 
-// KnownRepos lists the checkouts ORBYTE has worked in: past sessions, plans
+// KnownRepos lists the checkouts Orbyte has worked in: past sessions, plans
 // and the repositories in Settings.
 func (m Manager) KnownRepos(ctx context.Context) []repos.Local {
 	var paths []string
@@ -200,7 +200,7 @@ func CorePrompt(key, ticket, planFile, repo string, skip []domain.Role) string {
 	for _, r := range skip {
 		skipNote += fmt.Sprintf("\nThe user chose to skip %s for this mission: do not include any %q tasks.", r.Label(), string(r))
 	}
-	return fmt.Sprintf(`Plan mission %s for the ORBYTE crew. Do not change any code.
+	return fmt.Sprintf(`Plan mission %s for the Orbyte crew. Do not change any code.
 
 %s
 

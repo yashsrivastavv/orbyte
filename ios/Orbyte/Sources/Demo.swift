@@ -162,7 +162,7 @@ enum Demo {
         return """
         {"agent":{"id":"s-bolt","name":"Bolt","role":"dev","mission":"PAY-149","repo":"payments-api","status":"\(asks ? "needs_input" : "working")","needs":\(asks)},
          "title":"PAY-149: Move settlement reports to the new ledger tables","attention":"\(asks ? "Bolt wants to use Bash: npm run migrate -- --env=staging" : "")","activity":"\(asks ? "blocked" : "working")","chat":[
-          {"kind":"user","from":"ORBYTE","text":"PAY-149: Move settlement reports to the new ledger tables. Work in your worktree and open a PR when tests pass."},
+          {"kind":"user","from":"Orbyte","text":"PAY-149: Move settlement reports to the new ledger tables. Work in your worktree and open a PR when tests pass."},
           {"kind":"assistant","text":"I'll start by finding where settlement reports read from the **old** `settlements` table."},
           {"kind":"tool","tool":"Grep","input":"FROM settlements","result":"src/reports/settlement.ts:41\\nsrc/reports/daily.ts:18","done":true},
           {"kind":"tool","tool":"Read","input":"src/reports/settlement.ts","result":"export async function settlementReport(day: Date) {…","done":true},

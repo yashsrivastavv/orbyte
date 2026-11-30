@@ -39,11 +39,11 @@ func TestDesktop(t *testing.T) {
 	n.Send(context.Background(), Note{Title: `Plan "PAY-1"`, Body: "3 tasks"})
 	switch runtime.GOOS {
 	case "darwin":
-		if len(ran) != 1 || !strings.Contains(ran[0], `display notification "3 tasks" with title "ORBYTE" subtitle "Plan \"PAY-1\""`) {
+		if len(ran) != 1 || !strings.Contains(ran[0], `display notification "3 tasks" with title "Orbyte" subtitle "Plan \"PAY-1\""`) {
 			t.Fatalf("ran %q", ran)
 		}
 	case "linux":
-		if len(ran) != 1 || !strings.HasPrefix(ran[0], "notify-send --app-name=ORBYTE") || !strings.HasSuffix(ran[0], `Plan "PAY-1"|3 tasks`) {
+		if len(ran) != 1 || !strings.HasPrefix(ran[0], "notify-send --app-name=Orbyte") || !strings.HasSuffix(ran[0], `Plan "PAY-1"|3 tasks`) {
 			t.Fatalf("ran %q", ran)
 		}
 	}

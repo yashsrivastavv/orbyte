@@ -1,4 +1,4 @@
-// Package config resolves ORBYTE's data directory and daemon address.
+// Package config resolves Orbyte's data directory and daemon address.
 package config
 
 import (
@@ -16,7 +16,7 @@ import (
 // DefaultAddr is the loopback address the daemon listens on.
 const DefaultAddr = "127.0.0.1:7733"
 
-// DefaultJQL picks tickets labelled for ORBYTE that are not done yet.
+// DefaultJQL picks tickets labelled for Orbyte that are not done yet.
 const DefaultJQL = "labels = orbyte AND statusCategory != Done ORDER BY priority DESC, updated DESC"
 
 // Config is resolved once at startup from the environment.

@@ -1,4 +1,4 @@
-// ORBYTE on your phone: what needs you, each mission's conversation, and the
+// Orbyte on your phone: what needs you, each mission's conversation, and the
 // plan review. Talks only to the phone listener's small API.
 "use strict";
 
@@ -92,7 +92,7 @@ function route() {
   return inboxView();
 }
 
-// Inside the ORBYTE iPhone app, pairing is the app's job (its QR scanner).
+// Inside the Orbyte iPhone app, pairing is the app's job (its QR scanner).
 const nativeApp = window.webkit && window.webkit.messageHandlers && window.webkit.messageHandlers.orbyte;
 if (nativeApp) document.documentElement.classList.add("in-app");
 
@@ -132,13 +132,13 @@ function pairView(code) {
     try {
       await api("POST", "/pair", { code: codeIn.value, name: nameIn.value });
       history.replaceState(null, "", "/");
-      toast("Paired. ORBYTE will show here what needs you.");
+      toast("Paired. Orbyte will show here what needs you.");
       route();
     } catch (x) { err.textContent = x.message; btn.disabled = false; }
   });
   $("main").replaceChildren(
     h("h1", {}, "Pair this phone"),
-    h("p", { class: "meta" }, "On your computer, open ORBYTE › Settings › Phone and press Pair a phone. Enter the code it shows, or open its link here."),
+    h("p", { class: "meta" }, "On your computer, open Orbyte › Settings › Phone and press Pair a phone. Enter the code it shows, or open its link here."),
     form);
 }
 
@@ -150,7 +150,7 @@ async function inboxView() {
     lastState = await api("GET", "/api/state");
     online(true, lastState.host || "Online");
     renderInbox(lastState);
-  } catch (e) { if (failed(e)) return; if (!lastState) $("main").replaceChildren(h("p", { class: "empty" }, "Can't reach your computer. Is ORBYTE running and are you on its network?")); }
+  } catch (e) { if (failed(e)) return; if (!lastState) $("main").replaceChildren(h("p", { class: "empty" }, "Can't reach your computer. Is Orbyte running and are you on its network?")); }
   timer = setTimeout(inboxView, 4000);
 }
 
@@ -369,7 +369,7 @@ function chatItem(it, name) {
   if (it.kind === "user" && it.updates && it.updates.length) {
     const n = it.updates.length;
     const d = h("details", { class: "c-updates" },
-      h("summary", {}, it.text ? n + " crew update" + (n === 1 ? "" : "s") + " went to Core with your message" : "ORBYTE told Core about " + n + " crew update" + (n === 1 ? "" : "s")),
+      h("summary", {}, it.text ? n + " crew update" + (n === 1 ? "" : "s") + " went to Core with your message" : "Orbyte told Core about " + n + " crew update" + (n === 1 ? "" : "s")),
       h("ul", {}, it.updates.map((u) => h("li", {}, u))));
     return it.text ? h("div", { class: "c-pair" }, d, chatItem(Object.assign({}, it, { updates: null }), name)) : d;
   }

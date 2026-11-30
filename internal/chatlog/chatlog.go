@@ -30,12 +30,12 @@ type Item struct {
 	Error  bool      `json:"error,omitempty"`
 	Done   bool      `json:"done,omitempty"` // the tool has answered
 	At     time.Time `json:"at,omitempty"`
-	// From is who sent a user message ("You", "ORBYTE", an agent's name);
+	// From is who sent a user message ("You", "Orbyte", an agent's name);
 	// filled in by the daemon, which knows who sent what.
 	From string `json:"from,omitempty"`
 	// Task marks the agent's first message: the task it was started with.
 	Task bool `json:"task,omitempty"`
-	// Updates is what ORBYTE told Core about the crew along with this
+	// Updates is what Orbyte told Core about the crew along with this
 	// message; the chat shows it as one collapsed line. Filled in by the daemon.
 	Updates []string `json:"updates,omitempty"`
 

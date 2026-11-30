@@ -6,7 +6,7 @@ import (
 	"time"
 )
 
-// Issue is a ticket from the tracker (Jira), normalized for ORBYTE.
+// Issue is a ticket from the tracker (Jira), normalized for Orbyte.
 type Issue struct {
 	Key         string   `json:"key"`
 	Summary     string   `json:"summary"`
@@ -48,8 +48,9 @@ type IssueComment struct {
 	At     time.Time `json:"at"`
 }
 
-// FromORBYTE reports whether ORBYTE wrote the comment: every comment it
-// posts starts with "ORBYTE".
-func (c IssueComment) FromORBYTE() bool {
-	return strings.HasPrefix(strings.TrimSpace(c.Text), "ORBYTE")
+// FromOrbyte reports whether Orbyte wrote the comment: every comment it
+// posts starts with "Orbyte".
+func (c IssueComment) FromOrbyte() bool {
+	// Older versions wrote "ORBYTE"; match either.
+	return strings.HasPrefix(strings.ToLower(strings.TrimSpace(c.Text)), "orbyte")
 }

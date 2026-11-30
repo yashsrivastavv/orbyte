@@ -145,14 +145,14 @@ func TestCommentsOldestFirst(t *testing.T) {
 		}
 		io.WriteString(w, `{"comments":[
  {"id":"11","author":{"displayName":"Priya"},"created":"2026-11-30T10:05:00.000+0530","body":{"type":"doc","version":1,"content":[{"type":"paragraph","content":[{"type":"text","text":"Expire after 24h"}]}]}},
- {"id":"10","author":{"displayName":"Yash"},"created":"2026-11-30T10:00:00.000+0530","body":{"type":"doc","version":1,"content":[{"type":"paragraph","content":[{"type":"text","text":"ORBYTE: started"}]}]}}]}`)
+ {"id":"10","author":{"displayName":"Yash"},"created":"2026-11-30T10:00:00.000+0530","body":{"type":"doc","version":1,"content":[{"type":"paragraph","content":[{"type":"text","text":"Orbyte: started"}]}]}}]}`)
 	})
 	cs, err := c.Comments(context.Background(), "PAY-7")
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(cs) != 2 || cs[0].ID != "10" || !cs[0].FromORBYTE() || cs[1].Author != "Priya" || cs[1].Text != "Expire after 24h" ||
-		cs[1].At.IsZero() || cs[1].FromORBYTE() {
+	if len(cs) != 2 || cs[0].ID != "10" || !cs[0].FromOrbyte() || cs[1].Author != "Priya" || cs[1].Text != "Expire after 24h" ||
+		cs[1].At.IsZero() || cs[1].FromOrbyte() {
 		t.Fatalf("comments %+v", cs)
 	}
 }

@@ -70,7 +70,7 @@ func TestResidentCoreWatchesTheCrew(t *testing.T) {
 	lc.ApplyActivity(ctx, forge.ID, domain.ActivityBlocked)
 	srv.Reap(ctx)
 	screen := waitScreen(t, rt, core.Runtime, "waiting for input")
-	if !strings.Contains(screen, "ORBYTE update:") || !strings.Contains(screen, "Forge (Dev, PAY-9) is waiting for input") {
+	if !strings.Contains(screen, "Orbyte update:") || !strings.Contains(screen, "Forge (Dev, PAY-9) is waiting for input") {
 		t.Fatalf("Core did not get the update:\n%s", screen)
 	}
 
@@ -220,7 +220,7 @@ func TestSplitCrewUpdates(t *testing.T) {
 	if len(up) != 2 || up[1] != "Lens finished its turn." || rest != "how is it going?" {
 		t.Fatalf("%q %q", up, rest)
 	}
-	up, rest = daemon.SplitCrewUpdates("ORBYTE update:\n- Forge (Dev) received 4 new review comment(s) on PR #1.")
+	up, rest = daemon.SplitCrewUpdates("Orbyte update:\n- Forge (Dev) received 4 new review comment(s) on PR #1.")
 	if len(up) != 1 || rest != "" {
 		t.Fatalf("live update %q %q", up, rest)
 	}

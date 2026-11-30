@@ -7,7 +7,7 @@ import (
 
 func TestDesktopEntry(t *testing.T) {
 	e := desktopEntry("/home/yash/My Tools/orbyte")
-	if !strings.Contains(e, `Exec="/home/yash/My Tools/orbyte" app`) || !strings.Contains(e, "StartupWMClass=ORBYTE") {
+	if !strings.Contains(e, `Exec="/home/yash/My Tools/orbyte" app`) || !strings.Contains(e, "StartupWMClass=Orbyte") {
 		t.Fatalf("entry:\n%s", e)
 	}
 	if got := desktopExecQuote(`/opt/a$b"c`); got != `"/opt/a\$b\"c"` {

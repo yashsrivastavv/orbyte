@@ -1,6 +1,6 @@
 {
-  "name": "ORBYTE",
-  "short_name": "ORBYTE",
+  "name": "Orbyte",
+  "short_name": "Orbyte",
   "description": "What your crew of Claude Code agents needs from you",
   "start_url": "/",
   "display": "standalone",

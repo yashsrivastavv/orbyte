@@ -93,7 +93,7 @@ type ReviewComment struct {
 	InReply bool `json:"inReply,omitempty"`
 }
 
-// ReplyMarker is hidden in every reply ORBYTE posts, so a reply is never
+// ReplyMarker is hidden in every reply Orbyte posts, so a reply is never
 // forwarded back to the agent as a new comment.
 const ReplyMarker = "<!-- orbyte-reply -->"
 
@@ -127,10 +127,10 @@ func (c ReviewComment) Where() string {
 // MaxTrackedComments bounds the comments kept per session.
 const MaxTrackedComments = 60
 
-// From names who wrote a comment: the agent that posted it through ORBYTE
-// (signed "<sub>Lens (Review agent) via ORBYTE</sub>"), otherwise the author.
+// From names who wrote a comment: the agent that posted it through Orbyte
+// (signed "<sub>Lens (Review agent) via Orbyte</sub>"), otherwise the author.
 func (c ReviewComment) From() string {
-	const open, close = "<sub>", " via ORBYTE</sub>"
+	const open, close = "<sub>", " via Orbyte</sub>"
 	if j := strings.LastIndex(c.Body, close); j > 0 {
 		if i := strings.LastIndex(c.Body[:j], open); i >= 0 {
 			return c.Body[i+len(open) : j]
@@ -139,12 +139,12 @@ func (c ReviewComment) From() string {
 	return c.Author
 }
 
-// Text is the comment without ORBYTE's signature and hidden markers.
+// Text is the comment without Orbyte's signature and hidden markers.
 func (c ReviewComment) Text() string {
 	b := c.Body
-	if j := strings.LastIndex(b, " via ORBYTE</sub>"); j > 0 {
+	if j := strings.LastIndex(b, " via Orbyte</sub>"); j > 0 {
 		if i := strings.LastIndex(b[:j], "<sub>"); i >= 0 {
-			b = b[:i] + b[j+len(" via ORBYTE</sub>"):]
+			b = b[:i] + b[j+len(" via Orbyte</sub>"):]
 		}
 	}
 	for _, m := range []string{ReplyMarker, SummaryMarker} {

@@ -47,7 +47,7 @@ func TestInstallHooksKeepsUserHooks(t *testing.T) {
 	if err := os.WriteFile(path, []byte(user), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	for i := 0; i < 2; i++ { // installing twice must not duplicate ORBYTE's entries
+	for i := 0; i < 2; i++ { // installing twice must not duplicate Orbyte's entries
 		if err := InstallHooks(wt, "/usr/local/bin/orbyte"); err != nil {
 			t.Fatal(err)
 		}

@@ -89,7 +89,7 @@ func (m Manager) CreateFrom(ctx context.Context, repoPath, id, startPoint string
 	return Worktree{RepoTop: top, Path: path, Branch: branch}, nil
 }
 
-// Exclude adds patterns to the repo's shared info/exclude so files ORBYTE
+// Exclude adds patterns to the repo's shared info/exclude so files Orbyte
 // writes into worktrees never show up in git status or commits.
 func Exclude(ctx context.Context, worktree string, patterns ...string) error {
 	common, err := git(ctx, worktree, "rev-parse", "--git-common-dir")
@@ -129,7 +129,7 @@ func Exclude(ctx context.Context, worktree string, patterns ...string) error {
 	if len(existing) > 0 && !bytes.HasSuffix(existing, []byte("\n")) {
 		prefix = "\n"
 	}
-	_, err = f.WriteString(prefix + "# added by ORBYTE\n" + strings.Join(add, "\n") + "\n")
+	_, err = f.WriteString(prefix + "# added by Orbyte\n" + strings.Join(add, "\n") + "\n")
 	return err
 }
 

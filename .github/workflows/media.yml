@@ -12,7 +12,7 @@ jobs:
     timeout-minutes: 45
     defaults:
       run:
-        working-directory: ios/ORBYTE
+        working-directory: ios/Orbyte
     steps:
       - uses: actions/checkout@v4
       - name: Install tools
@@ -33,10 +33,10 @@ jobs:
       - name: Build
         run: |
           set -o pipefail
-          xcodebuild -project ORBYTE.xcodeproj -scheme ORBYTE -destination "id=$UDID" -derivedDataPath dd \
+          xcodebuild -project Orbyte.xcodeproj -scheme Orbyte -destination "id=$UDID" -derivedDataPath dd \
             CODE_SIGN_IDENTITY=- CODE_SIGN_STYLE=Manual DEVELOPMENT_TEAM= build-for-testing 2>&1 \
             | grep -E "error:|BUILD|TEST BUILD"
-          xcrun simctl install "$UDID" dd/Build/Products/Debug-iphonesimulator/ORBYTE.app
+          xcrun simctl install "$UDID" dd/Build/Products/Debug-iphonesimulator/Orbyte.app
           xcrun simctl status_bar "$UDID" override --time 9:41 --batteryState charged --batteryLevel 100 \
             --wifiBars 3 --cellularMode active --cellularBars 4 --operatorName "" || true
       - name: Screenshots
@@ -63,8 +63,8 @@ jobs:
       - name: Computer switcher and recordings
         run: |
           test_run() { # theme test
-            xcodebuild -project ORBYTE.xcodeproj -scheme ORBYTE -destination "id=$UDID" -derivedDataPath dd \
-              -only-testing:"ORBYTEUITests/DemoFlowTests/$2" -resultBundlePath "results-$1-$2.xcresult" \
+            xcodebuild -project Orbyte.xcodeproj -scheme Orbyte -destination "id=$UDID" -derivedDataPath dd \
+              -only-testing:"OrbyteUITests/DemoFlowTests/$2" -resultBundlePath "results-$1-$2.xcresult" \
               test-without-building 2>&1 | grep -E "Test Case|error|TEST" || true
           }
           for theme in dark light; do

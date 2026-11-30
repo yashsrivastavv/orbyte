@@ -18,7 +18,7 @@ import (
 	"github.com/yashsrivastavv/orbyte/internal/session"
 )
 
-// Client talks to a running ORBYTE daemon.
+// Client talks to a running Orbyte daemon.
 type Client struct {
 	Base string
 	HTTP *http.Client
@@ -30,7 +30,7 @@ func New(addr string, timeout time.Duration) Client {
 }
 
 // ErrDaemonDown means nothing answered on the daemon address.
-var ErrDaemonDown = errors.New("the ORBYTE daemon is not running; start it with `orbyte start`")
+var ErrDaemonDown = errors.New("the Orbyte daemon is not running; start it with `orbyte start`")
 
 func (c Client) do(ctx context.Context, method, path string, in, out any) error {
 	var body *bytes.Reader
@@ -262,7 +262,7 @@ func (c Client) StartPlan(ctx context.Context, repo, issue, prompt string, skip 
 	return out, c.do(ctx, "POST", "/api/v1/plans", map[string]any{"repo": repo, "issue": issue, "prompt": prompt, "skip": skip, "force": force}, &out)
 }
 
-// Repos lists the checkouts ORBYTE knows; with issue, which of them that
+// Repos lists the checkouts Orbyte knows; with issue, which of them that
 // ticket links to.
 func (c Client) Repos(ctx context.Context, issue string) (daemon.ReposResponse, error) {
 	var out daemon.ReposResponse

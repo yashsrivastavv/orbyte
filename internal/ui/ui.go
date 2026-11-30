@@ -1,4 +1,4 @@
-// Package ui serves ORBYTE's desktop interface: static files compiled into
+// Package ui serves Orbyte's desktop interface: static files compiled into
 // the binary, talking to the daemon's API on the same origin.
 package ui
 
@@ -29,7 +29,7 @@ func Handler() http.Handler {
 	})
 }
 
-// Icon is ORBYTE's logo as SVG, for the Linux desktop entry.
+// Icon is Orbyte's logo as SVG, for the Linux desktop entry.
 func Icon() []byte {
 	b, _ := files.ReadFile("static/logo.svg")
 	return b

@@ -1,7 +1,7 @@
 import Foundation
 import UIKit
 
-/// Pairing with a computer: the QR code in ORBYTE › Settings › Phone holds
+/// Pairing with a computer: the QR code in Orbyte › Settings › Phone holds
 /// the link http(s)://<address>/pair?code=ABCD-EFGH. The app sends the code
 /// back with this phone's name and gets a device token, which it keeps in
 /// the Keychain.
@@ -18,9 +18,9 @@ enum Pairing {
 
         var errorDescription: String? {
             switch self {
-            case .notALink: return "That isn't an ORBYTE pairing code. Scan the QR code in ORBYTE › Settings › Phone on your computer."
+            case .notALink: return "That isn't an Orbyte pairing code. Scan the QR code in Orbyte › Settings › Phone on your computer."
             case .refused(let why): return why
-            case .badAnswer: return "Your computer answered in a way this app doesn't understand. Update ORBYTE on the computer."
+            case .badAnswer: return "Your computer answered in a way this app doesn't understand. Update Orbyte on the computer."
             }
         }
     }

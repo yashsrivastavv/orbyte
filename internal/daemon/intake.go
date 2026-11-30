@@ -19,13 +19,13 @@ import (
 )
 
 // Automatic Jira intake (opt-in, Settings › Jira › Plan new tickets): every
-// few minutes ORBYTE looks at the tickets your JQL matches. Each ticket that
+// few minutes Orbyte looks at the tickets your JQL matches. Each ticket that
 // appeared since you turned it on is planned once:
 //
 //   - Core running: Core gets the ticket and plans it in the right repository
 //     (it asks you when it cannot tell which).
 //   - Core not running: when exactly one checkout on this computer is the
-//     repository the ticket links to, ORBYTE starts the plan there itself;
+//     repository the ticket links to, Orbyte starts the plan there itself;
 //     otherwise it tells you the ticket needs a repository.
 //
 // Plans still wait for your approval before any agent starts.

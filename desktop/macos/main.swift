@@ -1,5 +1,5 @@
-// ORBYTE for macOS: a native window around the mission board that the
-// ORBYTE daemon serves on 127.0.0.1. It starts the daemon if it is not running.
+// Orbyte for macOS: a native window around the mission board that the
+// Orbyte daemon serves on 127.0.0.1. It starts the daemon if it is not running.
 import Cocoa
 import WebKit
 
@@ -49,7 +49,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKNavigationDelegate, 
         window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 1440, height: 900),
                           styleMask: [.titled, .closable, .miniaturizable, .resizable, .fullSizeContentView],
                           backing: .buffered, defer: false)
-        window.title = "ORBYTE"
+        window.title = "Orbyte"
         window.titleVisibility = .hidden
         window.titlebarAppearsTransparent = true
         window.minSize = NSSize(width: 960, height: 600)
@@ -77,11 +77,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKNavigationDelegate, 
         ])
 
         window.center()
-        window.setFrameAutosaveName("ORBYTE.main")
+        window.setFrameAutosaveName("Orbyte.main")
         window.makeKeyAndOrderFront(nil)
         NSApp.activate(ignoringOtherApps: true)
 
-        showMessage("Connecting to the ORBYTE daemon…")
+        showMessage("Connecting to the Orbyte daemon…")
         connect(attempt: 0)
     }
 
@@ -97,7 +97,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKNavigationDelegate, 
             }
             if attempt == 0 { self.startDaemon() }
             if attempt >= 40 {
-                self.showMessage("The ORBYTE daemon did not start.\n\nOpen Terminal and run: orbyte start\nIts log is in ~/.orbyte/app-daemon.log. Then press ⌘R.")
+                self.showMessage("The Orbyte daemon did not start.\n\nOpen Terminal and run: orbyte start\nIts log is in ~/.orbyte/app-daemon.log. Then press ⌘R.")
                 return
             }
             DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) { self.connect(attempt: attempt + 1) }
@@ -113,7 +113,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKNavigationDelegate, 
             let code = (response as? HTTPURLResponse)?.statusCode ?? 0
             DispatchQueue.main.async {
                 if code == 404 {
-                    self.showMessage("An older ORBYTE daemon is running, without the board.\n\nRestart it: in Terminal run  orbyte stop  (or press Control-c where it runs),\nthen press ⌘R here and ORBYTE starts the new one.")
+                    self.showMessage("An older Orbyte daemon is running, without the board.\n\nRestart it: in Terminal run  orbyte stop  (or press Control-c where it runs),\nthen press ⌘R here and Orbyte starts the new one.")
                 } else {
                     self.webView.load(URLRequest(url: boardURL))
                 }
@@ -170,7 +170,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKNavigationDelegate, 
         // Settings asked the daemon to stop so saved changes apply: start it
         // again and reload once it answers.
         if body["restart"] as? Bool == true {
-            showMessage("Restarting ORBYTE…")
+            showMessage("Restarting Orbyte…")
             DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) { self.connect(attempt: 0) }
         }
     }
@@ -201,10 +201,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKNavigationDelegate, 
 
         let appItem = NSMenuItem()
         let appMenu = NSMenu()
-        appMenu.addItem(withTitle: "About ORBYTE", action: #selector(NSApplication.orderFrontStandardAboutPanel(_:)), keyEquivalent: "")
+        appMenu.addItem(withTitle: "About Orbyte", action: #selector(NSApplication.orderFrontStandardAboutPanel(_:)), keyEquivalent: "")
         appMenu.addItem(.separator())
-        appMenu.addItem(withTitle: "Hide ORBYTE", action: #selector(NSApplication.hide(_:)), keyEquivalent: "h")
-        appMenu.addItem(withTitle: "Quit ORBYTE", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q")
+        appMenu.addItem(withTitle: "Hide Orbyte", action: #selector(NSApplication.hide(_:)), keyEquivalent: "h")
+        appMenu.addItem(withTitle: "Quit Orbyte", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q")
         appItem.submenu = appMenu
         main.addItem(appItem)
 

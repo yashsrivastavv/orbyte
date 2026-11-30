@@ -1,6 +1,6 @@
-# XcodeGen project for the ORBYTE iPhone app.
+# XcodeGen project for the Orbyte iPhone app.
 # Generate the Xcode project with:  brew install xcodegen && xcodegen
-name: ORBYTE
+name: Orbyte
 options:
   bundleIdPrefix: com.yashsrivastavv
   deploymentTarget:
@@ -12,7 +12,7 @@ settings:
     MARKETING_VERSION: "0.3.0"
     CURRENT_PROJECT_VERSION: "1"
 targets:
-  ORBYTE:
+  Orbyte:
     type: application
     platform: iOS
     sources:
@@ -21,7 +21,7 @@ targets:
     info:
       path: Info.plist
       properties:
-        CFBundleDisplayName: ORBYTE
+        CFBundleDisplayName: Orbyte
         CFBundleShortVersionString: $(MARKETING_VERSION)
         CFBundleVersion: $(CURRENT_PROJECT_VERSION)
         UILaunchScreen:
@@ -30,8 +30,8 @@ targets:
         UIUserInterfaceStyle: Automatic
         UIBackgroundModes: [fetch]
         BGTaskSchedulerPermittedIdentifiers: [dev.orbyte.refresh]
-        NSCameraUsageDescription: ORBYTE uses the camera to scan the pairing QR code shown in Settings on your computer.
-        NSLocalNetworkUsageDescription: ORBYTE connects to the ORBYTE app on your computer over your local network or Tailscale.
+        NSCameraUsageDescription: Orbyte uses the camera to scan the pairing QR code shown in Settings on your computer.
+        NSLocalNetworkUsageDescription: Orbyte connects to the Orbyte app on your computer over your local network or Tailscale.
         NSAppTransportSecurity:
           # A personal tool that only talks to computers you pair: plain HTTP
           # is allowed for a Tailscale or Wi-Fi address. HTTPS through
@@ -46,25 +46,25 @@ targets:
         ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME: AccentColor
         CODE_SIGN_STYLE: Automatic
         GENERATE_INFOPLIST_FILE: NO
-  ORBYTEUITests:
+  OrbyteUITests:
     type: bundle.ui-testing
     platform: iOS
     sources:
       - UITests
     dependencies:
-      - target: ORBYTE
+      - target: Orbyte
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: com.yashsrivastavv.orbyte.uitests
         GENERATE_INFOPLIST_FILE: YES
-        TEST_TARGET_NAME: ORBYTE
+        TEST_TARGET_NAME: Orbyte
         TARGETED_DEVICE_FAMILY: "1"
 schemes:
-  ORBYTE:
+  Orbyte:
     build:
       targets:
-        ORBYTE: all
-        ORBYTEUITests: [test]
+        Orbyte: all
+        OrbyteUITests: [test]
     test:
       targets:
-        - ORBYTEUITests
+        - OrbyteUITests

@@ -102,7 +102,7 @@ struct HostSwitcher: View {
                 Circle()
                     .fill(live.error == nil ? (live.loaded ? Color.green : Color.gray) : Color.red)
                     .frame(width: 8, height: 8)
-                Text(live.host?.name ?? "ORBYTE")
+                Text(live.host?.name ?? "Orbyte")
                     .font(.subheadline.weight(.medium))
                     .lineLimit(1)
                     .frame(maxWidth: 160, alignment: .leading)

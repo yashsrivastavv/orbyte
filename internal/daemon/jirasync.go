@@ -19,7 +19,7 @@ import (
 
 // Two-way Jira sync (Settings › Jira › Keep Jira in sync, on by default).
 //
-// ORBYTE → Jira, as comments that start with "ORBYTE" (and status moves you
+// Orbyte → Jira, as comments that start with "Orbyte" (and status moves you
 // configured):
 //   - a plan you approved: its summary and tasks
 //   - a Dev agent starting: the branch (moves to "Move tickets to")
@@ -27,14 +27,14 @@ import (
 //   - a PR/MR opening: its link (moves to "When a PR opens")
 //   - a merge: its link (moves to "When merged")
 //
-// Jira → ORBYTE, for tickets an agent is working on:
+// Jira → Orbyte, for tickets an agent is working on:
 //   - a new comment from a person goes to the Dev agent on the ticket, as soon
 //     as it is not waiting on you
 //   - an edited description goes to the agent too
 //   - the ticket moved to a done status by someone else: you are told
 //
 // Like alerts, the first look only records what is there, so turning sync on
-// or restarting ORBYTE never replays old news.
+// or restarting Orbyte never replays old news.
 
 // jiraCommenter is the part of a tracker that can list comments.
 type jiraCommenter interface {
@@ -153,7 +153,7 @@ func (s *Server) syncOutbound(ctx context.Context, st *jiraSyncState, all []doma
 		if x.PR.Provider == "gitlab" {
 			kind = "Merge request"
 		}
-		text := fmt.Sprintf("ORBYTE: %s #%d merged: %s\n%s", kind, x.PR.Number, x.PR.URL, x.PR.Title)
+		text := fmt.Sprintf("Orbyte: %s #%d merged: %s\n%s", kind, x.PR.Number, x.PR.URL, x.PR.Title)
 		post(x.Mission, "merged:"+string(x.ID), text, s.jiraStatusFor("jira.doneStatus"))
 	}
 }
@@ -230,7 +230,7 @@ func (s *Server) syncInbound(ctx context.Context, st *jiraSyncState, all []domai
 						continue
 					}
 					t.Seen = append(t.Seen, c.ID)
-					if quiet || c.FromORBYTE() || strings.TrimSpace(c.Text) == "" {
+					if quiet || c.FromOrbyte() || strings.TrimSpace(c.Text) == "" {
 						continue
 					}
 					who := c.Author
@@ -282,7 +282,7 @@ func (s *Server) jiraOnSignOff(ctx context.Context, x domain.Session, so *domain
 		return
 	}
 	var b strings.Builder
-	fmt.Fprintf(&b, "ORBYTE: Changes by %s (Dev agent) approved: %d commits, %d files, +%d −%d.\n",
+	fmt.Fprintf(&b, "Orbyte: Changes by %s (Dev agent) approved: %d commits, %d files, +%d −%d.\n",
 		x.Name, len(so.Commits), len(so.Files), so.Added, so.Deleted)
 	if sum := strings.TrimSpace(so.Summary); sum != "" {
 		b.WriteString("\n" + clip(sum, 8000) + "\n")
@@ -304,7 +304,7 @@ func (s *Server) jiraOnSignOff(ctx context.Context, x domain.Session, so *domain
 
 func planComment(p domain.Plan) string {
 	var b strings.Builder
-	b.WriteString("ORBYTE: Plan approved")
+	b.WriteString("Orbyte: Plan approved")
 	if sum := strings.TrimSpace(p.Summary); sum != "" {
 		b.WriteString(": " + sum)
 	}
@@ -316,7 +316,7 @@ func planComment(p domain.Plan) string {
 }
 
 // isJiraKey reports whether k looks like a Jira key (PAY-142), not a plan id
-// of ORBYTE's own (P-1a2b3c) or a free-text mission.
+// of Orbyte's own (P-1a2b3c) or a free-text mission.
 func isJiraKey(k string) bool {
 	i := strings.LastIndexByte(k, '-')
 	if i < 1 || i == len(k)-1 || strings.HasPrefix(k, "P-") {

@@ -228,7 +228,7 @@ private struct MissionHeader: View {
     }
 }
 
-/// What ORBYTE told Core about the crew: one line that opens into the list.
+/// What Orbyte told Core about the crew: one line that opens into the list.
 struct CrewUpdates: View {
     let updates: [String]
     let withMessage: Bool
@@ -241,7 +241,7 @@ struct CrewUpdates: View {
                     Circle().fill(Color("AccentColor")).frame(width: 6, height: 6)
                     Text(withMessage
                          ? "\(updates.count) crew update\(updates.count == 1 ? "" : "s") went to Core with your message"
-                         : "ORBYTE told Core about \(updates.count) crew update\(updates.count == 1 ? "" : "s")")
+                         : "Orbyte told Core about \(updates.count) crew update\(updates.count == 1 ? "" : "s")")
                     Image(systemName: "chevron.right").font(.caption2.weight(.bold))
                         .rotationEffect(.degrees(open ? 90 : 0))
                 }

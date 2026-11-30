@@ -100,11 +100,11 @@ func (s *Server) chatRoutes(mux *http.ServeMux) {
 }
 
 // senders labels each message with who sent it, from the agent's history:
-// you, ORBYTE (CI, reviews, conflicts) or another agent. Tool calls show
+// you, Orbyte (CI, reviews, conflicts) or another agent. Tool calls show
 // paths relative to the agent's folder.
 func senders(items []chatlog.Item, x domain.Session) {
 	byText := map[string]string{}
-	startedBy := "ORBYTE"
+	startedBy := "Orbyte"
 	for _, e := range x.Events {
 		if e.Kind == "spawn" && e.From != "" {
 			startedBy = e.From
@@ -123,7 +123,7 @@ func senders(items []chatlog.Item, x domain.Session) {
 			continue
 		}
 		key := chatKey(it.Text)
-		live := strings.HasPrefix(it.Text, "ORBYTE update")
+		live := strings.HasPrefix(strings.ToLower(it.Text), "orbyte update") // older versions wrote "ORBYTE update"
 		if x.Role == domain.RoleCore {
 			// Crew updates sent along: shown as one line, not as your words.
 			it.Updates, it.Text = SplitCrewUpdates(it.Text)
@@ -132,7 +132,7 @@ func senders(items []chatlog.Item, x domain.Session) {
 		case it.Task:
 			it.From = startedBy
 		case live:
-			it.From = "ORBYTE"
+			it.From = "Orbyte"
 		case byText[key] != "":
 			it.From = byText[key]
 		default:

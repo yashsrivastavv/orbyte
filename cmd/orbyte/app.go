@@ -25,11 +25,11 @@ var appBrowsers = []string{
 	"brave-browser", "microsoft-edge", "microsoft-edge-stable", "vivaldi",
 }
 
-// runApp opens ORBYTE as a desktop app: it starts the daemon if it is not
+// runApp opens Orbyte as a desktop app: it starts the daemon if it is not
 // running (through the user's login shell, so tokens set in ~/.zshrc or
-// ~/.bashrc reach it), then opens the board. On macOS that is ORBYTE.app when
+// ~/.bashrc reach it), then opens the board. On macOS that is Orbyte.app when
 // installed; on Linux a Chromium-family browser in app mode, in a profile of
-// its own so the window groups under ORBYTE's icon; else the default browser.
+// its own so the window groups under Orbyte's icon; else the default browser.
 func runApp(cfg config.Config, args []string) error {
 	fs := flag.NewFlagSet("app", flag.ContinueOnError)
 	browser := fs.String("browser", "", "browser to open the app window with (default: the first Chromium-family browser found)")
@@ -38,7 +38,8 @@ func runApp(cfg config.Config, args []string) error {
 	}
 	url := "http://" + cfg.Addr + "/"
 	if runtime.GOOS == "darwin" {
-		for _, app := range []string{"/Applications/ORBYTE.app", filepath.Join(os.Getenv("HOME"), "Applications", "ORBYTE.app")} {
+		for _, app := range []string{"/Applications/Orbyte.app", filepath.Join(os.Getenv("HOME"), "Applications", "Orbyte.app"),
+			"/Applications/ORBYTE.app", filepath.Join(os.Getenv("HOME"), "Applications", "ORBYTE.app")} { // older installs
 			if _, err := os.Stat(app); err == nil {
 				return exec.Command("open", app).Start() // the app starts the daemon itself
 			}
@@ -68,7 +69,7 @@ func runApp(cfg config.Config, args []string) error {
 		return nil
 	}
 	profile := filepath.Join(cfg.DataDir, "app-window")
-	cmd := exec.Command(bin, "--app="+url, "--class=ORBYTE", "--name=ORBYTE",
+	cmd := exec.Command(bin, "--app="+url, "--class=Orbyte", "--name=Orbyte",
 		"--user-data-dir="+profile, "--window-size=1440,900", "--no-first-run", "--no-default-browser-check")
 	cmd.SysProcAttr = &syscall.SysProcAttr{Setsid: true}
 	if err := cmd.Start(); err != nil {
@@ -116,13 +117,13 @@ func ensureDaemon(cfg config.Config) error {
 
 func shellQuote(s string) string { return "'" + strings.ReplaceAll(s, "'", `'\''`) + "'" }
 
-// runInstallApp adds ORBYTE to the Linux app menu (and dock): a desktop
+// runInstallApp adds Orbyte to the Linux app menu (and dock): a desktop
 // entry that runs `orbyte app`, and the icon. --autostart also opens it at
 // login. --remove takes them out again.
 func runInstallApp(cfg config.Config, args []string) error {
 	fs := flag.NewFlagSet("install-app", flag.ContinueOnError)
-	autostart := fs.Bool("autostart", false, "also start ORBYTE when you log in")
-	remove := fs.Bool("remove", false, "remove ORBYTE from the app menu")
+	autostart := fs.Bool("autostart", false, "also start Orbyte when you log in")
+	remove := fs.Bool("remove", false, "remove Orbyte from the app menu")
 	if _, err := parseInterspersed(fs, args); err != nil {
 		return err
 	}
@@ -150,7 +151,7 @@ func runInstallApp(cfg config.Config, args []string) error {
 				return err
 			}
 		}
-		fmt.Println("Removed ORBYTE from the app menu.")
+		fmt.Println("Removed Orbyte from the app menu.")
 		return nil
 	}
 	exe, err := os.Executable()
@@ -179,18 +180,18 @@ func runInstallApp(cfg config.Config, args []string) error {
 	}
 	_ = exec.Command("update-desktop-database", filepath.Dir(entry)).Run()
 	_ = exec.Command("gtk-update-icon-cache", "-q", "-t", filepath.Join(dataHome, "icons", "hicolor")).Run()
-	fmt.Println("ORBYTE is in your app menu. Open it there, or run: orbyte app")
+	fmt.Println("Orbyte is in your app menu. Open it there, or run: orbyte app")
 	if *autostart {
 		fmt.Println("It also opens when you log in.")
 	}
 	return nil
 }
 
-// desktopEntry is the freedesktop.org launcher for ORBYTE.
+// desktopEntry is the freedesktop.org launcher for Orbyte.
 func desktopEntry(exe string) string {
 	return fmt.Sprintf(`[Desktop Entry]
 Type=Application
-Name=ORBYTE
+Name=Orbyte
 GenericName=Agent orchestrator
 Comment=A local crew of Claude Code agents, from Jira ticket to tested pull request
 Exec=%s app
@@ -198,7 +199,7 @@ Icon=orbyte
 Terminal=false
 Categories=Development;
 Keywords=claude;agents;jira;pull request;
-StartupWMClass=ORBYTE
+StartupWMClass=Orbyte
 `, desktopExecQuote(exe))
 }
 

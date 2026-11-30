@@ -139,7 +139,7 @@ func TestOpenMergeRequestPushesBranch(t *testing.T) {
 	if _, err := c.CommentPR(ctx, "Forge", "", 0, "1 finding", true); err != nil {
 		t.Fatal(err)
 	}
-	if len(gl.comments) != 2 || !strings.HasPrefix(gl.comments[0], "round.go:3 guard zero legs") || !strings.Contains(gl.comments[0], "via ORBYTE") ||
+	if len(gl.comments) != 2 || !strings.HasPrefix(gl.comments[0], "round.go:3 guard zero legs") || !strings.Contains(gl.comments[0], "via Orbyte") ||
 		!strings.Contains(gl.comments[1], domain.SummaryMarker) {
 		t.Fatalf("mr comments %q", gl.comments)
 	}

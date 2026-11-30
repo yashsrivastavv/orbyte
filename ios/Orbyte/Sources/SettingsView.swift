@@ -48,7 +48,7 @@ struct SettingsView: View {
                 } header: {
                     Text("Computers")
                 } footer: {
-                    Text("Swipe left to forget a computer. To remove this iPhone everywhere, also remove it in ORBYTE › Settings › Phone on the computer.")
+                    Text("Swipe left to forget a computer. To remove this iPhone everywhere, also remove it in Orbyte › Settings › Phone on the computer.")
                 }
 
                 Section {
@@ -107,9 +107,18 @@ struct SettingsView: View {
 
                 Section("About") {
                     LabeledContent("Version", value: Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "")
+                    Link(destination: URL(string: "https://getorbyte.dev")!) {
+                        HStack {
+                            Label { Text("getorbyte.dev").foregroundStyle(Color.primary) } icon: {
+                                Image(systemName: "globe").foregroundStyle(Color.secondary)
+                            }
+                            Spacer()
+                            Image(systemName: "arrow.up.right").font(.caption.weight(.semibold)).foregroundStyle(Color.secondary)
+                        }
+                    }
                     Link(destination: URL(string: "https://github.com/yashsrivastavv/orbyte")!) {
                         HStack {
-                            Label { Text("ORBYTE on GitHub").foregroundStyle(Color.primary) } icon: {
+                            Label { Text("Orbyte on GitHub").foregroundStyle(Color.primary) } icon: {
                                 Image(systemName: "chevron.left.forwardslash.chevron.right").foregroundStyle(Color.secondary)
                             }
                             Spacer()

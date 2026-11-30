@@ -1,4 +1,4 @@
-// Package settings holds the preferences you change from ORBYTE's Settings
+// Package settings holds the preferences you change from Orbyte's Settings
 // page, saved by the daemon in ~/.orbyte/settings.json so the board, the CLI,
 // Core and the Mac app all read the same values.
 //
@@ -41,7 +41,7 @@ type File struct {
 	Remote       Remote          `json:"remote,omitempty"`
 }
 
-// Notify says how ORBYTE tells you something needs you. The ntfy topic URL
+// Notify says how Orbyte tells you something needs you. The ntfy topic URL
 // is a secret (anyone who knows it can read it), so it stays in the shell:
 // ORBYTE_NTFY_URL.
 type Notify struct {
@@ -70,7 +70,7 @@ type Jira struct {
 	ReviewStatus string `json:"reviewStatus,omitempty"`
 	// DoneStatus: where a ticket moves when its PR/MR is merged ("Done").
 	DoneStatus string `json:"doneStatus,omitempty"`
-	// Sync keeps Jira and the crew in step: ORBYTE comments plans, sign-offs
+	// Sync keeps Jira and the crew in step: Orbyte comments plans, sign-offs
 	// and merges on tickets, and passes people's ticket comments and edits on
 	// to the agent doing the work. On unless set to false.
 	Sync *bool `json:"sync,omitempty"`
@@ -223,7 +223,7 @@ func (st *Store) Save(f File) error {
 	return nil
 }
 
-// Validate rejects values ORBYTE could not use.
+// Validate rejects values Orbyte could not use.
 func (f File) Validate() error {
 	if f.MaxAgents != nil && (*f.MaxAgents < 0 || *f.MaxAgents > 100) {
 		return fmt.Errorf("agent limit must be between 0 (no limit) and 100")
@@ -360,7 +360,7 @@ func (st *Store) JiraAutoPlan() bool {
 	return f.Jira.AutoPlan != nil && *f.Jira.AutoPlan
 }
 
-// JiraSync reports whether ORBYTE keeps Jira tickets and the crew in step
+// JiraSync reports whether Orbyte keeps Jira tickets and the crew in step
 // (on by default).
 func (st *Store) JiraSync() bool {
 	if v, ok := st.env("jira.sync"); ok {
@@ -370,7 +370,7 @@ func (st *Store) JiraSync() bool {
 	return f.Jira.Sync == nil || *f.Jira.Sync
 }
 
-// NotifyDesktop reports whether ORBYTE shows desktop notifications (on by default).
+// NotifyDesktop reports whether Orbyte shows desktop notifications (on by default).
 func (st *Store) NotifyDesktop() bool {
 	if v, ok := st.env("notify.desktop"); ok {
 		return v == "1" || strings.EqualFold(v, "true")

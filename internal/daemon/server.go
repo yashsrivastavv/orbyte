@@ -1,4 +1,4 @@
-// Package daemon serves ORBYTE's loopback HTTP API and runs the reaper loop.
+// Package daemon serves Orbyte's loopback HTTP API and runs the reaper loop.
 package daemon
 
 import (
@@ -171,7 +171,7 @@ func (s *Server) AnnouncePR(ctx context.Context, x domain.Session, pr domain.Pul
 	if pr.Provider == "gitlab" {
 		kind = "Merge request"
 	}
-	msg := fmt.Sprintf("ORBYTE: %s opened by %s (%s agent): %s", kind, x.Name, x.Role.Label(), pr.URL)
+	msg := fmt.Sprintf("Orbyte: %s opened by %s (%s agent): %s", kind, x.Name, x.Role.Label(), pr.URL)
 	if err := s.Tracker.Comment(ctx, x.Mission, msg); err != nil {
 		s.Log.Warn("jira comment", "issue", x.Mission, "err", err)
 	}
@@ -192,7 +192,7 @@ func (s *Server) AnnounceStart(ctx context.Context, x domain.Session) {
 	if err := s.Tracker.Transition(ctx, x.Mission, to); err != nil {
 		s.Log.Warn("jira transition", "issue", x.Mission, "err", err)
 	}
-	msg := fmt.Sprintf("ORBYTE: %s (%s agent) started on branch %s.", x.Name, x.Role.Label(), x.Branch)
+	msg := fmt.Sprintf("Orbyte: %s (%s agent) started on branch %s.", x.Name, x.Role.Label(), x.Branch)
 	if err := s.Tracker.Comment(ctx, x.Mission, msg); err != nil {
 		s.Log.Warn("jira comment", "issue", x.Mission, "err", err)
 	}
@@ -752,7 +752,7 @@ func (s *Server) Run(ctx context.Context, addr string) error {
 		defer cancel()
 		_ = srv.Shutdown(shut)
 	}()
-	s.Log.Info("ORBYTE daemon listening", "addr", addr, "version", Version)
+	s.Log.Info("Orbyte daemon listening", "addr", addr, "version", Version)
 	if err := srv.Serve(ln); !errors.Is(err, http.ErrServerClosed) {
 		return err
 	}

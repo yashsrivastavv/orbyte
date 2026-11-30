@@ -104,3 +104,11 @@ func TestNoPipelineReadyAfterSignOff(t *testing.T) {
 		t.Fatalf("with a pipeline: %s", s.Status())
 	}
 }
+
+func TestCommentFromOrbyteEitherCase(t *testing.T) {
+	for text, want := range map[string]bool{"Orbyte: PR opened": true, "ORBYTE: started": true, "  orbyte: x": true, "Looks good": false} {
+		if (IssueComment{Text: text}).FromOrbyte() != want {
+			t.Errorf("%q: want %v", text, want)
+		}
+	}
+}

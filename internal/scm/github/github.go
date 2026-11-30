@@ -1,4 +1,4 @@
-// Package github is ORBYTE's GitHub adapter (REST API; GitHub Enterprise via APIURL).
+// Package github is Orbyte's GitHub adapter (REST API; GitHub Enterprise via APIURL).
 package github
 
 import (

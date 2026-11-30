@@ -75,7 +75,7 @@ func TestJiraIntake(t *testing.T) {
 			Agent: claudecode.Adapter{Command: []string{"sh", "-c", "cat"}}, OrbyteBin: "/x/orbyte"}}
 	srv.Plans = &planner.Manager{Store: st, Sessions: srv.Sessions, Log: log, PlanDir: filepath.Join(data, "plans")}
 
-	// A checkout of github.com/acme/api that ORBYTE has worked in.
+	// A checkout of github.com/acme/api that Orbyte has worked in.
 	api := gitRepo(t)
 	exec.Command("git", "-C", api, "remote", "add", "origin", "git@github.com:acme/api.git").Run()
 	apiTop, _ := workspace.RepoTop(ctx, api)

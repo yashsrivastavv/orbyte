@@ -1,11 +1,11 @@
-# ORBYTE — project plan
+# Orbyte — project plan
 
-ORBYTE is a local daemon that takes a Jira ticket, lets **Core** (the orchestrator agent)
+Orbyte is a local daemon that takes a Jira ticket, lets **Core** (the orchestrator agent)
 plan it, and hands the work around a named crew of Claude Code agents (Dev, QA, Review),
 each in its own git worktree, until a tested PR is ready for your approval. Failures from CI,
 QA and review are routed back to the agent that wrote the code.
 
-Reference design: the open-source agent-orchestrator (Apache-2.0). ORBYTE is written from
+Reference design: the open-source agent-orchestrator (Apache-2.0). Orbyte is written from
 scratch; it borrows the architecture, not the code.
 
 ## Decisions
@@ -20,7 +20,7 @@ scratch; it borrows the architecture, not the code.
 | Storage | Phase 0: JSON file behind `store.Store`. Phase 1: SQLite (WAL) + `change_log` triggers |
 | API | Loopback HTTP on `127.0.0.1:7733`; CLI is a thin client |
 | State dir | `~/.orbyte` only (override with `ORBYTE_DATA_DIR`) |
-| UI | Desktop + mobile per the ORBYTE design canvas: Mission board, Mission detail, Needs you |
+| UI | Desktop + mobile per the Orbyte design canvas: Mission board, Mission detail, Needs you |
 
 ## Vocabulary
 
@@ -39,7 +39,7 @@ scratch; it borrows the architecture, not the code.
 5. The daemon binds loopback only; mobile gets a separate authenticated listener.
 6. The CLI is a thin HTTP client; all logic lives in the daemon.
 7. Adapters depend only on `domain` and interfaces, never on core packages.
-8. Files ORBYTE writes into a worktree are excluded from git (`.git/info/exclude`).
+8. Files Orbyte writes into a worktree are excluded from git (`.git/info/exclude`).
 9. Nudges are deduplicated by signature and never typed into a session waiting on you.
 
 ## Phases
@@ -116,7 +116,7 @@ internal/config/       data dir, address
 
 - [x] Resident Core: one orchestrator agent the user talks to (`orbyte core`, Talk to Core in the app),
       driving workers through the orbyte CLI; never counts toward the agent cap
-- [x] Core monitoring feed: batched "ORBYTE update" messages on worker and plan changes, held while
+- [x] Core monitoring feed: batched "Orbyte update" messages on worker and plan changes, held while
       Core waits on the user
 - [x] `orbyte peek <name>` to read any agent's terminal (used by Core)
 - [x] Skip QA and/or Review per plan (`--skip`, `orbyte plan skip`, checkboxes in the app)
@@ -149,7 +149,7 @@ Phase 0–2
 - [ ] Verify on a Mac: translucent window, Restart from Settings, 960x600 minimum size
 - [ ] Verify against real Claude Code: the input-box Enter retry, gh replies in PR threads
 - [x] Automatic Jira intake (opt-in): new tickets matching the JQL go to Core to plan
-- [x] CI for ORBYTE itself (gofmt, go vet, go test -race on Linux and macOS)
+- [x] CI for Orbyte itself (gofmt, go vet, go test -race on Linux and macOS)
 - [ ] SQLite store (deferred; JSON is enough for one person)
 - [ ] From the redesign canvas, not built: search, filters, list view, Activity, Pause,
       Tests and Diff tabs
@@ -161,7 +161,7 @@ Phase 3 · Phone
 - [x] Phone screens from the canvas (Inbox, Mission, Plan; merge opens the PR) on that listener
 - [x] Push notifications (ntfy) for needs-you, plans to review, ready-to-merge and stopped agents
 - [x] Approve plans, answer permission prompts and open the merge from the phone
-- [x] Pairing by QR code (encoder built in); iPhone app (`ios/ORBYTE`, SwiftUI): QR scanner,
+- [x] Pairing by QR code (encoder built in); iPhone app (`ios/Orbyte`, SwiftUI): QR scanner,
       several computers, tokens in the Keychain, the phone app in a web view
 - [ ] Build and test the iPhone app on a device (not compiled here: no Xcode on Linux)
 

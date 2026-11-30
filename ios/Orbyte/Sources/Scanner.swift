@@ -33,11 +33,11 @@ final class ScannerController: UIViewController, AVCaptureMetadataOutputObjectsD
         case .notDetermined:
             AVCaptureDevice.requestAccess(for: .video) { ok in
                 DispatchQueue.main.async {
-                    if ok { self.configure() } else { self.fail("ORBYTE needs the camera to scan the pairing code. Allow it in Settings › ORBYTE, or paste the link instead.") }
+                    if ok { self.configure() } else { self.fail("Orbyte needs the camera to scan the pairing code. Allow it in Settings › Orbyte, or paste the link instead.") }
                 }
             }
         default:
-            fail("Camera access is off for ORBYTE. Turn it on in Settings › ORBYTE, or paste the pairing link instead.")
+            fail("Camera access is off for Orbyte. Turn it on in Settings › Orbyte, or paste the pairing link instead.")
         }
     }
 
@@ -123,7 +123,7 @@ struct PairSheet: View {
                 .frame(height: 340)
                 .clipShape(RoundedRectangle(cornerRadius: 16))
 
-                Text("On your computer, open ORBYTE › Settings › Phone, press **Turn on and pair**, and point the camera at the QR code.")
+                Text("On your computer, open Orbyte › Settings › Phone, press **Turn on and pair**, and point the camera at the QR code.")
                     .font(.subheadline)
                     .foregroundStyle(.secondary)
                     .fixedSize(horizontal: false, vertical: true)

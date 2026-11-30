@@ -72,7 +72,7 @@ func (n *Notifier) desktop(note Note) error {
 	switch runtime.GOOS {
 	case "darwin":
 		script := fmt.Sprintf("display notification %s with title %s subtitle %s",
-			appleString(note.Body), appleString("ORBYTE"), appleString(note.Title))
+			appleString(note.Body), appleString("Orbyte"), appleString(note.Title))
 		return n.exec("osascript", "-e", script)
 	case "linux":
 		if _, err := exec.LookPath("notify-send"); err != nil && n.run == nil {
@@ -82,7 +82,7 @@ func (n *Notifier) desktop(note Note) error {
 		if note.Urgent {
 			urgency = "critical"
 		}
-		return n.exec("notify-send", "--app-name=ORBYTE", "--icon=orbyte", "--urgency="+urgency, note.Title, note.Body)
+		return n.exec("notify-send", "--app-name=Orbyte", "--icon=orbyte", "--urgency="+urgency, note.Title, note.Body)
 	}
 	return nil
 }

@@ -226,13 +226,13 @@ func (s *Server) hasChecker(ctx context.Context, dev domain.SessionID, role doma
 
 // testNote is what "Send a test" sends.
 func (s *Server) testNote(from string) notify.Note {
-	return notify.Note{Title: "Test from " + from, Body: "Notifications from ORBYTE work. You'll get one like this when an agent needs you.",
+	return notify.Note{Title: "Test from " + from, Body: "Notifications from Orbyte work. You'll get one like this when an agent needs you.",
 		Tag: "white_check_mark", Link: s.phoneLink("/")}
 }
 
 func (s *Server) signOffRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("POST /api/v1/notify/test", func(w http.ResponseWriter, r *http.Request) {
-		writeJSON(w, 200, s.Notifier.Test(r.Context(), s.testNote("ORBYTE")))
+		writeJSON(w, 200, s.Notifier.Test(r.Context(), s.testNote("Orbyte")))
 	})
 	mux.HandleFunc("POST /api/v1/sessions/{ref}/signoff", func(w http.ResponseWriter, r *http.Request) {
 		var req SignOffRequest

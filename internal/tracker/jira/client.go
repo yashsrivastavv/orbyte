@@ -1,4 +1,4 @@
-// Package jira is ORBYTE's Jira Cloud adapter (REST API v3, API-token auth).
+// Package jira is Orbyte's Jira Cloud adapter (REST API v3, API-token auth).
 package jira
 
 import (

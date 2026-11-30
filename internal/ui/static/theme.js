@@ -1,5 +1,5 @@
 // Sets the theme before the page paints: your last choice, otherwise the
-// system's light or dark setting. In the ORBYTE desktop app it also turns on
+// system's light or dark setting. In the Orbyte desktop app it also turns on
 // the translucent look and tells the window which theme to match.
 (function () {
   let t = null;

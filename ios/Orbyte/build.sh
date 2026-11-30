@@ -1,5 +1,5 @@
 #!/bin/sh
-# Generates ORBYTE.xcodeproj and opens it in Xcode. Needs Xcode 15+ and
+# Generates Orbyte.xcodeproj and opens it in Xcode. Needs Xcode 15+ and
 # XcodeGen (brew install xcodegen). In Xcode: pick your team under
 # Signing & Capabilities, connect your iPhone, and press Run.
 set -eu
@@ -9,4 +9,4 @@ if ! command -v xcodegen >/dev/null 2>&1; then
   exit 1
 fi
 xcodegen generate
-open ORBYTE.xcodeproj
+open Orbyte.xcodeproj

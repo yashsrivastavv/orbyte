@@ -1,4 +1,4 @@
-// Command orbyte is ORBYTE's CLI. `orbyte start` runs the daemon; every other
+// Command orbyte is Orbyte's CLI. `orbyte start` runs the daemon; every other
 // command is a thin client of the daemon's loopback HTTP API.
 package main
 
@@ -42,14 +42,14 @@ import (
 	"github.com/yashsrivastavv/orbyte/internal/workspace"
 )
 
-const usage = `ORBYTE: a crew of Claude Code agents, each in its own worktree.
+const usage = `Orbyte: a crew of Claude Code agents, each in its own worktree.
 
 Usage:
   orbyte setup [--force]               one-time: check tools, sign in to Claude Code
   orbyte start                         run the daemon (foreground)
   orbyte ui                            open the mission board (http://127.0.0.1:7733) in your browser
-  orbyte app                           open ORBYTE in a window of its own, starting the daemon if needed
-  orbyte install-app [--autostart]     Linux: add ORBYTE to the app menu (--remove takes it out)
+  orbyte app                           open Orbyte in a window of its own, starting the daemon if needed
+  orbyte install-app [--autostart]     Linux: add Orbyte to the app menu (--remove takes it out)
   orbyte stop                          stop the daemon (agents keep running in tmux)
   orbyte core start [--fresh]          start Core, the orchestrator you talk to (it keeps its last
                                        conversation; --fresh starts it with none)
@@ -69,7 +69,7 @@ Usage:
                                        it sends its findings to that Dev agent
   orbyte plan start [--repo path] [--issue KEY] [--skip qa,review] [--force] ["task"]
                                        a planner reads the ticket and code and proposes tasks
-  orbyte repos [--issue KEY]           the repositories ORBYTE knows; with a ticket, which one it needs
+  orbyte repos [--issue KEY]           the repositories Orbyte knows; with a ticket, which one it needs
   orbyte plan ls | show KEY | approve KEY | revise KEY "feedback" | skip KEY qa|review | cancel KEY
   orbyte pr open [name|id] [--draft] [--base B] [--title T]
                                        push the branch and open a PR (GitHub) or MR (GitLab);
@@ -140,7 +140,7 @@ func run(args []string) error {
 		if err := c.Shutdown(ctx, &out); err != nil {
 			return err
 		}
-		fmt.Println("ORBYTE daemon stopped. Agents keep running; start it again with: orbyte start")
+		fmt.Println("Orbyte daemon stopped. Agents keep running; start it again with: orbyte start")
 		return nil
 	case "ui":
 		url := "http://" + cfg.Addr + "/"
@@ -507,7 +507,7 @@ func runCore(ctx context.Context, c client.Client, args []string) error {
 
 func runHistory(ctx context.Context, c client.Client, args []string) error {
 	fs := flag.NewFlagSet("history", flag.ContinueOnError)
-	last := fs.Int("last", 40, "how many entries from the end (0: all ORBYTE keeps)")
+	last := fs.Int("last", 40, "how many entries from the end (0: all Orbyte keeps)")
 	pos, err := parseInterspersed(fs, args)
 	if err != nil {
 		return err
@@ -830,7 +830,7 @@ func runPR(ctx context.Context, c client.Client, args []string) error {
 	if s.PR.Provider == "gitlab" {
 		kind = "MR"
 	}
-	fmt.Printf("%s %s #%d: %s\n%s\nORBYTE will watch CI and send failures back to %s.\n", s.Name, kind, s.PR.Number, s.PR.Title, s.PR.URL, s.Name)
+	fmt.Printf("%s %s #%d: %s\n%s\nOrbyte will watch CI and send failures back to %s.\n", s.Name, kind, s.PR.Number, s.PR.Title, s.PR.URL, s.Name)
 	return nil
 }
 
@@ -1014,7 +1014,7 @@ func runStart(cfg config.Config) error {
 		Sessions: session.Manager{
 			Store: st, Lifecycle: lc, Worktrees: workspace.Manager{Root: cfg.WorktreeRoot()},
 			Runtime: rt, Agent: agent, OrbyteBin: bin, Addr: cfg.Addr, MaxLive: cfg.MaxAgents, SCM: router, Settings: prefs,
-			// Each worktree ORBYTE makes is trusted in Claude Code, so agents
+			// Each worktree Orbyte makes is trusted in Claude Code, so agents
 			// don't wait at its "Do you trust this folder?" prompt.
 			TrustFolder: func(dir string) error {
 				err := claudecode.TrustFolder(claudecode.ConfigPath(), dir)
@@ -1113,7 +1113,7 @@ func crewSummary(ctx context.Context, st store.Store) string {
 	return fmt.Sprintf("%d live, %d total", live, len(all))
 }
 
-// runSetup checks the tools ORBYTE needs and opens Claude Code once in the
+// runSetup checks the tools Orbyte needs and opens Claude Code once in the
 // worktree root, so you sign in and Claude creates its config. Trust for
 // each new worktree is then recorded by the daemon (claudecode.TrustFolder):
 // Claude Code does not reliably carry a parent folder's trust to subfolders.
@@ -1123,7 +1123,7 @@ func runSetup(cfg config.Config, args []string) error {
 	if _, err := parseInterspersed(fs, args); err != nil {
 		return err
 	}
-	fmt.Println("ORBYTE setup")
+	fmt.Println("Orbyte setup")
 	ok := true
 	for _, t := range []struct{ bin, hint string }{
 		{"git", "install Xcode command line tools: xcode-select --install"},
@@ -1150,7 +1150,7 @@ func runSetup(cfg config.Config, args []string) error {
 	}
 	fmt.Printf("\nClaude Code will now open in %s.\n", root)
 	fmt.Println("Sign in if it asks, choose Yes when it asks whether you trust this folder, then type /exit.")
-	fmt.Println("After this, ORBYTE marks each worktree it creates as trusted, so agents don't stop to ask.")
+	fmt.Println("After this, Orbyte marks each worktree it creates as trusted, so agents don't stop to ask.")
 	fmt.Print("\nPress Enter to continue...")
 	_, _ = fmt.Scanln()
 	c := exec.Command("claude")

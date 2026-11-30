@@ -131,7 +131,7 @@ struct ChatItem: Decodable, Hashable {
     var done: Bool?
     var at: Date?
     var from: String?
-    /// What ORBYTE told Core about the crew along with this message.
+    /// What Orbyte told Core about the crew along with this message.
     var updates: [String]?
 }
 
@@ -187,7 +187,7 @@ enum APIError: LocalizedError {
     var errorDescription: String? {
         switch self {
         case .unpaired: return "This computer no longer knows this iPhone. Pair it again."
-        case .unreachable(let host): return "Can't reach \(host). Is ORBYTE running, with its phone app on, and is this iPhone on the same Wi-Fi or Tailscale network?"
+        case .unreachable(let host): return "Can't reach \(host). Is Orbyte running, with its phone app on, and is this iPhone on the same Wi-Fi or Tailscale network?"
         case .server(let message): return message
         }
     }

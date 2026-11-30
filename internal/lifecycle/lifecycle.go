@@ -147,7 +147,7 @@ func (m Manager) ApplyPR(ctx context.Context, id domain.SessionID, pr domain.Pul
 func (m Manager) RecordNudge(ctx context.Context, id domain.SessionID, sig string) error {
 	_, err := m.Store.Update(ctx, id, func(s *domain.Session) error {
 		s.LastNudge = sig
-		s.AddEvent("ci", "ORBYTE", "Sent the failing CI logs to fix")
+		s.AddEvent("ci", "Orbyte", "Sent the failing CI logs to fix")
 		return nil
 	})
 	return err
@@ -186,7 +186,7 @@ func (m Manager) TrackComments(ctx context.Context, id domain.SessionID, cs []do
 			s.Comments = s.Comments[len(s.Comments)-domain.MaxTrackedComments:]
 		}
 		if len(lines) > 0 {
-			s.AddEvent("review", "ORBYTE", strings.Join(lines, "\n"))
+			s.AddEvent("review", "Orbyte", strings.Join(lines, "\n"))
 		}
 		return nil
 	})
@@ -206,7 +206,7 @@ func commentIndex(s *domain.Session, id string) int {
 func (m Manager) RecordConflict(ctx context.Context, id domain.SessionID, sha string) error {
 	_, err := m.Store.Update(ctx, id, func(s *domain.Session) error {
 		s.LastConflict = sha
-		s.AddEvent("conflict", "ORBYTE", "Asked to resolve a merge conflict with the base branch")
+		s.AddEvent("conflict", "Orbyte", "Asked to resolve a merge conflict with the base branch")
 		return nil
 	})
 	return err
@@ -271,7 +271,7 @@ func checkNames(cs []domain.Check) []string {
 	return out
 }
 
-// ClearStaleWaiting fixes sessions marked "needs you" by ORBYTE versions that
+// ClearStaleWaiting fixes sessions marked "needs you" by Orbyte versions that
 // counted Claude's idle prompt as a request. Those carry no reason; a real
 // request always records one. Returns how many were fixed.
 func (m Manager) ClearStaleWaiting(ctx context.Context) int {

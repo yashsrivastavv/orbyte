@@ -55,7 +55,7 @@ type Manager struct {
 	// SignOffGate, without Settings, makes finished Dev work wait for your
 	// approval before QA or Review (Settings: on by default).
 	SignOffGate bool
-	// TrustFolder marks a folder ORBYTE made as trusted in Claude Code, so
+	// TrustFolder marks a folder Orbyte made as trusted in Claude Code, so
 	// the agent does not stop at "Do you trust this folder?". Nil: skip.
 	TrustFolder func(dir string) error
 }
@@ -253,7 +253,7 @@ func (m Manager) SendFrom(ctx context.Context, ref, from, text string) (domain.S
 }
 
 // SendLogged types text but records logged in the agent's history (your
-// words, without what ORBYTE added to them).
+// words, without what Orbyte added to them).
 func (m Manager) SendLogged(ctx context.Context, ref, from, text, logged string) (domain.Session, error) {
 	s, err := m.Resolve(ctx, ref)
 	if err != nil {
@@ -430,9 +430,9 @@ func (m Manager) OpenPR(ctx context.Context, ref string, opt PROptions) (domain.
 	// The whole task: GitHub takes 65,536 characters, GitLab far more.
 	task := strings.TrimSpace(s.Prompt)
 	if r := []rune(task); len(r) > 60000 {
-		task = string(r[:60000]) + "\n\n(The rest of the task is in ORBYTE.)"
+		task = string(r[:60000]) + "\n\n(The rest of the task is in Orbyte.)"
 	}
-	body := fmt.Sprintf("Opened by ORBYTE · %s (%s agent)\n\n**Task**\n\n%s\n", s.Name, s.Role.Label(), task)
+	body := fmt.Sprintf("Opened by Orbyte · %s (%s agent)\n\n**Task**\n\n%s\n", s.Name, s.Role.Label(), task)
 	pr, err := prov.OpenPR(ctx, repo, scm.OpenRequest{Head: s.Branch, Base: base, Title: title, Body: body, Draft: opt.Draft})
 	if err != nil {
 		return s, err
@@ -669,14 +669,14 @@ func lastCoreTranscript(all []domain.Session) (string, bool) {
 // CoreResumed is Core's first message when it comes back with its earlier
 // conversation: what may have changed, and its instructions again (they may
 // be newer than the ones above).
-const CoreResumed = `ORBYTE restarted you. Your earlier conversation with the user is above, but the crew may have changed
+const CoreResumed = `Orbyte restarted you. Your earlier conversation with the user is above, but the crew may have changed
 since: agents may have finished, stopped or been added. Check with orbyte ls --all --json before you rely on what you
 remember. Your instructions follow; where they differ from earlier ones, these win.
 
 ` + CoreManual
 
 // CoreManual is the resident Core's first message: how to run the crew.
-const CoreManual = `You are Core, the orchestrator of the ORBYTE crew on this computer. The user talks to you, and you run the crew.
+const CoreManual = `You are Core, the orchestrator of the Orbyte crew on this computer. The user talks to you, and you run the crew.
 Never edit code, commit, or open pull requests yourself: every implementation, test and review is done by a worker agent you start or instruct.
 
 Your tools are these shell commands:
@@ -691,7 +691,7 @@ Your tools are these shell commands:
 - orbyte pr comments <name>             list open comments on that agent's PR or MR
 - orbyte plan start --repo <path> [--issue KEY] [--skip qa,review] "<task>"   a planner proposes tasks
 - orbyte plan show|approve|revise|skip|cancel <KEY> ...
-- orbyte repos [--issue KEY]            the repositories on this computer ORBYTE knows; with a ticket, which one it links to
+- orbyte repos [--issue KEY]            the repositories on this computer Orbyte knows; with a ticket, which one it links to
 - orbyte jira ls                        Jira tickets ready for the crew
 - orbyte kill <name> [--rm-worktree]    stop an agent (only when the user asks)
 
@@ -699,15 +699,15 @@ What changed in the crew since the user's last message (a worker needs input, CI
 conflict, a finished turn, a green PR, a merge, an exit, a plan proposed or done) comes at the start of their next
 message, between <crew-updates> and </crew-updates>. Answer what the user wrote first; mention an update only when it
 bears on their question or needs them, in a short line, and do not list the rest back to them. If the user turned on
-live updates, they arrive on their own as "ORBYTE update" messages: if you can unblock the worker from context, do it
+live updates, they arrive on their own as "Orbyte update" messages: if you can unblock the worker from context, do it
 with orbyte send; otherwise tell the user exactly what they need to decide.
-ORBYTE itself sends CI failures and review comments to the Dev agent, and sends a PR back to its Review agent after
+Orbyte itself sends CI failures and review comments to the Dev agent, and sends a PR back to its Review agent after
 the Dev pushes fixes, so you need not do those. Hand Dev work to QA or Review when the user asks or it is clearly
 next, unless the user said to skip them.
-ORBYTE itself is not your work. Never search the disk for ORBYTE's source, edit its files, settings or binary, or
-offer to change how ORBYTE behaves. If the user wants ORBYTE to work differently, say it is a request for ORBYTE
+Orbyte itself is not your work. Never search the disk for Orbyte's source, edit its files, settings or binary, or
+offer to change how Orbyte behaves. If the user wants Orbyte to work differently, say it is a request for Orbyte
 and that they can raise it at https://github.com/yashsrivastavv/orbyte/issues; then carry on with their work. (The
-one exception: the user explicitly asks the crew to work on the ORBYTE repository as a project, like any other repo.)
+one exception: the user explicitly asks the crew to work on the Orbyte repository as a project, like any other repo.)
 Do not run broad searches of the whole disk (find /, find ~): look only in the repositories the crew works in.
 Do not approve plans, merge, or stop agents unless the user asked you to. When a Dev agent finishes, the user signs off
 its changes before QA or Review (status sign_off): never approve that for them; point them to it.
@@ -721,7 +721,7 @@ Choosing the repository: every spawn and plan needs --repo with the absolute pat
 for that work. Never reuse another mission's repository, and never use your own folder. When the user names a repo or a
 ticket, run orbyte repos (with --issue KEY for a ticket) and pick the checkout that matches. If none matches or you are
 not sure, ask the user for the path; if the repository is not on this computer, ask them to clone it first.
-If ORBYTE refuses because the ticket points to another repository, do not add --force: use the checkout it names, or
+If Orbyte refuses because the ticket points to another repository, do not add --force: use the checkout it names, or
 ask the user. Use --force only when the user confirms the checkout is right.
 
 Keep replies short: who is doing what, and what needs the user.
@@ -786,7 +786,7 @@ func (m Manager) CommentPR(ctx context.Context, devRef string, req CommentReques
 	if err != nil {
 		return dev, "", err
 	}
-	signed := fmt.Sprintf("%s\n\n<sub>%s via ORBYTE</sub>", body, label)
+	signed := fmt.Sprintf("%s\n\n<sub>%s via Orbyte</sub>", body, label)
 	if req.Summary {
 		signed += "\n" + domain.SummaryMarker
 		req.Path, req.Line = "", 0
@@ -838,7 +838,7 @@ var ErrBusy = errors.New("busy")
 
 // SetModel switches a running agent to another model. Claude Code's own
 // /model command also saves the choice as your default for every new Claude
-// Code session, so ORBYTE instead restarts the agent with --model and
+// Code session, so Orbyte instead restarts the agent with --model and
 // --continue: same worktree, same conversation, new model, nothing else
 // changed. A step in progress is interrupted, so that needs force.
 func (m Manager) SetModel(ctx context.Context, ref, model string, force bool) (domain.Session, error) {
@@ -884,7 +884,7 @@ func (m Manager) SetModel(ctx context.Context, ref, model string, force bool) (d
 	})
 }
 
-// PRComments lists the open comments on an agent's PR/MR with what ORBYTE
+// PRComments lists the open comments on an agent's PR/MR with what Orbyte
 // knows about each: sent, answered.
 func (m Manager) PRComments(ctx context.Context, ref string) (domain.Session, []domain.PRComment, error) {
 	s, err := m.Resolve(ctx, ref)
@@ -958,7 +958,7 @@ type DeleteResult struct {
 }
 
 // Delete stops an agent if it is running and removes it and its history from
-// ORBYTE for good. Its git branch stays. With removeWorktree its folder goes
+// Orbyte for good. Its git branch stays. With removeWorktree its folder goes
 // too, unless it has uncommitted changes.
 func (m Manager) Delete(ctx context.Context, ref string, removeWorktree bool) (DeleteResult, error) {
 	s, err := m.Resolve(ctx, ref)

@@ -1,4 +1,4 @@
-// Package gitlab is ORBYTE's GitLab adapter for gitlab.com and self-hosted
+// Package gitlab is Orbyte's GitLab adapter for gitlab.com and self-hosted
 // instances (REST API v4, personal or project access token).
 package gitlab
 

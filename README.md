@@ -1,8 +1,8 @@
 <p align="center">
-  <img src="assets/logo.svg" alt="ORBYTE logo" width="128" height="128">
+  <img src="assets/logo.svg" alt="Orbyte logo" width="128" height="128">
 </p>
 
-<h1 align="center">ORBYTE</h1>
+<h1 align="center">Orbyte</h1>
 
 <p align="center"><b>Hand off the ticket. Merge the tested PR.</b></p>
 
@@ -10,6 +10,8 @@
   A crew of named Claude Code agents (Dev, QA, Review) that takes a Jira ticket to a tested pull request,<br>
   each in its own worktree, while you approve from your laptop or phone.
 </p>
+
+<p align="center"><a href="https://getorbyte.dev"><b>getorbyte.dev</b></a></p>
 
 <p align="center">
   <a href="LICENSE"><img alt="license" src="https://img.shields.io/badge/license-Apache--2.0-8B7CFF"></a>
@@ -29,16 +31,16 @@
 </p>
 
 <p align="center">
-  <img src="assets/ui-board.png" alt="ORBYTE missions board in the dark theme: Core in the sidebar, a Needs you list with a PR to merge, a plan to review and a permission request, then Jira missions in Planning, Dev, QA, Review and CI, Ready to merge and Done" width="100%">
+  <img src="assets/ui-board.png" alt="Orbyte missions board in the dark theme: Core in the sidebar, a Needs you list with a PR to merge, a plan to review and a permission request, then Jira missions in Planning, Dev, QA, Review and CI, Ready to merge and Done" width="100%">
 </p>
 <p align="center"><sub>The missions board in <code>orbyte ui</code> (<a href="assets/ui-board-light.png">light theme</a>). Every mission, whose hands it is in, and what needs you.</sub></p>
 
-## Why ORBYTE
+## Why Orbyte
 
 **Every task is in someone's hands.** Agents have names and roles: Forge and Anvil write code, Sentry
 tests it, Lens reviews it. The board says "In Sentry's hands", not "worker 3". Rename any of them.
 
-**Jira in, pull request out.** Label a ticket, and ORBYTE builds the agent's task from its summary and
+**Jira in, pull request out.** Label a ticket, and Orbyte builds the agent's task from its summary and
 description, opens the PR or MR on GitHub or GitLab (self-hosted too), and links it on the ticket.
 
 **Failures go back to whoever wrote the code.** A red CI run, a QA finding, a review comment or a merge
@@ -49,7 +51,7 @@ copying anything. It fixes it, replies in the PR thread and resolves it.
 you only what needs you. It remembers your conversation across restarts and sends follow-ups to the
 agent that already did the work.
 
-**Your code stays safe.** Every agent works in its own git worktree and branch. ORBYTE never deletes a
+**Your code stays safe.** Every agent works in its own git worktree and branch. Orbyte never deletes a
 worktree with uncommitted changes and never types into an agent that is waiting for you.
 
 **One list of what needs you, on your phone too.** Plans to approve, permission requests and PRs to
@@ -58,15 +60,15 @@ merge land in one "Needs you" list, with desktop and phone notifications when so
 <p align="center">
   <picture>
     <source media="(prefers-color-scheme: light)" srcset="assets/ui-iphone-light.png">
-    <img src="assets/ui-iphone.png" alt="The ORBYTE iPhone app, four screens: Needs you with Bolt's permission request, Core's plan for PAY-151 and Forge's PR ready to merge; Bolt's conversation with tool calls and a permission bar; the plan's tasks with Approve and start; and the crew with each agent's status" width="100%">
+    <img src="assets/ui-iphone.png" alt="The Orbyte iPhone app, four screens: Needs you with Bolt's permission request, Core's plan for PAY-151 and Forge's PR ready to merge; Bolt's conversation with tool calls and a permission bar; the plan's tasks with Approve and start; and the crew with each agent's status" width="100%">
   </picture>
 </p>
 <p align="center"><sub>The iPhone app: what needs you, answering a permission prompt in an agent's conversation, approving a plan, and the crew.</sub></p>
 
 <p align="center">
-  <img src="assets/ui-mission.png" alt="Mission PAY-147 in the dark theme: Anvil's live Claude Code terminal fixing a failing CI run, the pipeline from Plan to Merge with CI failing and sent back, and the hand-offs between Anvil, Lens and ORBYTE" width="100%">
+  <img src="assets/ui-mission.png" alt="Mission PAY-147 in the dark theme: Anvil's live Claude Code terminal fixing a failing CI run, the pipeline from Plan to Merge with CI failing and sent back, and the hand-offs between Anvil, Lens and Orbyte" width="100%">
 </p>
-<p align="center"><sub>A mission: the pipeline, every hand-off between agents, and the live terminal of whoever holds it. Here ORBYTE sent Anvil the failing CI log and Anvil is fixing it.</sub></p>
+<p align="center"><sub>A mission: the pipeline, every hand-off between agents, and the live terminal of whoever holds it. Here Orbyte sent Anvil the failing CI log and Anvil is fixing it.</sub></p>
 
 ## What works today
 
@@ -78,10 +80,10 @@ merge land in one "Needs you" list, with desktop and phone notifications when so
 | Live status | Claude Code hooks report `working`, `needs_input`, `idle`; a reaper watches for exited agents |
 | Jira | Import tickets by JQL or search, plan or start one in a click, optionally move the ticket and comment |
 | Right repository | The repo picker preselects the checkout a ticket links to; planning a ticket in a different repository is refused |
-| PRs and MRs | GitHub and GitLab (gitlab.com or self-hosted): the agent runs `orbyte pr open`, ORBYTE pushes and opens it, links it on the Jira ticket |
-| CI feedback | Every 30 s ORBYTE checks CI; a failure goes to the agent that wrote the code, with the job's log tail, once per failure |
+| PRs and MRs | GitHub and GitLab (gitlab.com or self-hosted): the agent runs `orbyte pr open`, Orbyte pushes and opens it, links it on the Jira ticket |
+| CI feedback | Every 30 s Orbyte checks CI; a failure goes to the agent that wrote the code, with the job's log tail, once per failure |
 | Review feedback | New PR/MR comments go to the agent that wrote the code, one at a time; it fixes, replies in the thread and resolves it with gh or glab; merge conflicts trigger a rebase request |
-| Core, the orchestrator | One permanent agent you talk to (`orbyte core "…"` or Talk to Core in the app). It starts, instructs and hands off workers through the `orbyte` CLI, and ORBYTE tells it whenever a worker needs input, fails CI, finishes, gets a green PR or merges. It resumes its conversation after a restart and routes follow-ups to the agent that had the work |
+| Core, the orchestrator | One permanent agent you talk to (`orbyte core "…"` or Talk to Core in the app). It starts, instructs and hands off workers through the `orbyte` CLI, and Orbyte tells it whenever a worker needs input, fails CI, finishes, gets a green PR or merges. It resumes its conversation after a restart and routes follow-ups to the agent that had the work |
 | Core planner | `orbyte plan start --issue PAY-142`: Core reads the ticket and code and proposes Dev, QA and Review tasks; nothing starts until you approve; each task starts when the ones it depends on are done |
 | Your sign-off | When a Dev agent finishes, Needs you shows its own summary, its commits and the files it changed. Approve and choose QA, Review or both, or ask for changes with a note; nothing goes to QA or Review before you approve (in a plan, approving lets the plan carry on). Turn it off in Settings › Agents (`ORBYTE_SIGN_OFF=0`) |
 | QA and Review agents | `orbyte qa Forge` and `orbyte review Forge` start an agent on Forge's branch that sends its findings to Forge (`ORBYTE_AUTO_REVIEW=1` reviews every new PR) |
@@ -110,11 +112,11 @@ orbyte start                      # terminal 1: the daemon (foreground)
 ```
 
 `orbyte setup` opens Claude Code once in `~/.orbyte/worktrees` so you can sign in; accept the
-trust prompt and type `/exit`. After that, ORBYTE marks each worktree it creates as trusted in
+trust prompt and type `/exit`. After that, Orbyte marks each worktree it creates as trusted in
 Claude Code's config (`~/.claude.json`, or `$CLAUDE_CONFIG_DIR/.claude.json`), just as choosing
 "Yes, I trust this folder" would, so agents don't stop at that prompt. Claude Code doesn't
 reliably carry trust from a parent folder down to new subfolders, so this is done per worktree.
-It only touches worktrees ORBYTE made for repositories you chose, and keeps every other setting.
+It only touches worktrees Orbyte made for repositories you chose, and keeps every other setting.
 
 In a second terminal, inside any git repository:
 
@@ -165,9 +167,9 @@ orbyte spawn --issue PAY-142 --role qa
 ```
 
 **Planning new tickets automatically.** Turn on **Plan new tickets** in Settings › Jira (or
-`ORBYTE_JIRA_AUTO_PLAN=1`). Every few minutes ORBYTE looks at the tickets your JQL matches; each one
+`ORBYTE_JIRA_AUTO_PLAN=1`). Every few minutes Orbyte looks at the tickets your JQL matches; each one
 that appeared since you turned it on goes to Core, which plans it in the right repository and asks
-you when it cannot tell which. Without Core running, ORBYTE plans it itself when exactly one checkout
+you when it cannot tell which. Without Core running, Orbyte plans it itself when exactly one checkout
 on this computer is the repository the ticket links to, and otherwise notifies you that it needs a
 repository. Tickets already there when you turn it on are left alone, each ticket is taken once,
 and every plan still waits for your approval.
@@ -184,8 +186,8 @@ turns it off), the ticket and the crew stay in step:
 | The agent gets | Every comment a person adds to its ticket, and the new description when the ticket is edited, typed in as a message from "Jira" as soon as it is not waiting on you |
 | You get | A notification when someone moves a ticket to a done status while an agent is still on it |
 
-ORBYTE's own comments start with "ORBYTE", so they are never sent back to the agent. Turning sync on
-or restarting ORBYTE never replays old comments, and these settings take effect without a restart.
+Orbyte's own comments start with "Orbyte", so they are never sent back to the agent. Turning sync on
+or restarting Orbyte never replays old comments, and these settings take effect without a restart.
 
 ## Desktop UI
 
@@ -194,13 +196,13 @@ orbyte ui          # opens http://127.0.0.1:7733 in your browser
 ```
 
 <p align="center">
-  <img src="assets/ui-board.png" alt="ORBYTE missions board in dark theme: a Needs you list with a merge, a permission request and a plan review, then columns for Planning, Dev, QA, Review and CI, and Ready to merge" width="100%">
+  <img src="assets/ui-board.png" alt="Orbyte missions board in dark theme: a Needs you list with a merge, a permission request and a plan review, then columns for Planning, Dev, QA, Review and CI, and Ready to merge" width="100%">
 </p>
 <p align="center"><sub>Screenshots use stand-in agents and a sample Jira project. <a href="assets/ui-board-light.png">Light theme</a>.</sub></p>
 
 Everything waiting on you sits in one **Needs you** list at the top: permission requests you can allow or deny
 in place, plans to review, and PRs ready to merge. The **Light / Dark** switch at the bottom of the sidebar
-changes the theme; ORBYTE follows your system setting until you pick one.
+changes the theme; Orbyte follows your system setting until you pick one.
 
 Drag a Dev card onto **QA** to hand its work to a QA agent, or onto **Review & CI** to start a review
 (the same as Hand to QA and Start review in the mission's menu). If a QA or Review agent is already on
@@ -208,7 +210,7 @@ that work, it is asked to look again rather than a second one starting (`orbyte 
 another on purpose), and letting go of a card in its own column does nothing. QA and Review cards say
 whose work they check ("Testing Forge's work"). Finished agents can be archived, one
 at a time from the mission's menu or all at once with **Archive all** on the Done column; **Archived**
-in the sidebar lists them to restore or delete. Deleting removes an agent's history from ORBYTE for
+in the sidebar lists them to restore or delete. Deleting removes an agent's history from Orbyte for
 good; its git branch stays. From the CLI: `orbyte archive`, `orbyte unarchive`, `orbyte rm
 [--rm-worktree]` and `orbyte ls --archived`.
 
@@ -222,13 +224,13 @@ Click a card to open its mission: whose hands it is in, the pipeline from plan t
 
 Each agent's panel has two views of the same running Claude Code session. **Terminal** is the live
 screen, as in Claude Code. **Chat** reads the session's transcript and shows it like the Claude app:
-the task, every message (labelled You, ORBYTE or the agent that sent it), Claude's replies, and
+the task, every message (labelled You, Orbyte or the agent that sent it), Claude's replies, and
 each tool call as one line you can open for its output. Switching is instant and changes nothing in
 the agent; the app remembers which view you use. Pickers such as `/model` and permission menus are
 answered with the buttons under either view.
 
 <p align="center">
-  <img src="assets/ui-chat.png" alt="Anvil's mission in the Chat view, light theme: Anvil's replies, an ORBYTE message with the failing CI log, and Ran and Edited tool lines" width="100%">
+  <img src="assets/ui-chat.png" alt="Anvil's mission in the Chat view, light theme: Anvil's replies, an Orbyte message with the failing CI log, and Ran and Edited tool lines" width="100%">
 </p>
 
 ### Typing to an agent
@@ -246,10 +248,10 @@ model with its conversation kept. Both use `--model`, so your own default is unt
 
 ```sh
 desktop/macos/build.sh                          # needs Xcode or its Command Line Tools
-cp -R desktop/macos/build/ORBYTE.app /Applications/
+cp -R desktop/macos/build/Orbyte.app /Applications/
 ```
 
-ORBYTE.app is a native window around the board. If the daemon is not running, it starts it through
+Orbyte.app is a native window around the board. If the daemon is not running, it starts it through
 a login shell, so your `~/.zshrc` settings (tokens, Jira, GitLab URL) apply; the daemon's log goes
 to `~/.orbyte/app-daemon.log`. Closing the window leaves the daemon and the agents running.
 The window is translucent, with macOS's sidebar material behind the sidebar, and follows the
@@ -259,12 +261,12 @@ solid. Drag the window by its top edge.
 ### Linux app
 
 ```sh
-orbyte install-app                # adds ORBYTE to your app menu and dock (--autostart: open at login)
+orbyte install-app                # adds Orbyte to your app menu and dock (--autostart: open at login)
 orbyte app                        # or open it from the terminal
 ```
 
 `orbyte app` opens the board in a window of its own, using Chrome, Chromium, Brave, Edge or Vivaldi
-in app mode with a separate profile, so it has no tabs or address bar and groups under ORBYTE's icon
+in app mode with a separate profile, so it has no tabs or address bar and groups under Orbyte's icon
 (`--browser` picks one; without any of them it opens your default browser). Like the Mac app, it
 starts the daemon through your login shell when it is not running, so tokens exported in `~/.bashrc`
 or `~/.zshrc` apply; the log goes to `~/.orbyte/app-daemon.log`. `orbyte install-app --remove` takes
@@ -295,7 +297,7 @@ Core is a Claude Code agent that never writes code. It runs the crew with the sa
 commands you have. Its chat stays a conversation with you: what changed in the crew since your
 last message (a worker needs input, fails CI, gets review comments or conflicts, finishes a turn,
 has a green PR, merges or exits, a plan is proposed or done) goes to Core along with your next
-message, and the chat shows it as one collapsed line above your words. Meanwhile ORBYTE handles
+message, and the chat shows it as one collapsed line above your words. Meanwhile Orbyte handles
 the routine reactions itself, as Agent Orchestrator does: CI failures and review comments go
 straight to the Dev agent, and once the Dev pushes fixes and finishes its turn (and you sign off on
 them), the PR goes back to its Review agent for another look. Anything that needs you reaches you as an alert and in Needs you.
@@ -342,9 +344,9 @@ Planning column in `orbyte ui`. A Dev task is done when its PR or MR is green; Q
 are done when they have reported to the Dev agent.
 
 **Which repository.** Every plan and agent runs in the repository you pick (`--repo`, or the
-Repository picker in the app, which lists the checkouts ORBYTE has used and the ones in Settings).
+Repository picker in the app, which lists the checkouts Orbyte has used and the ones in Settings).
 If the Jira ticket links to a GitHub or GitLab repository, the picker preselects your checkout of
-it, and ORBYTE refuses to plan the ticket in a checkout of a different repository: it names the
+it, and Orbyte refuses to plan the ticket in a checkout of a different repository: it names the
 right checkout, or tells you to clone it first. `orbyte repos --issue KAN-1` shows the same from
 the CLI; `--force` (or "Use this repository anyway") overrides it. Core always passes `--repo`,
 and a path inside an agent's worktree resolves to the main checkout it belongs to.
@@ -360,10 +362,10 @@ Review findings live on the PR or MR, like a person's review: the Review agent p
 diff) and closes with `orbyte pr comment <dev> --summary "..."`. Before the Dev agent has opened its
 PR, the same commands deliver to its terminal.
 
-Comments reach the agent that owns the branch the way agent-orchestrator does it: as soon as ORBYTE
+Comments reach the agent that owns the branch the way agent-orchestrator does it: as soon as Orbyte
 sees one (it checks every 30s), one message per comment, including mid-step (Claude Code queues it
 for the next turn). Only an agent that is waiting on you, or still starting, has comments held until
-it is free. ORBYTE reads unresolved review threads and change requests on GitHub, and unresolved
+it is free. Orbyte reads unresolved review threads and change requests on GitHub, and unresolved
 threads and plain comments on GitLab; comments in GitHub's Conversation tab are not read.
 
 Each message carries the `gh` or `glab` commands for that comment's thread. The agent makes the
@@ -376,7 +378,7 @@ If the PR or MR has merge conflicts, the agent is asked to rebase.
 
 ## Pull requests, merge requests and CI
 
-Give ORBYTE a token for your code host (add these to `~/.zshrc` on macOS, `~/.bashrc` on Linux):
+Give Orbyte a token for your code host (add these to `~/.zshrc` on macOS, `~/.bashrc` on Linux):
 
 ```sh
 # GitLab, self-hosted or gitlab.com (token scope: api)
@@ -451,7 +453,7 @@ separate listener on an address of your private network; the loopback API stays 
    **Turn on and pair** next to the one your phone can reach. The phone app starts at once, with no
    restart, and a QR code appears. You can also type another address, or set `ORBYTE_REMOTE_ADDR`.
    It never listens on `0.0.0.0`.
-3. Scan the QR code with the ORBYTE iPhone app (below), or with the phone's camera to open the
+3. Scan the QR code with the Orbyte iPhone app (below), or with the phone's camera to open the
    phone app in the browser, then add it to your home screen. The link and the code are shown too.
    **Pair a phone** shows a new code later; **Turn off** stops the listener.
 
@@ -467,7 +469,7 @@ separate listener on an address of your private network; the loopback API stays 
 </p>
 <p align="center"><sub>Settings › Phone: pick an address and press <b>Turn on and pair</b>, then scan the QR code.</sub></p>
 
-**iPhone app.** `ios/ORBYTE` is a native SwiftUI app: what needs you with Allow and Deny in place,
+**iPhone app.** `ios/Orbyte` is a native SwiftUI app: what needs you with Allow and Deny in place,
 the crew by project, each agent's conversation, plans to approve, and a Pull requests tab (ready to
 merge, needs fixing, in review, merged) for every PR and MR the crew opened. It pairs by scanning that QR code, keeps
 each computer's device token in the Keychain, and switches between your paired computers.
@@ -478,7 +480,7 @@ each computer's device token in the Keychain, and switches between your paired c
   </picture>
 </p>
 
-Build it with Xcode and XcodeGen (`ios/ORBYTE/build.sh`); see [ios/ORBYTE/README.md](ios/ORBYTE/README.md).
+Build it with Xcode and XcodeGen (`ios/Orbyte/build.sh`); see [ios/Orbyte/README.md](ios/Orbyte/README.md).
 For HTTPS, which iOS prefers, put Tailscale Serve in front: turn the phone app on at `127.0.0.1:7734`,
 run `tailscale serve --bg 7734`, and set **Phone URL** (`ORBYTE_PHONE_URL`) to the
 `https://<computer>.<tailnet>.ts.net` address it gives you.
@@ -491,11 +493,11 @@ On plain Wi-Fi the connection is not encrypted, so prefer Tailscale.
 
 ## Notifications
 
-ORBYTE tells you when an agent needs you (with what it wants, such as `Wants to use Bash: make
+Orbyte tells you when an agent needs you (with what it wants, such as `Wants to use Bash: make
 migrate-up`), when a plan is ready for review, when a PR is ready to merge or merged, and when an
 agent stops by itself. Nothing is repeated, and starting the daemon never replays old news.
 
-ORBYTE stays quiet when you are already looking: while the ORBYTE window (or its browser tab) is in
+Orbyte stays quiet when you are already looking: while the Orbyte window (or its browser tab) is in
 front, no desktop or phone notification is sent. When Core watches the crew live (Settings › Core,
 `ORBYTE_CORE_LIVE=1`), an agent's question waits 45 seconds for Core to deal with it, and you are
 only told if it is still waiting after that.
@@ -504,7 +506,7 @@ only told if it is still waiting after that.
   Notifications turns it off.
 - **Phone:** through [ntfy](https://ntfy.sh). Install the ntfy app, subscribe to a topic only you
   know (anyone who knows the name can read it, so make it long and random), then add
-  `export ORBYTE_NTFY_URL=https://ntfy.sh/<your-topic>` to your shell and restart ORBYTE. A
+  `export ORBYTE_NTFY_URL=https://ntfy.sh/<your-topic>` to your shell and restart Orbyte. A
   self-hosted ntfy server works too; `ORBYTE_NTFY_TOKEN` is sent for a protected topic. With the
   phone app paired (below), tapping a push opens that mission.
 
@@ -513,11 +515,11 @@ only told if it is still waiting after that.
 Open **Settings** at the bottom of the sidebar to change, without touching your shell:
 
 <p align="center">
-  <img src="assets/ui-settings.png" alt="Settings page: agents running at once, model per role, review every new PR, start Core with ORBYTE, and per-repository defaults" width="80%">
+  <img src="assets/ui-settings.png" alt="Settings page: agents running at once, model per role, review every new PR, start Core with Orbyte, and per-repository defaults" width="80%">
 </p>
 
 
-- **Agents:** how many run at once, the model for every agent or per role, whether every new PR gets a Review agent, and whether Core starts with ORBYTE.
+- **Agents:** how many run at once, the model for every agent or per role, whether every new PR gets a Review agent, and whether Core starts with Orbyte.
 - **Repositories:** the base branch PRs are opened against, and whether Core's plans skip QA or review by default.
 - **Jira:** site, email, which tickets to import, and the status a ticket moves to when work starts.
 - **GitHub and GitLab:** whether each is connected and how, plus a GitHub Enterprise or self-hosted GitLab address.
@@ -528,7 +530,7 @@ and the Mac app all use the same values. An environment variable from the table 
 Settings shows such a value as set in your shell instead of letting you edit it. Tokens are never saved
 there; they stay in your shell, `gh` or `glab`, and Settings only shows whether each service is connected.
 Agent limits, models, automatic review and repository defaults apply at once; Jira and code host
-addresses and Start Core apply when ORBYTE restarts (Settings has a Restart button).
+addresses and Start Core apply when Orbyte restarts (Settings has a Restart button).
 
 | Variable | Default | Purpose |
 | --- | --- | --- |
@@ -582,9 +584,9 @@ The code so far uses only the Go standard library. Tests that need tmux skip whe
 
 ## Acknowledgements
 
-ORBYTE's architecture is informed by [agent-orchestrator](https://github.com/AgentWrapper/agent-orchestrator)
+Orbyte's architecture is informed by [agent-orchestrator](https://github.com/AgentWrapper/agent-orchestrator)
 (Apache-2.0): durable facts with derived status, observe-then-reduce lifecycle, a thin CLI over a
-loopback daemon. ORBYTE's code is written from scratch.
+loopback daemon. Orbyte's code is written from scratch.
 
 ## License
 

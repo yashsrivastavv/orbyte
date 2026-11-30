@@ -74,7 +74,7 @@ h1, h2, h3 { margin: 0; }
 /* layout */
 .app { display: flex; flex-wrap: wrap; min-height: 100vh; }
 .side { flex: 1 1 232px; max-width: 280px; padding: 16px 12px; border-right: 1px solid var(--line); background: var(--side); display: flex; flex-direction: column; gap: 20px; }
-.brand { display: flex; align-items: center; gap: 10px; padding: 2px 6px; font-weight: 600; letter-spacing: .16em; font-size: 13px; }
+.brand { display: flex; align-items: center; gap: 10px; padding: 2px 6px; font-weight: 650; letter-spacing: -0.01em; font-size: 15px; }
 .side-sec { display: flex; flex-direction: column; gap: 4px; }
 .side-h { display: flex; align-items: center; justify-content: space-between; padding: 0 8px 2px; }
 .side-h h2 { font-size: 11px; font-weight: 500; letter-spacing: .08em; text-transform: uppercase; color: var(--mu); }
@@ -203,7 +203,7 @@ h1, h2, h3 { margin: 0; }
 .chat .c-who time { font-weight: 400; }
 .chat .c-user { align-self: flex-end; align-items: flex-end; max-width: min(620px, 85%); }
 .chat .c-user .c-body { background: var(--surf); border: 1px solid var(--line); border-radius: 12px 12px 4px 12px; padding: 8px 12px; }
-/* Not yours: from an agent or from ORBYTE. Left side, quieter, labelled. */
+/* Not yours: from an agent or from Orbyte. Left side, quieter, labelled. */
 .chat .c-user.c-from-orbyte, .chat .c-user.c-from-agent { align-self: flex-start; align-items: flex-start; }
 .chat .c-user.c-from-orbyte .c-body, .chat .c-user.c-from-agent .c-body { background: transparent; border: 1px dashed var(--line2, var(--line));
   border-radius: 12px 12px 12px 4px; color: var(--tx2); }

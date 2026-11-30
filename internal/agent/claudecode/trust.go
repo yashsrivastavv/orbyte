@@ -25,8 +25,8 @@ func ConfigPath() string {
 }
 
 // TrustFolder records in Claude Code's config that dir is trusted, as
-// choosing "Yes, I trust this folder" would, so an agent ORBYTE starts there
-// does not wait at that prompt. ORBYTE calls it only for worktrees it made
+// choosing "Yes, I trust this folder" would, so an agent Orbyte starts there
+// does not wait at that prompt. Orbyte calls it only for worktrees it made
 // for a repository you chose (and for Core's folder).
 //
 // Claude Code does not reliably carry trust from a parent folder to new

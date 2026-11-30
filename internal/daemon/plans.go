@@ -95,7 +95,7 @@ func (s *Server) planRoutes(mux *http.ServeMux) {
 		s.Log.Info("planning started", "plan", p.Key, "core", p.Core)
 		writeJSON(w, 201, p)
 	})
-	// The checkouts ORBYTE knows, for the repository picker. With ?issue=KEY
+	// The checkouts Orbyte knows, for the repository picker. With ?issue=KEY
 	// it also lists the repositories that ticket links to and marks the
 	// checkouts of them.
 	mux.HandleFunc("GET /api/v1/repos", func(w http.ResponseWriter, r *http.Request) {

@@ -1,7 +1,7 @@
-# ORBYTE for iPhone
+# Orbyte for iPhone
 
-A native SwiftUI app for your ORBYTE crew. Pair it by scanning the QR code in
-ORBYTE › Settings › Phone, then:
+A native SwiftUI app for your Orbyte crew. Pair it by scanning the QR code in
+Orbyte › Settings › Phone, then:
 
 - **Needs you**: answer permission prompts in place (Allow, Always, Deny),
   reply to questions, review plans and open PRs that are ready to merge.
@@ -29,10 +29,10 @@ Needs a Mac with Xcode 15 or later and [XcodeGen](https://github.com/yonaskolb/X
 
 ```sh
 brew install xcodegen
-ios/ORBYTE/build.sh          # generates ORBYTE.xcodeproj and opens it
+ios/Orbyte/build.sh          # generates Orbyte.xcodeproj and opens it
 ```
 
-In Xcode, select the ORBYTE target › Signing & Capabilities › Team (your Apple
+In Xcode, select the Orbyte target › Signing & Capabilities › Team (your Apple
 ID works; a free account's apps run for 7 days before you reinstall them),
 change the bundle identifier if Xcode asks, connect your iPhone, choose it as
 the destination and press Run. The first time, allow the developer on the

@@ -6,7 +6,7 @@ import (
 	"strings"
 )
 
-// adfNode is the subset of Atlassian Document Format that ORBYTE reads.
+// adfNode is the subset of Atlassian Document Format that Orbyte reads.
 type adfNode struct {
 	Type    string          `json:"type"`
 	Text    string          `json:"text"`

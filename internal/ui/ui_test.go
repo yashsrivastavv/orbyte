@@ -8,7 +8,7 @@ import (
 
 func TestServesAppWithCSP(t *testing.T) {
 	h := Handler()
-	for path, want := range map[string]string{"/": "<title>ORBYTE</title>", "/app.js": "EventSource", "/app.css": "--core", "/logo.svg": "<svg"} {
+	for path, want := range map[string]string{"/": "<title>Orbyte</title>", "/app.js": "EventSource", "/app.css": "--core", "/logo.svg": "<svg"} {
 		w := httptest.NewRecorder()
 		h.ServeHTTP(w, httptest.NewRequest("GET", path, nil))
 		if w.Code != 200 || !strings.Contains(w.Body.String(), want) {

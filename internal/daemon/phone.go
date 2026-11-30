@@ -227,15 +227,15 @@ func (s *Server) pair(code, name string) (string, error) {
 	code = strings.ToUpper(strings.TrimSpace(code))
 	if a.code == "" || time.Now().After(a.codeExp) {
 		a.code = ""
-		return "", errors.New("This code has expired. Make a new one in ORBYTE's Settings on your computer.")
+		return "", errors.New("This code has expired. Make a new one in Orbyte's Settings on your computer.")
 	}
 	if subtle.ConstantTimeCompare([]byte(code), []byte(a.code)) != 1 {
 		a.fails++
 		if a.fails >= maxPairFails {
 			a.code = "" // too many guesses: the code is spent
-			return "", errors.New("Too many wrong codes. Make a new one in ORBYTE's Settings on your computer.")
+			return "", errors.New("Too many wrong codes. Make a new one in Orbyte's Settings on your computer.")
 		}
-		return "", errors.New("That code is not right. Check it in ORBYTE's Settings on your computer.")
+		return "", errors.New("That code is not right. Check it in Orbyte's Settings on your computer.")
 	}
 	a.code = ""
 	if len(a.devices) >= maxPhones {
@@ -345,7 +345,7 @@ func (s *Server) phoneRoutes(mux *http.ServeMux) {
 		link := info.URL + "/pair?code=" + url.QueryEscape(code)
 		out := map[string]any{"code": code, "expires": exp, "url": link}
 		// The same link as a QR code: the iPhone camera opens it in Safari,
-		// and the ORBYTE iOS app's scanner pairs with it directly.
+		// and the Orbyte iOS app's scanner pairs with it directly.
 		if c, err := qr.Encode(link); err == nil {
 			out["qr"] = c.SVG(6, "#10131A", "#FFFFFF")
 		}
@@ -568,7 +568,7 @@ func (s *Server) PhoneHandler(static http.Handler) http.Handler {
 			return
 		case strings.HasPrefix(r.URL.Path, "/api/"):
 			if _, ok := s.phoneDevice(r); !ok {
-				writeJSON(w, http.StatusUnauthorized, errorBody{Error: "This phone is not paired. Pair it from ORBYTE's Settings on your computer."})
+				writeJSON(w, http.StatusUnauthorized, errorBody{Error: "This phone is not paired. Pair it from Orbyte's Settings on your computer."})
 				return
 			}
 			if r.Method == http.MethodPost && !strings.HasPrefix(r.Header.Get("Content-Type"), "application/json") {
@@ -622,7 +622,7 @@ func (s *Server) phonePair(w http.ResponseWriter, r *http.Request) {
 	}
 	var req struct {
 		Code, Name string
-		Client     string // "ios": the ORBYTE app, which keeps the token itself
+		Client     string // "ios": the Orbyte app, which keeps the token itself
 	}
 	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 4096)).Decode(&req); err != nil {
 		writeJSON(w, 400, errorBody{Error: "send the code"})
