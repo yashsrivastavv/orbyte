@@ -22,6 +22,7 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+	"regexp"
 	"runtime"
 	"sort"
 	"strings"
@@ -102,6 +103,8 @@ func phoneAddrs() []PhoneAddr {
 	return suggestAddrs(found)
 }
 
+var macIface = regexp.MustCompile(`^en[0-9]+$`)
+
 type ifaceAddr struct {
 	name string
 	ip   net.IP
@@ -137,10 +140,10 @@ func suggestAddrs(found []ifaceAddr) []PhoneAddr {
 			switch {
 			case strings.HasPrefix(f.name, "wl") || strings.HasPrefix(f.name, "wifi"):
 				kind = "Wi-Fi"
-			case strings.HasPrefix(f.name, "en") && runtime.GOOS == "darwin":
+			case macIface.MatchString(f.name): // a Mac's en0, en1...
 				kind = "Wi-Fi / Ethernet"
 			case strings.HasPrefix(f.name, "en") || strings.HasPrefix(f.name, "eth"):
-				kind = "Ethernet"
+				kind = "Ethernet" // Linux: enp3s0, eno1, eth0...
 			}
 			lan = append(lan, PhoneAddr{hp, kind + " (" + f.name + "): same network only"})
 		}
