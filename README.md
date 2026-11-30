@@ -19,7 +19,7 @@
   <img alt="platforms" src="https://img.shields.io/badge/platform-macOS%20%7C%20Linux-3DDC97">
   <img alt="agent" src="https://img.shields.io/badge/agent-Claude%20Code-FFB547">
   <img alt="code hosts" src="https://img.shields.io/badge/code%20host-GitHub%20%7C%20GitLab-8A93A6">
-  <img alt="status" src="https://img.shields.io/badge/status-Phase%202%20of%205-C9A2FF">
+  <img alt="status" src="https://img.shields.io/badge/status-Phases%200%E2%80%933%20done-C9A2FF">
 </p>
 
 <p align="center">

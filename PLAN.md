@@ -44,14 +44,17 @@ scratch; it borrows the architecture, not the code.
 
 ## Phases
 
-| Phase | Weeks | Goal | Done when |
-| --- | --- | --- | --- |
-| 0 · Foundations | 1–2 | Daemon, CLI, worktree per mission, Claude Code in tmux, hooks report activity | `orbyte spawn --repo . "fix X"` runs Claude in its own worktree and `orbyte ls` shows live status |
-| 1 · MVP: Jira → PR | 3–5 | SQLite + CDC, Jira poller, Core plans tasks you approve, PR via `gh`, CI failures routed back | A labelled ticket becomes a green PR with no terminal work |
-| 2 · Crew + review | 6–8 | Parallel missions, Review agent, PR comments routed back, conflict rebase nudge, cost per mission, desktop UI | 3 tickets run in parallel; review fixes land unaided |
-| 3 · Phone | 9–10 | Authenticated mobile listener, ntfy push, approve plan/merge from phone | Ship a ticket without opening the laptop |
-| 4 · QA hands | 11–14 | Preview env per mission (docker compose), QA agent writes + runs e2e, multi-repo missions | A cross-repo feature merges with tests QA wrote |
-| 5 · Launch | 15–16 | Installer, docs, demo video, metrics | A stranger installs it and ships a PR in 15 minutes |
+Status (Dec 2026): **Phases 0–3 done**, Phase 4 planned, Phase 5 started. The SQLite store is
+deliberately deferred (see Phase 1); it does not block anything.
+
+| Phase | Weeks | Goal | Done when | Status |
+| --- | --- | --- | --- | --- |
+| 0 · Foundations | 1–2 | Daemon, CLI, worktree per mission, Claude Code in tmux, hooks report activity | `orbyte spawn --repo . "fix X"` runs Claude in its own worktree and `orbyte ls` shows live status | Done |
+| 1 · MVP: Jira → PR | 3–5 | SQLite + CDC, Jira poller, Core plans tasks you approve, PR via `gh`, CI failures routed back | A labelled ticket becomes a green PR with no terminal work | Done |
+| 2 · Crew + review | 6–8 | Parallel missions, Review agent, PR comments routed back, conflict rebase nudge, cost per mission, desktop UI | 3 tickets run in parallel; review fixes land unaided | Done |
+| 3 · Phone | 9–10 | Authenticated mobile listener, ntfy push, approve plan/merge from phone | Ship a ticket without opening the laptop | Done |
+| 4 · QA hands | 11–14 | Preview env per mission (docker compose), QA agent writes + runs e2e, multi-repo missions | A cross-repo feature merges with tests QA wrote | Planned |
+| 5 · Launch | 15–16 | Installer, docs, demo video, metrics | A stranger installs it and ships a PR in 15 minutes | Started |
 
 ## Phase 0 checklist
 
@@ -142,7 +145,44 @@ internal/config/       data dir, address
 - [x] Core memory: resumes its last conversation (`--fresh` to skip), `orbyte history <agent>`,
       routes follow-ups to the agent that had the ticket, branch or PR
 
-## Still open (Nov 2026)
+## Added in Nov 2026
+
+Sign-off and pipeline
+- [x] Sign-off: a finished Dev's summary, commits and files wait for your approval before QA,
+      Review and the PR (`signOff`, on by default); approve, send back with a note, or skip steps
+- [x] Re-review when a Dev pushes after review; review summary dialog with tables and file list
+- [x] A repo without CI is ready to merge once you signed off
+- [x] A plan's Dev closing after your approval no longer fails the plan; failed plans say why
+- [x] Claude Code startup menus (folder trust, MCP servers) detected and answerable from the app;
+      trust recorded per worktree so agents do not stall at "Starting"
+
+Jira
+- [x] Two-way sync (`jira.sync`, on by default): comments for approved plans, sign-offs, PRs and
+      merges; status moves on start, PR opened and merge; people's ticket comments and description
+      edits go to the Dev agent; you are told when a ticket is closed while an agent is on it
+
+Core
+- [x] Crew updates are held and attached to your next message (live mode optional, `coreLive`)
+- [x] Core is told Orbyte's own code and settings are not its work
+
+Desktop
+- [x] Pull requests page grouped by what each PR/MR needs, ready-to-merge count in the sidebar
+- [x] Chat: your message shows at once, incremental rendering; agents' and Orbyte's messages are
+      marked as theirs
+- [x] Quieter alerts: none while the window is in front; with live Core updates an agent's
+      question waits 45 s for Core
+- [x] Notification test button; settings worded for this computer's OS
+- [x] macOS `build.sh` installs the app and removes older copies
+
+Phone
+- [x] Native iOS app (SwiftUI): Inbox, Crew grouped by project, PRs, plan and sign-off review,
+      appearance setting, background checks with local notifications, built in CI with UI tests
+- [x] Linux pairing: only reachable addresses offered (Wi-Fi, Ethernet, Tailscale), firewall hint
+
+Name
+- [x] Renamed ORBYTE → Orbyte; site at getorbyte.dev
+
+## Still open (Dec 2026)
 
 Phase 0–2
 - [ ] A week of daily use on real repos; fix what breaks (in progress)
@@ -161,9 +201,11 @@ Phase 3 · Phone
 - [x] Phone screens from the canvas (Inbox, Mission, Plan; merge opens the PR) on that listener
 - [x] Push notifications (ntfy) for needs-you, plans to review, ready-to-merge and stopped agents
 - [x] Approve plans, answer permission prompts and open the merge from the phone
-- [x] Pairing by QR code (encoder built in); iPhone app (`ios/Orbyte`, SwiftUI): QR scanner,
-      several computers, tokens in the Keychain, the phone app in a web view
-- [ ] Build and test the iPhone app on a device (not compiled here: no Xcode on Linux)
+- [x] Pairing by QR code (encoder built in); native iPhone app (`ios/Orbyte`, SwiftUI): QR
+      scanner, several computers, tokens in the Keychain
+- [x] iPhone app built in CI (simulator, UI tests) and run on a device
+- [ ] Instant pushes in the iPhone app itself (needs a paid Apple Developer account and a small
+      encrypted relay); until then, instant alerts go through ntfy
 
 Phase 4 · QA hands
 - [ ] Preview environment per mission (docker compose, a free port per mission, torn down on merge)
@@ -177,3 +219,11 @@ Phase 5 · Launch
 - [ ] Signed and notarized Mac app (needs an Apple Developer ID)
 - [ ] `orbyte doctor`: checks tmux, Claude Code, trust setup, gh/glab, Jira
 - [ ] First-run guide in the app; docs site; demo video; anonymous opt-in metrics
+- [ ] Mac app in the release (today releases ship the `orbyte` binary only)
+
+Next (positioning: the SDLC pipeline for Jira + GitLab teams)
+- [ ] Diff viewer in the sign-off with line notes sent back as "ask for changes"
+- [ ] Audit trail of approvals, permissions and hand-offs, exportable
+- [ ] Per-repo pipeline rules (`.orbyte.yml`): required QA/Review, skips
+- [ ] Delivery metrics: ticket-to-merge time, cost per ticket, send-back rate
+- [ ] Codex as a second agent
