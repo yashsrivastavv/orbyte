@@ -123,7 +123,7 @@ fun PairScreen(live: Live, link: String?, canCancel: Boolean, done: () -> Unit) 
             value = pasted,
             onValueChange = { pasted = it },
             modifier = Modifier.fillMaxWidth(),
-            placeholder = { Text("http://100.64.0.5:7735/pair?code=…") },
+            placeholder = { Text("http://100.64.0.5:7734/pair?code=…") },
             singleLine = true,
         )
         OutlinedButton(onClick = { pair(pasted) }, enabled = !busy && pasted.isNotBlank(), modifier = Modifier.fillMaxWidth()) {

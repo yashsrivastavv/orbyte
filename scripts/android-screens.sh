@@ -33,7 +33,7 @@ adb exec-out screencap -p > shots/3-agent.png
 adb shell input keyevent KEYCODE_BACK; sleep 2
 tab 2; sleep 3; adb exec-out screencap -p > shots/4-prs.png
 tab 3; adb exec-out screencap -p > shots/5-settings.png
-adb shell cmd uimode night no
+adb shell cmd uimode night no; sleep 4
 tab 0; sleep 3; adb exec-out screencap -p > shots/6-inbox-light.png
 
 # The app must still be running (no crash on the way).
