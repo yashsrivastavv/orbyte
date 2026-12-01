@@ -515,3 +515,25 @@ html.glass .main, html.glass .mission, html.glass .settings-page { background: v
 .upd-pill:hover { border-color: var(--acct); }
 .upd-pill svg { color: var(--acct); flex-shrink: 0; }
 .upd-pill[hidden] { display: none; }
+
+/* Usage */
+.u-wrap { max-width: 980px; }
+.u-note { max-width: 760px; }
+.u-tiles { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 10px; }
+.u-tile { display: flex; flex-direction: column; gap: 4px; padding: 14px 16px; border: 1px solid var(--line); border-radius: 12px; background: var(--surf); box-shadow: var(--sh); }
+.u-tile strong { font-size: 24px; font-weight: 600; letter-spacing: -.02em; font-variant-numeric: tabular-nums; }
+.u-chart-wrap { padding: 14px 18px 12px; }
+.u-chart { display: flex; align-items: flex-end; gap: 3px; height: 140px; }
+.u-col { flex: 1; height: 100%; display: flex; align-items: flex-end; min-width: 2px; }
+.u-bar { width: 100%; background: var(--accf); border-radius: 3px 3px 0 0; opacity: .85; transition: opacity .15s; }
+.u-col:hover .u-bar { opacity: 1; }
+.u-bar.zero { background: var(--line2); opacity: .6; }
+.u-axis { display: flex; justify-content: space-between; margin-top: 6px; font-size: 11.5px; }
+.u-table { width: 100%; border-collapse: collapse; font-size: 13px; }
+.u-table th { text-align: left; font-weight: 500; color: var(--mu); font-size: 12px; padding: 8px 18px; border-top: 1px solid var(--line); }
+.u-table td { padding: 9px 18px; border-top: 1px solid var(--line); }
+.u-table .num { text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.u-share { display: flex; align-items: center; gap: 8px; min-width: 120px; }
+.u-share i { display: block; height: 6px; border-radius: 3px; background: var(--accf); opacity: .7; }
+.u-share b { font-weight: 500; font-size: 12px; color: var(--tx2); font-variant-numeric: tabular-nums; }
+@media (max-width: 760px) { .u-tiles { grid-template-columns: repeat(2, minmax(0, 1fr)); } }

@@ -102,10 +102,19 @@ function fmtTok(n) {
   return (n / 1e6).toFixed(1) + "M";
 }
 
+// fmtUSD: "$0.42", "$12.30", "$1,204"; tiny amounts as "<$0.01".
+function fmtUSD(v) {
+  if (!v) return "$0";
+  if (v < 0.01) return "<$0.01";
+  if (v < 100) return "$" + v.toFixed(2);
+  return "$" + Math.round(v).toLocaleString();
+}
+
 function usageText(u) {
   if (!u || !u.messages) return "No usage reported yet";
   const input = u.input + u.cacheWrite + u.cacheRead;
-  return fmtTok(input + u.output) + " tokens · " + fmtTok(input) + " in (" + fmtTok(u.cacheRead) + " from cache) · " + fmtTok(u.output) + " out" +
+  return fmtTok(input + u.output) + " tokens" + (u.costUsd ? " · ~" + fmtUSD(u.costUsd) + " at API prices" : "") +
+    " · " + fmtTok(input) + " in (" + fmtTok(u.cacheRead) + " from cache) · " + fmtTok(u.output) + " out" +
     (u.models && u.models.length ? " · " + u.models.join(", ") : "");
 }
 
@@ -114,7 +123,7 @@ function missionUsage(key) {
   for (const s of sessions) {
     if (s.mission !== key || !s.usage) continue;
     u.input += s.usage.input; u.output += s.usage.output; u.cacheWrite += s.usage.cacheWrite;
-    u.cacheRead += s.usage.cacheRead; u.messages += s.usage.messages;
+    u.cacheRead += s.usage.cacheRead; u.messages += s.usage.messages; u.costUsd = (u.costUsd || 0) + (s.usage.costUsd || 0);
     for (const m of s.usage.models || []) if (!u.models.includes(m)) u.models.push(m);
   }
   return u;
@@ -1350,6 +1359,7 @@ document.addEventListener("keydown", (e) => {
   if (e.key !== "Escape") return;
   if (!$("modal").hidden) closeModal(); else if ($("d-more").open) $("d-more").open = false; else if (openId) closeDrawer(); else if (!$("settings").hidden && e.target.tagName !== "INPUT" && e.target.tagName !== "SELECT") closeSettings();
   else if (!$("prs").hidden && e.target.tagName !== "SELECT") { showPage("board"); render(); }
+  else if (!$("usage").hidden) { showPage("board"); render(); }
 });
 $("new-btn").addEventListener("click", () => spawnDialog());
 $("add-agent").addEventListener("click", () => spawnDialog());
@@ -1374,6 +1384,8 @@ function showPage(which) {
   $("drawer").hidden = which !== "mission";
   $("settings").hidden = which !== "settings";
   $("prs").hidden = which !== "prs";
+  $("usage").hidden = which !== "usage";
+  $("nav-usage").classList.toggle("on", which === "usage");
   $("settings-btn").classList.toggle("on", which === "settings");
   $("nav-prs").classList.toggle("on", which === "prs");
   if (which !== "prs") clearTimeout(prsTimer);
@@ -1477,6 +1489,60 @@ let phoneData = null;
 // The Phone section: turn the phone app on, pair a phone by QR code, and
 // manage paired phones. Changes apply at once; no restart.
 let pairAfterRender = false;
+
+// ---- Usage: tokens and what they would cost at API prices, by day, project,
+// agent, model and role.
+let usageDays = 30;
+async function openUsage() {
+  if (openId) { openId = null; clearTimeout(screenTimer); clearTimeout(chatTimer); }
+  showPage("usage");
+  $("usage").replaceChildren(h("div", { class: "set-wrap" }, h("p", { class: "meta" }, "Adding up usage…")));
+  let r;
+  try { r = await api("GET", "/api/v1/usage?days=" + usageDays); }
+  catch (e) { $("usage").replaceChildren(h("div", { class: "set-wrap" }, h("h1", {}, "Usage"), h("p", { class: "bad-tx" }, e.message))); return; }
+  const seg = (d) => h("button", { type: "button", class: "seg", "aria-pressed": String(usageDays === d), onclick: () => { usageDays = d; openUsage(); } }, d + " days");
+  const tile = (label, value, sub) => h("div", { class: "u-tile" }, h("span", { class: "meta" }, label), h("strong", {}, value), sub ? h("span", { class: "meta" }, sub) : null);
+  const byCost = r.costUsd > 0;
+  const max = Math.max(...r.byDay.map((d) => byCost ? d.costUsd : d.tokens), 0) || 1;
+  const chart = h("div", { class: "u-chart", role: "img", "aria-label": "Spend per day" },
+    ...r.byDay.map((d) => {
+      const v = byCost ? d.costUsd : d.tokens;
+      return h("div", { class: "u-col", title: d.label + ": " + (byCost ? fmtUSD(d.costUsd) + " · " : "") + fmtTok(d.tokens) + " tokens" },
+        h("div", { class: "u-bar" + (v ? "" : " zero"), style: "height:" + Math.max(v / max * 100, v ? 3 : 1) + "%" }));
+    }));
+  const axis = h("div", { class: "u-axis meta" }, h("span", {}, r.byDay[0] ? r.byDay[0].label : ""), h("span", {}, r.byDay.length ? r.byDay[r.byDay.length - 1].label : ""));
+  const table = (title, rows, cols) => rows.length ? h("section", { class: "set-sec u-sec" },
+    h("header", {}, h("h2", {}, title)),
+    h("table", { class: "u-table" },
+      h("thead", {}, h("tr", {}, ...cols.map((c) => h("th", { class: c.num ? "num" : "" }, c.label)))),
+      h("tbody", {}, ...rows.slice(0, 15).map((g) => h("tr", {}, ...cols.map((c) => h("td", { class: c.num ? "num" : "" }, c.get(g)))))))) : null;
+  const share = (g) => {
+    const tot = byCost ? r.costUsd : r.tokens, v = byCost ? g.costUsd : g.tokens;
+    const pct = tot ? Math.round(v / tot * 100) : 0;
+    return h("span", { class: "u-share" }, h("i", { style: "width:" + pct + "%" }), h("b", {}, pct + "%"));
+  };
+  const costCol = { label: "Cost", num: true, get: (g) => fmtUSD(g.costUsd) };
+  const tokCol = { label: "Tokens", num: true, get: (g) => fmtTok(g.tokens) };
+  const shareCol = { label: "Share", get: share };
+  $("usage").replaceChildren(h("div", { class: "set-wrap u-wrap" },
+    h("nav", { class: "crumbs", "aria-label": "Breadcrumb" }, h("button", { class: "crumb-link", type: "button", onclick: () => { showPage("board"); render(); } }, "Missions"), h("span", { "aria-hidden": "true" }, "/"), h("span", { "aria-current": "page" }, "Usage")),
+    h("div", { class: "pr-top" }, h("h1", {}, "Usage"),
+      h("div", { class: "seg-group", role: "group", "aria-label": "Period" }, seg(7), seg(30), seg(90))),
+    h("p", { class: "meta u-note" }, "Cost is what the same tokens would cost at Anthropic's API prices. On a Claude subscription you pay your plan instead, so read it as how much work the crew did."
+      + (r.unpriced ? " " + r.unpriced + " messages came from models without a known price and count as $0." : "")),
+    h("div", { class: "u-tiles" },
+      tile("Cost at API prices", fmtUSD(r.costUsd), r.from + " to " + r.to),
+      tile("Tokens", fmtTok(r.tokens)),
+      tile("Messages", r.messages.toLocaleString()),
+      tile("Agents", String(r.agents), r.byMission.length ? r.byMission.length + " missions" : null)),
+    h("section", { class: "set-sec u-sec" }, h("header", {}, h("h2", {}, byCost ? "Cost per day" : "Tokens per day")), h("div", { class: "u-chart-wrap" }, chart, axis)),
+    table("By project", r.byProject, [{ label: "Project", get: (g) => g.label }, shareCol, tokCol, costCol]),
+    table("By mission", r.byMission, [{ label: "Mission", get: (g) => h("span", { class: "mono" }, g.label) }, { label: "Project", get: (g) => g.project || "" }, shareCol, tokCol, costCol]),
+    table("By agent", r.byAgent, [{ label: "Agent", get: (g) => g.label }, { label: "Role", get: (g) => g.role }, { label: "Mission", get: (g) => g.mission ? h("span", { class: "mono" }, g.mission) : "" }, tokCol, costCol]),
+    table("By model", r.byModel, [{ label: "Model", get: (g) => h("span", { class: "mono" }, g.label) }, shareCol, tokCol, costCol]),
+    table("By role", r.byRole, [{ label: "Role", get: (g) => g.label }, shareCol, tokCol, costCol]),
+    r.messages ? null : h("p", { class: "meta" }, "No usage in this period yet. It appears here as agents finish their turns.")));
+}
 
 // ---- Updates: check GitHub releases, install and restart from inside the app.
 let updData = null, updTimer = null;
@@ -1886,6 +1952,7 @@ $("archived-btn").addEventListener("click", archivedDialog);
 $("settings-btn").addEventListener("click", openSettings);
 $("nav-missions").addEventListener("click", () => { if (!$("settings").hidden) closeSettings(); else if (openId) closeDrawer(); else { showPage("board"); render(); } });
 $("nav-prs").addEventListener("click", openPRs);
+$("nav-usage").addEventListener("click", openUsage);
 $("theme-light").addEventListener("click", () => setTheme("light"));
 $("theme-dark").addEventListener("click", () => setTheme("dark"));
 setTheme(document.documentElement.getAttribute("data-theme") === "light" ? "light" : "dark");

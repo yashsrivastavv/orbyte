@@ -565,6 +565,7 @@ func (s *Server) Handler() http.Handler {
 	s.signOffRoutes(mux)
 	s.focusRoutes(mux)
 	s.updateRoutes(mux)
+	s.usageRoutes(mux)
 	// Every PR/MR the crew opened, for the app's Pull requests page.
 	mux.HandleFunc("GET /api/v1/prs", s.phonePRs)
 	s.phoneRoutes(mux)

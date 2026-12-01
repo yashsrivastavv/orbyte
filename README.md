@@ -87,7 +87,7 @@ merge land in one "Needs you" list, with desktop and phone notifications when so
 | Core planner | `orbyte plan start --issue PAY-142`: Core reads the ticket and code and proposes Dev, QA and Review tasks; nothing starts until you approve; each task starts when the ones it depends on are done |
 | Your sign-off | When a Dev agent finishes, Needs you shows its own summary, its commits and the files it changed. Approve and choose QA, Review or both, or ask for changes with a note; nothing goes to QA or Review before you approve (in a plan, approving lets the plan carry on). Turn it off in Settings › Agents (`ORBYTE_SIGN_OFF=0`) |
 | QA and Review agents | `orbyte qa Forge` and `orbyte review Forge` start an agent on Forge's branch that sends its findings to Forge (`ORBYTE_AUTO_REVIEW=1` reviews every new PR) |
-| Token usage | Tokens per agent (`orbyte ls`) and per mission (UI), read from each agent's Claude Code transcript |
+| Usage and cost | Tokens and API-equivalent cost per day, project, mission, agent, model and role (**Usage** page, `GET /api/v1/usage?days=30`), read from each agent's Claude Code transcript |
 | Desktop UI | `orbyte ui` (or the macOS app) opens the mission board: every agent by column, a Needs you list, drag a card to QA or Review, each agent's live terminal or the same session as a chat, message, rename, stop, archive, open PR; light and dark themes |
 | Settings | Agent limit, model per role, Jira, code hosts and per-repository defaults in the app; secrets stay in your shell |
 | Control | `send` a message, `attach` to watch or take over, `kill` to stop |

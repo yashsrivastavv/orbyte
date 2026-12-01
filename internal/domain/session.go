@@ -255,12 +255,47 @@ type Usage struct {
 	CacheRead  int64    `json:"cacheRead"`
 	Messages   int      `json:"messages"`
 	Models     []string `json:"models,omitempty"`
+	// CostUSD is what these tokens would cost at API prices (on a Claude
+	// subscription you pay your plan instead). Unpriced counts messages from
+	// a model Orbyte has no price for.
+	CostUSD  float64          `json:"costUsd,omitempty"`
+	Unpriced int              `json:"unpriced,omitempty"`
+	Days     map[string]Spend `json:"days,omitempty"`    // local date "2006-01-02"
+	ByModel  map[string]Spend `json:"byModel,omitempty"` // model id
+}
+
+// Spend is the tokens and API-price cost of some messages.
+type Spend struct {
+	Tokens   int64   `json:"tokens"`
+	CostUSD  float64 `json:"costUsd"`
+	Messages int     `json:"messages"`
+}
+
+// Plus adds two spends.
+func (s Spend) Plus(o Spend) Spend {
+	return Spend{Tokens: s.Tokens + o.Tokens, CostUSD: s.CostUSD + o.CostUSD, Messages: s.Messages + o.Messages}
+}
+
+func addSpends(a, b map[string]Spend) map[string]Spend {
+	if len(a) == 0 && len(b) == 0 {
+		return nil
+	}
+	out := make(map[string]Spend, len(a)+len(b))
+	for k, v := range a {
+		out[k] = out[k].Plus(v)
+	}
+	for k, v := range b {
+		out[k] = out[k].Plus(v)
+	}
+	return out
 }
 
 // Add returns the sum of two usages.
 func (u Usage) Add(o Usage) Usage {
 	out := Usage{Input: u.Input + o.Input, Output: u.Output + o.Output, CacheWrite: u.CacheWrite + o.CacheWrite,
-		CacheRead: u.CacheRead + o.CacheRead, Messages: u.Messages + o.Messages}
+		CacheRead: u.CacheRead + o.CacheRead, Messages: u.Messages + o.Messages,
+		CostUSD: u.CostUSD + o.CostUSD, Unpriced: u.Unpriced + o.Unpriced,
+		Days: addSpends(u.Days, o.Days), ByModel: addSpends(u.ByModel, o.ByModel)}
 	seen := map[string]bool{}
 	for _, m := range append(append([]string{}, u.Models...), o.Models...) {
 		if !seen[m] {

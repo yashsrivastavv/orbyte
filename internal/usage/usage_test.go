@@ -49,3 +49,47 @@ func TestReadTranscriptStaysInsideRoot(t *testing.T) {
 		t.Error("a symlink out of root should be refused")
 	}
 }
+
+func TestCostAndDays(t *testing.T) {
+	for _, c := range []struct {
+		model string
+		key   string
+	}{
+		{"claude-opus-5-5", "opus-5.5"}, {"claude-sonnet-4-5-20250929", "sonnet-4.5"}, {"claude-opus-4-1-20250805", "opus-4.1"},
+		{"claude-haiku-4-5", "haiku-4.5"}, {"claude-sonnet-4-20250514", "sonnet-4"}, {"gpt-5", ""},
+	} {
+		if got := modelKey(c.model); got != c.key {
+			t.Errorf("modelKey(%q) = %q, want %q", c.model, got, c.key)
+		}
+	}
+	// Opus 5.5: $4 in, $5 cache write, $0.20 cache read, $20 out per MTok.
+	if got, ok := Cost("claude-opus-5-5", 1_000_000, 1_000_000, 1_000_000, 1_000_000); !ok || got != 4+20+5+0.20 {
+		t.Fatalf("opus 5.5 cost %v %v", got, ok)
+	}
+	// Haiku 5.5 switches tier once the prompt is over 100k tokens.
+	small, _ := Cost("claude-haiku-5-5", 50_000, 0, 0, 0)
+	big, _ := Cost("claude-haiku-5-5", 150_000, 0, 0, 0)
+	if small != 50_000*0.10/1e6 || big != 150_000*0.50/1e6 {
+		t.Fatalf("haiku tiers %v %v", small, big)
+	}
+	if _, ok := Cost("gpt-5", 1, 1, 0, 0); ok {
+		t.Fatal("priced an unknown model")
+	}
+	jsonl := `{"type":"assistant","timestamp":"2026-11-30T10:00:00Z","message":{"id":"a","model":"claude-sonnet-5-5","usage":{"input_tokens":1000,"output_tokens":500,"cache_creation_input_tokens":0,"cache_read_input_tokens":0}}}
+{"type":"assistant","timestamp":"2026-12-01T10:00:00Z","message":{"id":"b","model":"claude-opus-5-5","usage":{"input_tokens":2000,"output_tokens":100,"cache_creation_input_tokens":0,"cache_read_input_tokens":0}}}
+{"type":"assistant","timestamp":"2026-12-01T11:00:00Z","message":{"id":"c","model":"some-new-model","usage":{"input_tokens":5,"output_tokens":5}}}`
+	u, err := Parse(strings.NewReader(jsonl))
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := (1000*2+500*10)/1e6 + (2000*4+100*20)/1e6
+	if diff := u.CostUSD - want; diff > 1e-12 || diff < -1e-12 {
+		t.Fatalf("cost %v want %v", u.CostUSD, want)
+	}
+	if u.Unpriced != 1 || len(u.Days) != 2 || u.ByModel["claude-opus-5-5"].Tokens != 2100 || u.ByModel["claude-opus-5-5"].Messages != 1 {
+		t.Fatalf("usage %+v", u)
+	}
+	if sum := u.Add(u); sum.CostUSD != 2*u.CostUSD || sum.ByModel["claude-sonnet-5-5"].Messages != 2 {
+		t.Fatalf("add %+v", sum)
+	}
+}

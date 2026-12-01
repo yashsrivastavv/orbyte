@@ -11,13 +11,15 @@ import (
 	"path/filepath"
 	"sort"
 	"strings"
+	"time"
 
 	"github.com/yashsrivastavv/orbyte/internal/domain"
 )
 
 type line struct {
-	Type    string `json:"type"`
-	Message *struct {
+	Type      string    `json:"type"`
+	Timestamp time.Time `json:"timestamp"`
+	Message   *struct {
 		ID    string `json:"id"`
 		Model string `json:"model"`
 		Usage *struct {
@@ -33,7 +35,10 @@ type line struct {
 // lines (one per content block) repeats the same id and usage, so each id is
 // counted once, using its last line.
 func Parse(r io.Reader) (domain.Usage, error) {
-	type counts struct{ in, out, cw, cr int64 }
+	type counts struct {
+		in, out, cw, cr int64
+		model, day      string
+	}
 	byID := map[string]counts{}
 	models := map[string]bool{}
 	var anon []counts
@@ -49,7 +54,10 @@ func Parse(r io.Reader) (domain.Usage, error) {
 			continue
 		}
 		u := l.Message.Usage
-		c := counts{u.Input, u.Output, u.CacheWrite, u.CacheRead}
+		c := counts{in: u.Input, out: u.Output, cw: u.CacheWrite, cr: u.CacheRead, model: l.Message.Model}
+		if !l.Timestamp.IsZero() {
+			c.day = l.Timestamp.Local().Format("2006-01-02")
+		}
 		if l.Message.Model != "" && l.Message.Model != "<synthetic>" {
 			models[l.Message.Model] = true
 		}
@@ -69,6 +77,27 @@ func Parse(r io.Reader) (domain.Usage, error) {
 		u.CacheWrite += c.cw
 		u.CacheRead += c.cr
 		u.Messages++
+		if c.model == "<synthetic>" {
+			return // Claude Code's own placeholder messages cost nothing
+		}
+		cost, ok := Cost(c.model, c.in, c.out, c.cw, c.cr)
+		if !ok {
+			u.Unpriced++
+		}
+		u.CostUSD += cost
+		sp := domain.Spend{Tokens: c.in + c.out + c.cw + c.cr, CostUSD: cost, Messages: 1}
+		if c.day != "" {
+			if u.Days == nil {
+				u.Days = map[string]domain.Spend{}
+			}
+			u.Days[c.day] = u.Days[c.day].Plus(sp)
+		}
+		if c.model != "" {
+			if u.ByModel == nil {
+				u.ByModel = map[string]domain.Spend{}
+			}
+			u.ByModel[c.model] = u.ByModel[c.model].Plus(sp)
+		}
 	}
 	for _, c := range byID {
 		add(c)
