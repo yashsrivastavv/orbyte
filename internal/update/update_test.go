@@ -35,6 +35,12 @@ func TestDetectSourceBuild(t *testing.T) {
 	if m, _ := Detect("/home/me/orbyte/orbyte", "0.0.1-dev"); m != MethodSource {
 		t.Fatalf("dev build: %s", m)
 	}
+	if m, _ := Detect("/home/me/orbyte/orbyte", "0.3.3+dirty"); m != MethodSource {
+		t.Fatalf("build with local changes: %s", m)
+	}
+	if m, _ := Detect("/home/me/orbyte/orbyte", "dev+9c1688e"); m != MethodSource {
+		t.Fatalf("build from a commit: %s", m)
+	}
 	if m, _ := Detect("/home/me/bin/orbyte", "0.3.1"); m != MethodBinary {
 		t.Fatalf("plain binary: %s", m)
 	}

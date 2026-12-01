@@ -152,8 +152,8 @@ func Detect(exe, version string) (Method, string) {
 	if real, err := filepath.EvalSymlinks(exe); err == nil {
 		exe = real
 	}
-	if strings.Contains(version, "dev") {
-		return MethodSource, ""
+	if strings.Contains(version, "dev") || strings.Contains(version, "dirty") {
+		return MethodSource, "" // built from a working copy: never replaced
 	}
 	if runtime.GOOS == "darwin" {
 		if i := strings.Index(exe, ".app/Contents/"); i >= 0 {
