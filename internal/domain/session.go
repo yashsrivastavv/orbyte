@@ -155,7 +155,10 @@ type Session struct {
 	// Transcript is the Claude Code transcript the agent is writing now: the
 	// source of its Chat view.
 	Transcript string `json:"transcript,omitempty"`
-	// Model is the Claude model this agent was launched with ("" = default).
+	// Agent is the coding CLI running this session: "" or "claude" for Claude
+	// Code, "codex" for OpenAI's Codex CLI.
+	Agent string `json:"agent,omitempty"`
+	// Model is the model this agent was launched with ("" = default).
 	Model string `json:"model,omitempty"`
 	// Attention says what the agent needs from a person, e.g. "Claude needs
 	// your permission to use Bash: docker compose up". Empty when nothing.
@@ -200,6 +203,15 @@ const (
 // Status derives the display status from durable facts.
 // Precedence follows the reference design: terminated (or merged), then
 // needs-input, then working, then PR pipeline facts, then activity.
+// Coding agents a session can run.
+const (
+	AgentClaude = "claude"
+	AgentCodex  = "codex"
+)
+
+// IsCodex reports whether the session runs the Codex CLI.
+func (s Session) IsCodex() bool { return s.Agent == AgentCodex }
+
 func (s Session) Status() Status {
 	switch {
 	case s.PR != nil && s.PR.State == PRMerged:

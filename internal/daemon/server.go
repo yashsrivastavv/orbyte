@@ -83,6 +83,9 @@ type Server struct {
 	// ClaudeDir is Claude Code's config dir (~/.claude); transcripts are only
 	// read from inside it.
 	ClaudeDir string
+	// CodexDir is Codex's folder (~/.codex): its transcripts are read only
+	// from inside it.
+	CodexDir string
 
 	feed   coreFeed
 	chats  chatCache
@@ -307,8 +310,8 @@ func (s *Server) Handler() http.Handler {
 	})
 	mux.HandleFunc("POST /api/v1/sessions", func(w http.ResponseWriter, r *http.Request) {
 		var req struct {
-			Repo, Prompt, Role, Name, Mission, Issue, From, Model string
-			Force                                                 bool
+			Repo, Prompt, Role, Name, Mission, Issue, From, Model, Agent string
+			Force                                                        bool
 		}
 		if err := decode(r, &req); err != nil {
 			writeErr(w, err)
@@ -339,7 +342,7 @@ func (s *Server) Handler() http.Handler {
 			writeErr(w, errors.New("a task or a Jira issue is required"))
 			return
 		}
-		x, err := s.Sessions.Spawn(r.Context(), session.SpawnRequest{RepoPath: req.Repo, Prompt: req.Prompt, Role: req.Role, Name: req.Name, Mission: req.Mission, By: sender(req.From), Model: req.Model})
+		x, err := s.Sessions.Spawn(r.Context(), session.SpawnRequest{RepoPath: req.Repo, Prompt: req.Prompt, Role: req.Role, Name: req.Name, Mission: req.Mission, By: sender(req.From), Model: req.Model, Agent: req.Agent})
 		if err != nil {
 			writeErr(w, err)
 			return
@@ -644,8 +647,12 @@ func (s *Server) Handler() http.Handler {
 			writeErr(w, err)
 			return
 		}
-		if req.TranscriptPath != "" && s.ClaudeDir != "" {
-			if abs, err := usage.Inside(s.ClaudeDir, req.TranscriptPath); err == nil {
+		root := s.ClaudeDir
+		if req.Agent == "codex" {
+			root = s.CodexDir
+		}
+		if req.TranscriptPath != "" && root != "" {
+			if abs, err := usage.Inside(root, req.TranscriptPath); err == nil {
 				_ = s.Sessions.Lifecycle.SetTranscript(r.Context(), domain.SessionID(req.SessionID), abs)
 			}
 		}
@@ -659,8 +666,8 @@ func (s *Server) Handler() http.Handler {
 			writeErr(w, err)
 			return
 		}
-		if req.TranscriptPath != "" && s.ClaudeDir != "" && (req.Event == "stop" || req.Event == "session-end") {
-			if u, err := usage.ReadTranscript(s.ClaudeDir, req.TranscriptPath); err == nil {
+		if req.TranscriptPath != "" && root != "" && (req.Event == "stop" || req.Event == "session-end") {
+			if u, err := usage.ReadTranscript(root, req.TranscriptPath); err == nil {
 				_ = s.Sessions.Lifecycle.ApplyUsage(r.Context(), id, req.TranscriptPath, u)
 			} else {
 				s.Log.Debug("usage", "session", id, "err", err)

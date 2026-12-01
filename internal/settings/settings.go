@@ -23,10 +23,15 @@ import (
 // File is what settings.json holds. Pointers and empty strings mean "not set
 // here", so the default (or the shell) applies.
 type File struct {
-	MaxAgents     *int              `json:"maxAgents,omitempty"`
-	Models        map[string]string `json:"models,omitempty"` // "" = every role; dev, qa, review, core
-	AutoReview    *bool             `json:"autoReview,omitempty"`
-	CoreAutostart *bool             `json:"coreAutostart,omitempty"`
+	MaxAgents *int              `json:"maxAgents,omitempty"`
+	Models    map[string]string `json:"models,omitempty"` // "" = every role; dev, qa, review, core
+	// Agents picks the coding agent per worker role (dev, qa, review):
+	// "claude" (the default) or "codex". Core always runs on Claude Code.
+	Agents map[string]string `json:"agents,omitempty"`
+	// CodexModel is the model Codex agents start with ("" = Codex's default).
+	CodexModel    string `json:"codexModel,omitempty"`
+	AutoReview    *bool  `json:"autoReview,omitempty"`
+	CoreAutostart *bool  `json:"coreAutostart,omitempty"`
 	// CoreLive types crew updates into Core's chat as they happen. Off: Core
 	// gets what changed with your next message to it.
 	CoreLive *bool `json:"coreLive,omitempty"`
@@ -96,6 +101,10 @@ var Env = map[string]string{
 	"model.qa":          "ORBYTE_MODEL_QA",
 	"model.review":      "ORBYTE_MODEL_REVIEW",
 	"model.core":        "ORBYTE_MODEL_CORE",
+	"agent.dev":         "ORBYTE_AGENT_DEV",
+	"agent.qa":          "ORBYTE_AGENT_QA",
+	"agent.review":      "ORBYTE_AGENT_REVIEW",
+	"codexModel":        "ORBYTE_CODEX_MODEL",
 	"autoReview":        "ORBYTE_AUTO_REVIEW",
 	"coreAutostart":     "ORBYTE_CORE",
 	"coreLive":          "ORBYTE_CORE_LIVE",
@@ -198,6 +207,10 @@ func (f File) clone() File {
 	for k, v := range f.Models {
 		out.Models[k] = v
 	}
+	out.Agents = map[string]string{}
+	for k, v := range f.Agents {
+		out.Agents[k] = v
+	}
 	out.Repos = map[string]Repo{}
 	for k, v := range f.Repos {
 		out.Repos[k] = v
@@ -242,6 +255,17 @@ func (f File) Validate() error {
 		if err := validModel(m); err != nil {
 			return err
 		}
+	}
+	for role, a := range f.Agents {
+		if role != "dev" && role != "qa" && role != "review" {
+			return fmt.Errorf("the coding agent can be chosen for dev, qa and review, not %q", role)
+		}
+		if a != "" && a != "claude" && a != "codex" {
+			return fmt.Errorf("unknown coding agent %q (claude or codex)", a)
+		}
+	}
+	if err := validModel(f.CodexModel); err != nil {
+		return err
 	}
 	if a := f.Remote.Addr; a != "" {
 		host, port, err := net.SplitHostPort(a)
@@ -347,6 +371,30 @@ func (st *Store) Model(role string) string {
 		return v
 	}
 	return f.Models[""]
+}
+
+// Agent is the coding agent for a worker role: "claude" or "codex". Core
+// always runs on Claude Code.
+func (st *Store) Agent(role string) string {
+	if role != "dev" && role != "qa" && role != "review" {
+		return "claude"
+	}
+	v, ok := st.env("agent." + role)
+	if !ok {
+		v = st.File().Agents[role]
+	}
+	if strings.EqualFold(strings.TrimSpace(v), "codex") {
+		return "codex"
+	}
+	return "claude"
+}
+
+// CodexModel is the model Codex agents start with ("" = Codex's default).
+func (st *Store) CodexModel() string {
+	if v, ok := st.env("codexModel"); ok && validModel(v) == nil {
+		return v
+	}
+	return st.File().CodexModel
 }
 
 // AutoReview reports whether a Review agent starts when a Dev agent opens a PR.

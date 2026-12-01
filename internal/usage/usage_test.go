@@ -93,3 +93,22 @@ func TestCostAndDays(t *testing.T) {
 		t.Fatalf("add %+v", sum)
 	}
 }
+
+func TestParseCodexRollout(t *testing.T) {
+	in := `{"timestamp":"2026-12-01T10:00:00Z","type":"session_meta","payload":{"id":"x"}}
+{"timestamp":"2026-12-01T10:00:01Z","type":"turn_context","payload":{"model":"gpt-6.2-sol","cwd":"/w"}}
+{"timestamp":"2026-12-01T10:00:02Z","type":"event_msg","payload":{"type":"token_count","info":null}}
+{"timestamp":"2026-12-01T10:00:03Z","type":"event_msg","payload":{"type":"token_count","info":{"last_token_usage":{"input_tokens":1000,"cached_input_tokens":600,"output_tokens":50},"total_token_usage":{"input_tokens":1000}}}}
+{"timestamp":"2026-12-01T10:00:04Z","type":"event_msg","payload":{"type":"token_count","info":{"last_token_usage":{"input_tokens":2000,"cached_input_tokens":1500,"output_tokens":70}}}}
+`
+	u, err := Parse(strings.NewReader(in))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if u.Messages != 2 || u.Input != 900 || u.CacheRead != 2100 || u.Output != 120 || u.Unpriced != 2 {
+		t.Fatalf("%+v", u)
+	}
+	if len(u.Models) != 1 || u.Models[0] != "gpt-6.2-sol" || u.ByModel["gpt-6.2-sol"].Tokens != 3120 {
+		t.Fatalf("models %+v %+v", u.Models, u.ByModel)
+	}
+}

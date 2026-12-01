@@ -144,7 +144,9 @@ type entry struct {
 	IsCompactSummary bool            `json:"isCompactSummary"`
 	Timestamp        time.Time       `json:"timestamp"`
 	Content          json.RawMessage `json:"content"`
-	Message          *struct {
+	// Payload is a Codex rollout line's body.
+	Payload *codexPayload `json:"payload"`
+	Message *struct {
 		ID      string          `json:"id"`
 		Content json.RawMessage `json:"content"`
 	} `json:"message"`
@@ -167,6 +169,8 @@ func (l *Log) line(raw []byte) {
 		return
 	}
 	switch e.Type {
+	case "response_item":
+		l.codexLine(e)
 	case "system":
 		if e.Subtype == "compact_boundary" {
 			l.add(Item{Kind: "note", Text: "Conversation compacted", At: e.Timestamp})
@@ -232,6 +236,133 @@ func (l *Log) line(raw []byte) {
 }
 
 func (l *Log) add(it Item) { l.items = append(l.items, it) }
+
+// codexPayload is the body of a Codex rollout line (~/.codex/sessions/...):
+// a message, a tool call or a tool's output.
+type codexPayload struct {
+	Type    string `json:"type"`
+	Role    string `json:"role"`
+	Content []struct {
+		Type string `json:"type"`
+		Text string `json:"text"`
+	} `json:"content"`
+	Name      string          `json:"name"`
+	Arguments string          `json:"arguments"`
+	Input     string          `json:"input"`
+	CallID    string          `json:"call_id"`
+	Output    json.RawMessage `json:"output"`
+	ID        string          `json:"id"`
+}
+
+// codexLine reads one Codex response item: what you and Orbyte sent, Codex's
+// replies, and its tool calls with their output. Codex's own instructions
+// (role developer) and its environment notes are left out.
+func (l *Log) codexLine(e entry) {
+	p := e.Payload
+	if p == nil {
+		return
+	}
+	switch p.Type {
+	case "message":
+		var parts []string
+		for _, c := range p.Content {
+			if c.Type == "input_text" || c.Type == "output_text" || c.Type == "text" {
+				parts = append(parts, c.Text)
+			}
+		}
+		t := strings.TrimSpace(strings.Join(parts, "\n\n"))
+		switch {
+		case t == "":
+		case p.Role == "user":
+			if strings.HasPrefix(t, "<environment_context>") || strings.HasPrefix(t, "<user_instructions>") || strings.HasPrefix(t, "# AGENTS.md") {
+				return
+			}
+			l.userText(t, e.Timestamp)
+		case p.Role == "assistant":
+			l.add(Item{Kind: "assistant", Text: clip(t, maxText), At: e.Timestamp, msgID: p.ID})
+		}
+	case "function_call", "custom_tool_call", "local_shell_call":
+		in := map[string]any{}
+		if p.Arguments != "" {
+			_ = json.Unmarshal([]byte(p.Arguments), &in)
+		}
+		summary := summarize(p.Name, in)
+		if cmd, ok := in["cmd"].(string); ok && summary == "" {
+			summary = clip(strings.Join(strings.Fields(cmd), " "), 240)
+		}
+		if cmd, ok := in["command"].([]any); ok {
+			var words []string
+			for _, w := range cmd {
+				if s, ok := w.(string); ok {
+					words = append(words, s)
+				}
+			}
+			// shell calls arrive as ["bash", "-lc", "<script>"]
+			if n := len(words); n >= 3 && (words[n-2] == "-lc" || words[n-2] == "-c") {
+				words = words[n-1:]
+			}
+			summary = clip(strings.Join(strings.Fields(strings.Join(words, " ")), " "), 240)
+		}
+		if summary == "" && p.Input != "" {
+			summary = codexPatchFiles(p.Input)
+		}
+		name := p.Name
+		if name == "" {
+			name = "shell"
+		}
+		l.add(Item{Kind: "tool", Tool: name, Input: summary, At: e.Timestamp, toolID: p.CallID})
+		if p.CallID != "" {
+			l.tools[p.CallID] = len(l.items) - 1
+		}
+	case "function_call_output", "custom_tool_call_output":
+		i, ok := l.tools[p.CallID]
+		if !ok {
+			return
+		}
+		out := ""
+		var s string
+		if json.Unmarshal(p.Output, &s) == nil {
+			out = s
+		} else {
+			var o struct {
+				Output   string `json:"output"`
+				Metadata struct {
+					ExitCode *int `json:"exit_code"`
+				} `json:"metadata"`
+			}
+			if json.Unmarshal(p.Output, &o) == nil {
+				out = o.Output
+				l.items[i].Error = o.Metadata.ExitCode != nil && *o.Metadata.ExitCode != 0
+			}
+		}
+		// Output given as a JSON string may itself be {"output": ..., "metadata": ...}.
+		var o struct {
+			Output   string `json:"output"`
+			Metadata struct {
+				ExitCode *int `json:"exit_code"`
+			} `json:"metadata"`
+		}
+		if strings.HasPrefix(strings.TrimSpace(out), "{") && json.Unmarshal([]byte(out), &o) == nil && o.Output != "" {
+			out = o.Output
+			l.items[i].Error = o.Metadata.ExitCode != nil && *o.Metadata.ExitCode != 0
+		}
+		l.items[i].Result = clip(strings.TrimSpace(ansiRE.ReplaceAllString(out, "")), maxResult)
+		l.items[i].Done = true
+	}
+}
+
+// codexPatchFiles names the files an apply_patch call touches.
+func codexPatchFiles(patch string) string {
+	var files []string
+	for _, ln := range strings.Split(patch, "\n") {
+		for _, pre := range []string{"*** Update File: ", "*** Add File: ", "*** Delete File: "} {
+			if strings.HasPrefix(ln, pre) {
+				files = append(files, strings.TrimSpace(strings.TrimPrefix(ln, pre)))
+			}
+		}
+	}
+	return clip(strings.Join(files, ", "), 240)
+}
 
 var (
 	ansiRE     = regexp.MustCompile(`\x1b\[[0-9;?]*[A-Za-z]`)

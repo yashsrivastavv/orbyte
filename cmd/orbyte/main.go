@@ -22,6 +22,7 @@ import (
 	"time"
 
 	"github.com/yashsrivastavv/orbyte/internal/agent/claudecode"
+	"github.com/yashsrivastavv/orbyte/internal/agent/codex"
 	"github.com/yashsrivastavv/orbyte/internal/client"
 	"github.com/yashsrivastavv/orbyte/internal/config"
 	"github.com/yashsrivastavv/orbyte/internal/daemon"
@@ -360,6 +361,7 @@ func runSpawn(ctx context.Context, c client.Client, args []string) error {
 	issue := fs.String("issue", "", "Jira issue key")
 	model := fs.String("model", "", "Claude model for this agent (opus, sonnet, haiku, fable or an id)")
 	force := fs.Bool("force", false, "start even if the ticket links to another repository")
+	agentCLI := fs.String("agent", "", "coding agent: claude or codex (default: the role's setting)")
 	pos, err := parseInterspersed(fs, args)
 	if err != nil {
 		return err
@@ -372,7 +374,7 @@ func runSpawn(ctx context.Context, c client.Client, args []string) error {
 	if err != nil {
 		return err
 	}
-	s, err := c.Spawn(ctx, client.SpawnRequest{Repo: abs, Prompt: prompt, Role: *role, Name: *name, Mission: *mission, Issue: *issue, Model: *model, Force: *force})
+	s, err := c.Spawn(ctx, client.SpawnRequest{Repo: abs, Prompt: prompt, Role: *role, Name: *name, Mission: *mission, Issue: *issue, Model: *model, Force: *force, Agent: *agentCLI})
 	if err != nil {
 		return err
 	}
@@ -1017,13 +1019,20 @@ func runStart(cfg config.Config) error {
 		Log: log,
 		Sessions: session.Manager{
 			Store: st, Lifecycle: lc, Worktrees: workspace.Manager{Root: cfg.WorktreeRoot()},
-			Runtime: rt, Agent: agent, OrbyteBin: bin, Addr: cfg.Addr, MaxLive: cfg.MaxAgents, SCM: router, Settings: prefs,
+			Runtime: rt, Agent: agent, Codex: codex.New(bin), OrbyteBin: bin, Addr: cfg.Addr, MaxLive: cfg.MaxAgents, SCM: router, Settings: prefs,
 			// Each worktree Orbyte makes is trusted in Claude Code, so agents
 			// don't wait at its "Do you trust this folder?" prompt.
 			TrustFolder: func(dir string) error {
 				err := claudecode.TrustFolder(claudecode.ConfigPath(), dir)
 				if err != nil {
 					log.Warn("could not mark the folder as trusted in Claude Code", "dir", dir, "err", err)
+				}
+				return err
+			},
+			TrustCodexFolder: func(dir string) error {
+				err := codex.TrustFolder(codex.Home(), dir)
+				if err != nil {
+					log.Warn("could not mark the folder as trusted in Codex", "dir", dir, "err", err)
 				}
 				return err
 			},
@@ -1048,6 +1057,7 @@ func runStart(cfg config.Config) error {
 			srv.ClaudeDir = filepath.Join(home, ".claude")
 		}
 	}
+	srv.CodexDir = codex.Home()
 	srv.Plans = &planner.Manager{Store: st, Sessions: srv.Sessions, Log: log,
 		PlanDir: filepath.Join(cfg.DataDir, "plans"), OnDevStart: srv.AnnounceStart}
 	for _, p := range router.Providers {
@@ -1222,5 +1232,9 @@ func connections(cfg config.Config, srv *daemon.Server, agent claudecode.Adapter
 	c.Claude.Command = agent.Command[0]
 	_, err := exec.LookPath(agent.Command[0])
 	c.Claude.Found = err == nil
+	cx := codex.New("")
+	c.Codex.Command = cx.Command[0]
+	_, err = exec.LookPath(cx.Command[0])
+	c.Codex.Found = err == nil
 	return c
 }

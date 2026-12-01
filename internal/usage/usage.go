@@ -31,6 +31,24 @@ type line struct {
 	} `json:"message"`
 }
 
+// codexLine is a Codex rollout line: token counts arrive in event_msg lines
+// of type token_count; the model in turn_context lines.
+type codexLine struct {
+	Type      string    `json:"type"`
+	Timestamp time.Time `json:"timestamp"`
+	Payload   struct {
+		Type  string `json:"type"`
+		Model string `json:"model"`
+		Info  *struct {
+			Last *struct {
+				Input  int64 `json:"input_tokens"`
+				Cached int64 `json:"cached_input_tokens"`
+				Output int64 `json:"output_tokens"`
+			} `json:"last_token_usage"`
+		} `json:"info"`
+	} `json:"payload"`
+}
+
 // Parse sums usage over assistant messages. A message split into several
 // lines (one per content block) repeats the same id and usage, so each id is
 // counted once, using its last line.
@@ -44,9 +62,33 @@ func Parse(r io.Reader) (domain.Usage, error) {
 	var anon []counts
 	sc := bufio.NewScanner(r)
 	sc.Buffer(make([]byte, 0, 1<<20), 16<<20)
+	codexModel := ""
 	for sc.Scan() {
 		raw := sc.Bytes()
-		if len(raw) == 0 || !strings.Contains(string(raw), `"usage"`) {
+		if len(raw) == 0 {
+			continue
+		}
+		// Codex: one token_count event per model call. Its input count
+		// includes the cached part, which is billed apart.
+		if strings.Contains(string(raw[:min(len(raw), 200)]), `"turn_context"`) || strings.Contains(string(raw), `"token_count"`) {
+			var c codexLine
+			if json.Unmarshal(raw, &c) == nil {
+				switch {
+				case c.Type == "turn_context" && c.Payload.Model != "":
+					codexModel = c.Payload.Model
+					models[codexModel] = true
+				case c.Type == "event_msg" && c.Payload.Type == "token_count" && c.Payload.Info != nil && c.Payload.Info.Last != nil:
+					t := c.Payload.Info.Last
+					cc := counts{in: t.Input - t.Cached, cr: t.Cached, out: t.Output, model: codexModel}
+					if !c.Timestamp.IsZero() {
+						cc.day = c.Timestamp.Local().Format("2006-01-02")
+					}
+					anon = append(anon, cc)
+				}
+				continue
+			}
+		}
+		if !strings.Contains(string(raw), `"usage"`) {
 			continue
 		}
 		var l line

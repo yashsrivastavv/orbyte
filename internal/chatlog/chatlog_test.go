@@ -80,3 +80,38 @@ func TestLogReadsAConversation(t *testing.T) {
 		t.Fatalf("after a new file: %+v", items)
 	}
 }
+
+func TestLogReadsACodexRollout(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "rollout.jsonl")
+	lines := `{"timestamp":"2026-12-01T10:00:00Z","type":"response_item","payload":{"type":"message","role":"developer","content":[{"type":"input_text","text":"You are Codex"}]}}
+{"timestamp":"2026-12-01T10:00:00Z","type":"response_item","payload":{"type":"message","role":"user","content":[{"type":"input_text","text":"<environment_context>cwd</environment_context>"}]}}
+{"timestamp":"2026-12-01T10:00:01Z","type":"response_item","payload":{"type":"message","role":"user","content":[{"type":"input_text","text":"Fix the login bug"}]}}
+{"timestamp":"2026-12-01T10:00:02Z","type":"response_item","payload":{"type":"function_call","name":"shell","arguments":"{\"command\":[\"bash\",\"-lc\",\"go test ./...\"]}","call_id":"c1"}}
+{"timestamp":"2026-12-01T10:00:03Z","type":"response_item","payload":{"type":"function_call_output","call_id":"c1","output":"{\"output\":\"FAIL x\",\"metadata\":{\"exit_code\":1}}"}}
+{"timestamp":"2026-12-01T10:00:04Z","type":"response_item","payload":{"type":"custom_tool_call","name":"apply_patch","input":"*** Begin Patch\n*** Update File: auth/login.go\n@@\n*** End Patch","call_id":"c2"}}
+{"timestamp":"2026-12-01T10:00:05Z","type":"response_item","payload":{"type":"message","role":"assistant","content":[{"type":"output_text","text":"Fixed it."}]}}
+`
+	if err := os.WriteFile(path, []byte(lines), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	var l Log
+	if err := l.Update(path); err != nil {
+		t.Fatal(err)
+	}
+	items, _, _ := l.Snapshot(0)
+	if len(items) != 4 {
+		t.Fatalf("%d items: %+v", len(items), items)
+	}
+	if items[0].Kind != "user" || items[0].Text != "Fix the login bug" || !items[0].Task {
+		t.Errorf("task: %+v", items[0])
+	}
+	if items[1].Tool != "shell" || items[1].Input != "go test ./..." || items[1].Result != "FAIL x" || !items[1].Error || !items[1].Done {
+		t.Errorf("shell: %+v", items[1])
+	}
+	if items[2].Tool != "apply_patch" || items[2].Input != "auth/login.go" {
+		t.Errorf("patch: %+v", items[2])
+	}
+	if items[3].Kind != "assistant" || items[3].Text != "Fixed it." {
+		t.Errorf("reply: %+v", items[3])
+	}
+}

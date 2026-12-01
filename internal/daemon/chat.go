@@ -47,6 +47,13 @@ const chatItems = 400
 // transcriptFor is the transcript behind an agent's Chat view: the one its
 // hooks reported, else the newest one Claude Code wrote for its folder.
 func (s *Server) transcriptFor(x domain.Session) string {
+	if x.IsCodex() {
+		if s.CodexDir == "" || x.Transcript == "" {
+			return ""
+		}
+		abs, _ := usage.Inside(s.CodexDir, x.Transcript)
+		return abs
+	}
 	if s.ClaudeDir == "" {
 		return ""
 	}
@@ -81,7 +88,7 @@ func (s *Server) chatRoutes(mux *http.ServeMux) {
 		}
 		path := s.transcriptFor(x)
 		if path == "" {
-			writeJSON(w, 200, ChatDTO{Items: []chatlog.Item{}, Note: "No conversation yet: it appears here once Claude Code has started."})
+			writeJSON(w, 200, ChatDTO{Items: []chatlog.Item{}, Note: "No conversation yet: it appears here once the agent has started."})
 			return
 		}
 		l := s.chats.get(x.ID)

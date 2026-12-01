@@ -37,6 +37,10 @@ type Connections struct {
 		Command string `json:"command"`
 		Found   bool   `json:"found"`
 	} `json:"claude"`
+	Codex struct {
+		Command string `json:"command"`
+		Found   bool   `json:"found"`
+	} `json:"codex"`
 }
 
 // RestartKeys are settings read once when the daemon starts.
@@ -90,7 +94,12 @@ func (s *Server) settingsView(r *http.Request) settingsView {
 	for _, role := range settings.Roles {
 		models[role] = st.Model(role)
 	}
+	agents := map[string]string{}
+	for _, role := range []string{"dev", "qa", "review"} {
+		agents[role] = st.Agent(role)
+	}
 	v.Effective = map[string]any{
+		"agents": agents, "codexModel": st.CodexModel(),
 		"maxAgents": st.MaxAgents(), "models": models, "autoReview": st.AutoReview(), "coreAutostart": st.CoreAutostart(), "coreLive": st.CoreLive(), "signOff": st.SignOff(), "updateCheck": st.UpdateCheck(),
 		"jira.url": st.Value("jira.url", ""), "jira.email": st.Value("jira.email", ""),
 		"jira.jql": st.Value("jira.jql", config.DefaultJQL), "jira.startStatus": st.Value("jira.startStatus", ""),
@@ -180,6 +189,11 @@ func (s *Server) settingsRoutes(mux *http.ServeMux) {
 		for role, m := range f.Models {
 			if m == "" {
 				delete(f.Models, role)
+			}
+		}
+		for role, a := range f.Agents {
+			if a == "" || a == "claude" {
+				delete(f.Agents, role)
 			}
 		}
 		if err := st.Save(f); err != nil {

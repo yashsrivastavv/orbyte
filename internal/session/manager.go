@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/yashsrivastavv/orbyte/internal/agent/claudecode"
+	"github.com/yashsrivastavv/orbyte/internal/agent/codex"
 	"github.com/yashsrivastavv/orbyte/internal/domain"
 	"github.com/yashsrivastavv/orbyte/internal/lifecycle"
 	"github.com/yashsrivastavv/orbyte/internal/runtime/tmux"
@@ -40,8 +41,12 @@ type Manager struct {
 	Worktrees workspace.Manager
 	Runtime   Runtime
 	Agent     claudecode.Adapter
-	OrbyteBin string // absolute path the agent hooks call
-	Addr      string // daemon address passed to hooks
+	// Codex launches the Codex CLI for roles set to it in Settings.
+	Codex codex.Adapter
+	// TrustCodexFolder marks a worktree as trusted in Codex. Nil: skip.
+	TrustCodexFolder func(dir string) error
+	OrbyteBin        string // absolute path the agent hooks call
+	Addr             string // daemon address passed to hooks
 	// MaxLive caps how many agents run at once (0 = no cap). Settings, when
 	// set, takes its place.
 	MaxLive int
@@ -92,6 +97,8 @@ type SpawnRequest struct {
 	By string
 	// Model for this agent; empty uses Models[role], then Claude's default.
 	Model string
+	// Agent picks the coding CLI: "claude" or "codex"; empty uses Settings.
+	Agent string
 }
 
 // Resolve finds a session by id, or by name among sessions that are not terminated.
@@ -171,7 +178,11 @@ func (m Manager) Spawn(ctx context.Context, req SpawnRequest) (domain.Session, e
 		ID: id, Name: name, Role: role, Mission: strings.TrimSpace(req.Mission), Prompt: req.Prompt,
 		RepoPath: top, Runtime: tmux.SessionName(string(id)), RemoteURL: workspace.RemoteURL(ctx, top),
 		Activity: domain.ActivityStarting, ActivityAt: now, CreatedAt: now, UpdatedAt: now,
-		ReviewOf: req.ReviewOf, Model: m.modelFor(role, req.Model),
+		ReviewOf: req.ReviewOf, Agent: m.agentFor(role, req.Agent),
+	}
+	rec.Model = m.modelFor(role, req.Model)
+	if rec.Agent == domain.AgentCodex {
+		rec.Model = m.codexModel(req.Model)
 	}
 	if err := claudecode.ValidModel(rec.Model); err != nil {
 		return domain.Session{}, err
@@ -202,15 +213,20 @@ func (m Manager) Spawn(ctx context.Context, req SpawnRequest) (domain.Session, e
 	if err != nil {
 		return fail("record worktree", err)
 	}
-	if err := workspace.Exclude(ctx, wt.Path, claudecode.SettingsFile); err != nil {
-		return fail("exclude hook file", err)
-	}
-	if err := claudecode.InstallHooks(wt.Path, m.OrbyteBin); err != nil {
-		return fail("install hooks", err)
-	}
 	env := agentEnv(map[string]string{"ORBYTE_SESSION_ID": string(id), "ORBYTE_ADDR": m.Addr, "ORBYTE_AGENT_NAME": name})
-	argv := m.Agent.LaunchCommand(claudecode.LaunchConfig{Name: name, Role: role, Prompt: req.Prompt, Model: rec.Model})
-	m.trust(ctx, id, wt.Path)
+	var argv []string
+	if rec.IsCodex() {
+		argv = m.codexLaunch(ctx, rec, codex.LaunchConfig{Name: name, Role: role, Prompt: req.Prompt, Model: rec.Model})
+	} else {
+		if err := workspace.Exclude(ctx, wt.Path, claudecode.SettingsFile); err != nil {
+			return fail("exclude hook file", err)
+		}
+		if err := claudecode.InstallHooks(wt.Path, m.OrbyteBin); err != nil {
+			return fail("install hooks", err)
+		}
+		argv = m.Agent.LaunchCommand(claudecode.LaunchConfig{Name: name, Role: role, Prompt: req.Prompt, Model: rec.Model})
+		m.trust(ctx, id, wt.Path)
+	}
 	if err := m.Runtime.Create(ctx, rec.Runtime, wt.Path, env, argv); err != nil {
 		return fail("start runtime", err)
 	}
@@ -833,6 +849,58 @@ func (m Manager) modelFor(role domain.Role, requested string) string {
 	return m.Models[""]
 }
 
+// agentFor picks the coding CLI for a new worker: the request's choice, else
+// the role's setting. Core always runs on Claude Code.
+func (m Manager) agentFor(role domain.Role, requested string) string {
+	if role == domain.RoleCore {
+		return domain.AgentClaude
+	}
+	switch strings.ToLower(strings.TrimSpace(requested)) {
+	case domain.AgentCodex:
+		return domain.AgentCodex
+	case domain.AgentClaude:
+		return domain.AgentClaude
+	}
+	if m.Settings != nil && m.Settings.Agent(string(role)) == domain.AgentCodex {
+		return domain.AgentCodex
+	}
+	return domain.AgentClaude
+}
+
+// codexModel is the model a Codex agent starts with. Claude model defaults
+// do not apply to it.
+func (m Manager) codexModel(requested string) string {
+	if requested = strings.TrimSpace(requested); requested != "" {
+		return requested
+	}
+	if m.Settings != nil {
+		return m.Settings.CodexModel()
+	}
+	return ""
+}
+
+// codexLaunch trusts the worktree in Codex and builds its command. Orbyte's
+// hooks skip Codex's hook review only when the repository brings no hooks of
+// its own; otherwise the event log says how to let them run.
+func (m Manager) codexLaunch(ctx context.Context, s domain.Session, cfg codex.LaunchConfig) []string {
+	if m.TrustCodexFolder != nil {
+		if err := m.TrustCodexFolder(s.Worktree); err != nil {
+			_, _ = m.Store.Update(ctx, s.ID, func(x *domain.Session) error {
+				x.AddEvent("warning", "", "Could not mark this folder as trusted in Codex ("+err.Error()+"). If it asks whether you trust the folder, open the agent and choose Trust and continue.")
+				return nil
+			})
+		}
+	}
+	cfg.TrustHooks = !codex.RepoHasHooks(s.Worktree)
+	if !cfg.TrustHooks {
+		_, _ = m.Store.Update(ctx, s.ID, func(x *domain.Session) error {
+			x.AddEvent("warning", "", "This repository has Codex hooks of its own, so Orbyte leaves Codex's hook review on. Open the agent and approve the hooks with /hooks, or Orbyte only sees its status from the terminal.")
+			return nil
+		})
+	}
+	return m.Codex.LaunchCommand(cfg)
+}
+
 // ErrBusy means the agent is in the middle of a step.
 var ErrBusy = errors.New("busy")
 
@@ -866,8 +934,13 @@ func (m Manager) SetModel(ctx context.Context, ref, model string, force bool) (d
 		return s, fmt.Errorf("stop %s: %w", s.Name, err)
 	}
 	env := agentEnv(map[string]string{"ORBYTE_SESSION_ID": string(s.ID), "ORBYTE_ADDR": m.Addr, "ORBYTE_AGENT_NAME": s.Name})
-	argv := m.Agent.LaunchCommand(claudecode.LaunchConfig{Name: s.Name, Role: s.Role, Model: model, Continue: true})
-	m.trust(ctx, s.ID, s.Worktree)
+	var argv []string
+	if s.IsCodex() {
+		argv = m.codexLaunch(ctx, s, codex.LaunchConfig{Name: s.Name, Role: s.Role, Model: model, Continue: true})
+	} else {
+		argv = m.Agent.LaunchCommand(claudecode.LaunchConfig{Name: s.Name, Role: s.Role, Model: model, Continue: true})
+		m.trust(ctx, s.ID, s.Worktree)
+	}
 	if err := m.Runtime.Create(ctx, s.Runtime, s.Worktree, env, argv); err != nil {
 		_, _ = m.Lifecycle.MarkTerminated(ctx, s.ID)
 		return s, fmt.Errorf("restart %s: %w", s.Name, err)

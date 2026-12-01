@@ -194,7 +194,7 @@ function render() {
   const crewRow = (x, line) => h("li", {}, h("button", { class: "crew-item" + (x.id === openId ? " on" : ""), type: "button", onclick: () => openDrawer(x.id) },
     av(x),
     h("span", { class: "who" },
-      h("span", {}, h("span", { class: "name" }, x.name), h("span", { class: "role" }, x.roleLabel)),
+      h("span", {}, h("span", { class: "name" }, x.name), h("span", { class: "role" }, x.roleLabel + (x.agent === "codex" ? " · Codex" : ""))),
       line)));
   const rows = [];
   for (const x of workers) {
@@ -881,7 +881,7 @@ function fillDrawer() {
       const d = doing(x);
       return h("li", { class: "step " + (d.you ? "s-attn" : d.bad ? "s-bad" : "s-active") },
         h("span", { class: "bar" }),
-        h("span", { class: "lbl" }, x.roleLabel + (x.mission ? " · " + x.mission : "")),
+        h("span", { class: "lbl" }, x.roleLabel + (x.agent === "codex" ? " · Codex" : "") + (x.mission ? " · " + x.mission : "")),
         h("button", { class: "who who-btn", type: "button", onclick: () => openDrawer(x.id) }, av(x), h("span", {}, x.name)),
         h("span", { class: "sub" }, x.status === "needs_input" && x.attention ? x.attention : d.text));
     }) : [h("li", { class: "step s-none" }, h("span", { class: "bar" }), h("span", { class: "lbl" }, "Crew"), h("span", { class: "sub" }, "No workers yet. Ask Core to plan a ticket."))]));
@@ -922,7 +922,7 @@ function fillDrawer() {
 
   const facts = s.resident
     ? [["Workers", workers.length + " running"], ["Tokens", usageText(s.usage)]]
-    : [["Agent", s.name + " (" + s.roleLabel + ")"], ["Branch", s.branch], ["Worktree", s.worktree], ["Repository", s.remoteUrl || s.repoPath], ["Tokens", usageText(s.usage)]];
+    : [["Agent", s.name + " (" + s.roleLabel + ")"], ["Runs on", s.agent === "codex" ? "Codex" + (s.model ? " · " + s.model : "") : "Claude Code" + (s.model ? " · " + s.model : "")], ["Branch", s.branch], ["Worktree", s.worktree], ["Repository", s.remoteUrl || s.repoPath], ["Tokens", usageText(s.usage)]];
   if (s.mission) facts.push(["Mission " + s.mission, usageText(missionUsage(s.mission))]);
   if (s.pr) for (const c of (s.pr.checks || []).filter((c) => c.failed)) facts.push(["Failed check", c.name]);
   $("d-facts").replaceChildren(...facts.flatMap(([k, v]) => [h("dt", {}, k), h("dd", {}, h("code", {}, v || "-"))]));
@@ -1702,7 +1702,7 @@ function phoneSection(f, row, text, conn) {
 function renderSettings(savedNote) {
   const v = settingsData;
   const f = JSON.parse(JSON.stringify(v.file || {}));
-  f.models = f.models || {}; f.jira = f.jira || {}; f.repos = f.repos || {}; f.notify = f.notify || {}; f.remote = f.remote || {};
+  f.models = f.models || {}; f.agents = f.agents || {}; f.jira = f.jira || {}; f.repos = f.repos || {}; f.notify = f.notify || {}; f.remote = f.remote || {};
   const shell = v.shell || {};
   let dirty = false;
   const changed = () => { dirty = true; saveBtn.disabled = false; status.textContent = "Unsaved changes"; };
@@ -1770,6 +1770,14 @@ function renderSettings(savedNote) {
       h("div", { class: "lbl" }, h("label", { for: "s-model-" + (role || "all") }, role ? label : "Model"),
         h("span", { class: "meta" }, role ? "Overrides the model above for " + (role === "core" ? "Core" : label) + "." : "Passed to Claude Code as --model; your own Claude Code default is unchanged.")),
       modelSelect(role))),
+    ...[["dev", "Dev agents"], ["qa", "QA agents"], ["review", "Review agents"]].map(([role, label]) => {
+      const sel = h("select", { id: "s-agent-" + role },
+        h("option", { value: "claude" }, "Claude Code"), h("option", { value: "codex" }, "Codex (OpenAI)"));
+      sel.value = f.agents[role] || "claude";
+      sel.addEventListener("change", () => { f.agents[role] = sel.value; changed(); });
+      return row("s-agent-" + role, "Coding agent: " + label, role === "dev" ? "Which CLI does the work. Core always runs on Claude Code; Codex agents use Codex's own sign-in and the Codex model below." : null, sel, "agent." + role);
+    }),
+    row("s-codex-model", "Codex model", "Passed to Codex as --model. Empty: Codex's default.", text("s-codex-model", f.codexModel, "Codex default", (x) => { f.codexModel = x; }), "codexModel"),
     row("s-signoff", "Approve Dev work before QA and Review", "When a Dev agent finishes, you see its summary, commits and files and approve them before QA or Review starts, or send it back with notes.", toggle("s-signoff", f.signOff ?? v.effective.signOff, (x) => { f.signOff = x; }), "signOff", true),
     row("s-review", "Review every new PR", "Start a Review agent when a Dev agent opens a pull request.", toggle("s-review", f.autoReview ?? v.effective.autoReview, (x) => { f.autoReview = x; }), "autoReview", true),
     row("s-core", "Start Core with Orbyte", "Core starts when the daemon starts. Takes effect on restart.", toggle("s-core", f.coreAutostart ?? v.effective.coreAutostart, (x) => { f.coreAutostart = x; }), "coreAutostart", true),
@@ -1817,7 +1825,9 @@ function renderSettings(savedNote) {
       [gl.connected ? [gl.url] : ["Add ", h("code", {}, "export ORBYTE_GITLAB_TOKEN=…"), " to " + RC_FILE + ", then restart Orbyte."]]),
     row("s-gl-url", "GitLab address", "For self-hosted GitLab. Leave empty for gitlab.com.", text("s-gl-url", f.gitlabUrl, "https://gitlab.yourco.com", (x) => { f.gitlabUrl = x; }), "gitlabUrl"),
     conn(cl.found, cl.found ? "Claude Code found" : "Claude Code not found",
-      [cl.found ? [h("code", {}, cl.command)] : [h("code", {}, cl.command), " is not on the daemon's PATH. Install Claude Code, then restart Orbyte."]]));
+      [cl.found ? [h("code", {}, cl.command)] : [h("code", {}, cl.command), " is not on the daemon's PATH. Install Claude Code, then restart Orbyte."]]),
+    conn((c.codex || {}).found ? true : null, (c.codex || {}).found ? "Codex found" : "Codex not installed (optional)",
+      [(c.codex || {}).found ? [h("code", {}, c.codex.command)] : ["Only needed for agents you set to Codex above. Install it with ", h("code", {}, "npm i -g @openai/codex"), ", sign in with ", h("code", {}, "codex login"), ", then restart Orbyte."]]));
 
   const ntfyOn = !!v.effective["notify.ntfy"];
   const notes = h("section", { class: "set-sec", "aria-labelledby": "s-notify-h" },
