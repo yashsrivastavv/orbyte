@@ -28,7 +28,13 @@ need() { command -v "$1" >/dev/null 2>&1 || die "Orbyte's installer needs $1"; }
 
 need curl
 TMP=$(mktemp -d "${TMPDIR:-/tmp}/orbyte-install.XXXXXX")
-trap 'rm -rf "$TMP"' EXIT
+MNT=
+# Detach the disk image first: rm cannot remove a mounted, read-only volume.
+cleanup() {
+  if [ -n "$MNT" ]; then hdiutil detach -quiet "$MNT" 2>/dev/null || hdiutil detach -force -quiet "$MNT" 2>/dev/null || true; fi
+  rm -rf "$TMP"
+}
+trap cleanup EXIT
 
 fetch() { curl -fSL --retry 3 --progress-bar -o "$TMP/$1" "$BASE/$1" || die "could not download $1"; }
 
@@ -56,10 +62,11 @@ Darwin)
   DEST=/Applications
   [ -w "$DEST" ] || DEST="$HOME/Applications"
   mkdir -p "$DEST"
-  say "Installing Orbyte.app in $DEST…"
+  say "Installing Orbyte.app in ${DEST}…"
   rm -rf "$DEST/Orbyte.app" "$DEST/ORBYTE.app"
   ditto "$MNT/Orbyte.app" "$DEST/Orbyte.app"
   hdiutil detach -quiet "$MNT" || true
+  MNT=
   xattr -dr com.apple.quarantine "$DEST/Orbyte.app" 2>/dev/null || true
   BIN="$DEST/Orbyte.app/Contents/Resources/bin/orbyte"
   # The orbyte command for Terminal.
