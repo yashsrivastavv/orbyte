@@ -1,0 +1,362 @@
+// Package update keeps Orbyte up to date from inside the app.
+//
+// It reads the latest GitHub release, picks the file for how this copy was
+// installed, checks it against the release's SHA256SUMS, and installs it:
+//
+//   - macOS app (Orbyte.app, with orbyte inside): Orbyte.dmg; the new app
+//     replaces the old one (its window code takes effect the next time the
+//     app opens).
+//   - Debian/Ubuntu package (/usr/bin/orbyte from the .deb): the new .deb,
+//     installed with pkexec, which shows the system's password dialog.
+//   - A plain binary (from a .tar.gz): the binary is replaced in place.
+//
+// The daemon keeps running while the new version is put in place, then
+// restarts into it; if anything fails (or the password dialog is cancelled),
+// the current version keeps running. A copy built from source is never
+// replaced; it says to git pull and build.
+package update
+
+import (
+	"archive/tar"
+	"bufio"
+	"compress/gzip"
+	"context"
+	"crypto/sha256"
+	"encoding/hex"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"net/http"
+	"net/url"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"runtime"
+	"strconv"
+	"strings"
+	"time"
+)
+
+// Repo is where releases are published.
+const Repo = "yashsrivastavv/orbyte"
+
+// maxDownload bounds a downloaded file (the DMG is ~20 MB).
+const maxDownload = 300 << 20
+
+// Method is how this copy of Orbyte was installed, which decides how it is
+// updated.
+type Method string
+
+const (
+	MethodApp    Method = "app"    // macOS: inside Orbyte.app
+	MethodDeb    Method = "deb"    // Linux: the .deb package
+	MethodBinary Method = "binary" // a binary from a release archive
+	MethodSource Method = "source" // built from source: not updated here
+)
+
+// Release is the newest published version.
+type Release struct {
+	Version string            `json:"version"` // without the "v"
+	Tag     string            `json:"tag"`
+	Notes   string            `json:"notes"`
+	URL     string            `json:"url"`
+	At      time.Time         `json:"at"`
+	Assets  map[string]string `json:"-"` // name -> download URL
+}
+
+// Checker reads releases. API defaults to GitHub; tests point it elsewhere.
+type Checker struct {
+	API    string // e.g. https://api.github.com
+	Client *http.Client
+}
+
+func (c Checker) client() *http.Client {
+	if c.Client != nil {
+		return c.Client
+	}
+	return &http.Client{Timeout: 60 * time.Second}
+}
+
+// Latest returns the newest release.
+func (c Checker) Latest(ctx context.Context) (Release, error) {
+	api := c.API
+	if api == "" {
+		api = "https://api.github.com"
+	}
+	req, err := http.NewRequestWithContext(ctx, "GET", api+"/repos/"+Repo+"/releases/latest", nil)
+	if err != nil {
+		return Release{}, err
+	}
+	req.Header.Set("Accept", "application/vnd.github+json")
+	req.Header.Set("User-Agent", "orbyte-updater")
+	resp, err := c.client().Do(req)
+	if err != nil {
+		return Release{}, err
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode != 200 {
+		return Release{}, fmt.Errorf("release check: %s", resp.Status)
+	}
+	var raw struct {
+		Tag       string    `json:"tag_name"`
+		Body      string    `json:"body"`
+		HTMLURL   string    `json:"html_url"`
+		Published time.Time `json:"published_at"`
+		Assets    []struct {
+			Name string `json:"name"`
+			URL  string `json:"browser_download_url"`
+		} `json:"assets"`
+	}
+	if err := json.NewDecoder(io.LimitReader(resp.Body, 4<<20)).Decode(&raw); err != nil {
+		return Release{}, err
+	}
+	r := Release{Tag: raw.Tag, Version: strings.TrimPrefix(raw.Tag, "v"), Notes: raw.Body, URL: raw.HTMLURL,
+		At: raw.Published, Assets: map[string]string{}}
+	for _, a := range raw.Assets {
+		r.Assets[a.Name] = a.URL
+	}
+	return r, nil
+}
+
+// Newer reports whether version a is newer than b ("0.3.10" > "0.3.9").
+// Pre-release and build suffixes are ignored; "dev" is older than anything.
+func Newer(a, b string) bool {
+	pa, pb := parts(a), parts(b)
+	for i := 0; i < 3; i++ {
+		if pa[i] != pb[i] {
+			return pa[i] > pb[i]
+		}
+	}
+	return false
+}
+
+func parts(v string) [3]int {
+	var out [3]int
+	v = strings.TrimPrefix(v, "v")
+	if i := strings.IndexAny(v, "-+"); i >= 0 {
+		v = v[:i]
+	}
+	for i, p := range strings.SplitN(v, ".", 3) {
+		n, err := strconv.Atoi(p)
+		if err != nil {
+			return [3]int{}
+		}
+		out[i] = n
+	}
+	return out
+}
+
+// Detect works out how the running binary was installed.
+func Detect(exe, version string) (Method, string) {
+	if real, err := filepath.EvalSymlinks(exe); err == nil {
+		exe = real
+	}
+	if strings.Contains(version, "dev") {
+		return MethodSource, ""
+	}
+	if runtime.GOOS == "darwin" {
+		if i := strings.Index(exe, ".app/Contents/"); i >= 0 {
+			return MethodApp, exe[:i+len(".app")]
+		}
+	}
+	if runtime.GOOS == "linux" && exe == "/usr/bin/orbyte" {
+		if _, err := os.Stat("/var/lib/dpkg/info/orbyte.list"); err == nil {
+			return MethodDeb, exe
+		}
+	}
+	return MethodBinary, exe
+}
+
+// Asset is the release file this method installs from.
+func Asset(m Method, version string) string {
+	switch m {
+	case MethodApp:
+		return "Orbyte.dmg"
+	case MethodDeb:
+		return "orbyte_" + runtime.GOARCH + ".deb"
+	case MethodBinary:
+		return fmt.Sprintf("orbyte_%s_%s_%s.tar.gz", version, runtime.GOOS, runtime.GOARCH)
+	}
+	return ""
+}
+
+// Download fetches a release asset into dir, and checks it against the
+// release's SHA256SUMS. Only https URLs on github.com hosts are fetched.
+func (c Checker) Download(ctx context.Context, r Release, name, dir string) (string, error) {
+	src, ok := r.Assets[name]
+	if !ok {
+		return "", fmt.Errorf("the %s release has no %s", r.Tag, name)
+	}
+	sums, ok := r.Assets["SHA256SUMS"]
+	if !ok {
+		return "", fmt.Errorf("the %s release has no SHA256SUMS to check %s against", r.Tag, name)
+	}
+	var want string
+	if err := c.get(ctx, sums, func(body io.Reader) error {
+		sc := bufio.NewScanner(io.LimitReader(body, 1<<20))
+		for sc.Scan() {
+			f := strings.Fields(sc.Text())
+			if len(f) == 2 && strings.TrimPrefix(strings.TrimPrefix(f[1], "*"), "./") == name {
+				want = strings.ToLower(f[0])
+			}
+		}
+		return sc.Err()
+	}); err != nil {
+		return "", err
+	}
+	if len(want) != 64 {
+		return "", fmt.Errorf("SHA256SUMS does not list %s", name)
+	}
+	if err := os.MkdirAll(dir, 0o700); err != nil {
+		return "", err
+	}
+	dst := filepath.Join(dir, name)
+	tmp := dst + ".part"
+	h := sha256.New()
+	err := c.get(ctx, src, func(body io.Reader) error {
+		f, err := os.OpenFile(tmp, os.O_CREATE|os.O_TRUNC|os.O_WRONLY, 0o600)
+		if err != nil {
+			return err
+		}
+		n, err := io.Copy(io.MultiWriter(f, h), io.LimitReader(body, maxDownload+1))
+		if cerr := f.Close(); err == nil {
+			err = cerr
+		}
+		if err == nil && n > maxDownload {
+			err = errors.New("download too large")
+		}
+		return err
+	})
+	if err != nil {
+		os.Remove(tmp)
+		return "", err
+	}
+	if got := hex.EncodeToString(h.Sum(nil)); got != want {
+		os.Remove(tmp)
+		return "", fmt.Errorf("%s does not match its SHA256SUMS entry (got %s…), not installing it", name, got[:12])
+	}
+	return dst, os.Rename(tmp, dst)
+}
+
+func (c Checker) get(ctx context.Context, raw string, read func(io.Reader) error) error {
+	u, err := url.Parse(raw)
+	if err != nil {
+		return err
+	}
+	if c.API == "" && (u.Scheme != "https" || !(u.Hostname() == "github.com" || strings.HasSuffix(u.Hostname(), ".github.com") ||
+		strings.HasSuffix(u.Hostname(), ".githubusercontent.com"))) {
+		return fmt.Errorf("refusing to download from %s", u.Host)
+	}
+	req, err := http.NewRequestWithContext(ctx, "GET", raw, nil)
+	if err != nil {
+		return err
+	}
+	req.Header.Set("User-Agent", "orbyte-updater")
+	cl := *c.client()
+	cl.Timeout = 10 * time.Minute
+	resp, err := cl.Do(req)
+	if err != nil {
+		return err
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode != 200 {
+		return fmt.Errorf("download %s: %s", filepath.Base(u.Path), resp.Status)
+	}
+	return read(resp.Body)
+}
+
+// ExtractBinary takes the orbyte binary out of a release .tar.gz and writes
+// it next to exe as exe+".new", ready to rename over it.
+func ExtractBinary(archive, exe string) (string, error) {
+	f, err := os.Open(archive)
+	if err != nil {
+		return "", err
+	}
+	defer f.Close()
+	gz, err := gzip.NewReader(f)
+	if err != nil {
+		return "", err
+	}
+	tr := tar.NewReader(gz)
+	for {
+		hdr, err := tr.Next()
+		if err == io.EOF {
+			return "", errors.New("the archive has no orbyte binary")
+		}
+		if err != nil {
+			return "", err
+		}
+		if hdr.Typeflag != tar.TypeReg || filepath.Base(hdr.Name) != "orbyte" {
+			continue
+		}
+		out := exe + ".new"
+		w, err := os.OpenFile(out, os.O_CREATE|os.O_TRUNC|os.O_WRONLY, 0o755)
+		if err != nil {
+			return "", fmt.Errorf("cannot write next to %s: %w", exe, err)
+		}
+		_, err = io.Copy(w, io.LimitReader(tr, maxDownload))
+		if cerr := w.Close(); err == nil {
+			err = cerr
+		}
+		if err != nil {
+			os.Remove(out)
+			return "", err
+		}
+		return out, nil
+	}
+}
+
+// SwapBinary moves the extracted binary (exe+".new") over exe. The running
+// daemon keeps its old copy open until it restarts into the new one.
+func SwapBinary(exe string) error {
+	if err := os.Rename(exe+".new", exe); err != nil {
+		os.Remove(exe + ".new")
+		return fmt.Errorf("replace %s: %w", exe, err)
+	}
+	return nil
+}
+
+// SwapApp replaces the installed app bundle with the staged one
+// (.Orbyte-update.app next to it), keeping the old one until the move works.
+func SwapApp(app string) error {
+	parent := filepath.Dir(app)
+	staged := filepath.Join(parent, ".Orbyte-update.app")
+	old := filepath.Join(parent, ".Orbyte-old.app")
+	os.RemoveAll(old)
+	if err := os.Rename(app, old); err != nil {
+		return fmt.Errorf("move the old app aside: %w", err)
+	}
+	if err := os.Rename(staged, app); err != nil {
+		os.Rename(old, app) //nolint:errcheck // put it back
+		return fmt.Errorf("move the new app in: %w", err)
+	}
+	os.RemoveAll(old)
+	return nil
+}
+
+// InstallDeb installs a downloaded .deb with pkexec, which asks for your
+// password in the system's dialog. It returns when apt has finished.
+func InstallDeb(ctx context.Context, deb string) error {
+	if _, err := exec.LookPath("pkexec"); err != nil {
+		return fmt.Errorf("pkexec is not installed; install the update with: sudo apt install %s", ShellQuote(deb))
+	}
+	out, err := exec.CommandContext(ctx, "pkexec", "/usr/bin/apt-get", "install", "-y", "--allow-downgrades", deb).CombinedOutput()
+	if err != nil {
+		var ee *exec.ExitError
+		if errors.As(err, &ee) && (ee.ExitCode() == 126 || ee.ExitCode() == 127) {
+			return fmt.Errorf("the password dialog was cancelled or could not open; install the update with: sudo apt install %s", ShellQuote(deb))
+		}
+		tail := strings.TrimSpace(string(out))
+		if len(tail) > 400 {
+			tail = "…" + tail[len(tail)-400:]
+		}
+		return fmt.Errorf("apt could not install the update: %s", tail)
+	}
+	return nil
+}
+
+// ShellQuote quotes s for a POSIX shell.
+func ShellQuote(s string) string {
+	return "'" + strings.ReplaceAll(s, "'", `'\''`) + "'"
+}

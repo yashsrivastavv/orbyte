@@ -1389,6 +1389,7 @@ async function openSettings() {
   try {
     settingsData = await api("GET", "/api/v1/settings");
     try { phoneData = await api("GET", "/api/v1/phone"); } catch { phoneData = null; }
+    try { updData = await api("GET", "/api/v1/update"); } catch { /* older daemon */ }
     renderSettings();
   } catch (e) {
     $("settings").replaceChildren(h("div", { class: "set-wrap" }, h("h1", {}, "Settings"), h("p", { class: "bad-tx" }, e.message)));
@@ -1476,6 +1477,85 @@ let phoneData = null;
 // The Phone section: turn the phone app on, pair a phone by QR code, and
 // manage paired phones. Changes apply at once; no restart.
 let pairAfterRender = false;
+
+// ---- Updates: check GitHub releases, install and restart from inside the app.
+let updData = null, updTimer = null;
+function updLabel(u) { return "Orbyte " + u.latest; }
+function updatePill() {
+  const u = updData, pill = $("upd-pill");
+  const show = !!(u && u.available && u.state !== "restarting");
+  pill.hidden = !show;
+  if (show) $("upd-pill-t").textContent = u.state === "downloading" || u.state === "installing" ? "Updating…" : "Update to " + u.latest;
+}
+async function refreshUpdate(force) {
+  try { updData = await api("GET", "/api/v1/update" + (force ? "?refresh=1" : "")); } catch { return; }
+  updatePill();
+  const sec = $("s-upd");
+  if (sec) sec.replaceWith(updatesSection(null));
+}
+// While an update installs, watch it; once the daemon comes back as a new
+// version, reload so the new UI is used.
+async function watchUpdate(from) {
+  clearTimeout(updTimer);
+  let u = null;
+  try { u = await api("GET", "/api/v1/update"); } catch { /* restarting */ }
+  if (u) {
+    updData = u;
+    updatePill();
+    if (u.current !== from) { location.reload(); return; }
+    const sec = $("s-upd");
+    if (sec) sec.replaceWith(updatesSection(null));
+    if (u.state === "failed" || (!u.state && !u.available)) return;
+  }
+  updTimer = setTimeout(() => watchUpdate(from), 1000);
+}
+async function installUpdate() {
+  const from = updData && updData.current;
+  try { updData = await api("POST", "/api/v1/update/install", {}); } catch (e) { flash(e.message, true); return; }
+  updatePill();
+  const sec = $("s-upd");
+  if (sec) sec.replaceWith(updatesSection(null));
+  watchUpdate(from);
+}
+function updatesSection(f, row, toggle) {
+  const u = updData;
+  if (!u) return null;
+  const when = (t) => t && !String(t).startsWith("0001") ? new Date(t).toLocaleDateString(undefined, { day: "numeric", month: "short", year: "numeric" }) : "";
+  let status, tone = null;
+  if (u.state === "downloading" || u.state === "installing" || u.state === "restarting") { status = u.message; tone = true; }
+  else if (u.state === "failed") { status = "Update failed: " + u.message; tone = false; }
+  else if (u.available) { status = "Orbyte " + u.latest + " is available" + (when(u.published) ? " (released " + when(u.published) + ")" : "") + "."; tone = true; }
+  else if (u.checkError) { status = "Could not check for updates: " + u.checkError; tone = false; }
+  else if (u.latest) { status = "You have the latest version."; tone = true; }
+  else { status = u.check ? "Not checked yet." : "Automatic checks are off."; }
+  const busy = ["downloading", "installing", "restarting"].includes(u.state);
+  const check = h("button", { class: "btn", type: "button", disabled: busy }, "Check now");
+  check.addEventListener("click", async () => { check.disabled = true; check.textContent = "Checking…"; await refreshUpdate(true); });
+  const install = u.available && u.canInstall ? h("button", { class: "btn btn-p", type: "button", disabled: busy, onclick: installUpdate },
+    busy ? "Updating…" : "Update and restart") : null;
+  const how = { app: "Replaces Orbyte.app and restarts.", deb: "Installs the new package (asks for your password), then restarts.", binary: "Replaces the orbyte binary and restarts.", source: "" }[u.method] || "";
+  // Release notes open with "What's new"; the install steps after it are for
+  // people downloading by hand, so they are left out here.
+  const whatsNew = (u.notes || "").split(/^##\s+Install\b/m)[0].replace(/^##\s+What's new\s*$/m, "").trim();
+  const notes = u.available && whatsNew ? h("details", { class: "upd-notes" }, h("summary", {}, "What's new in " + u.latest), md(whatsNew)) : null;
+  const rows = [
+    h("div", { class: "set-row" },
+      h("div", { class: "lbl" }, h("label", {}, "Orbyte " + u.current),
+        h("span", { class: "meta " + (tone === false ? "bad-tx" : "") }, status),
+        u.lastResult ? h("span", { class: "meta ok-tx" }, u.lastResult) : null,
+        !u.canInstall && u.available && u.why ? h("span", { class: "meta" }, u.why) : null,
+        u.available && u.canInstall && how ? h("span", { class: "meta" }, how + " Running agents keep working.") : null),
+      h("div", { class: "ctl inline upd-btns" }, check, install)),
+    notes,
+  ];
+  if (f && row && toggle) {
+    rows.push(row("s-upd-check", "Check for updates automatically", "Looks for a new release on GitHub when Orbyte starts and every 6 hours. Nothing is installed without you.",
+      toggle("s-upd-check", f.updateCheck ?? u.check, (x) => { f.updateCheck = x; }), "updateCheck", true));
+  }
+  return h("section", { class: "set-sec", id: "s-upd", "aria-labelledby": "s-upd-h" },
+    h("header", {}, h("h2", { id: "s-upd-h" }, "Updates"), h("span", { class: "meta" }, "New versions install from here, without downloading anything yourself.")),
+    ...rows);
+}
 
 function phoneSection(f, row, text, conn) {
   const p = phoneData || { devices: [], suggest: [] };
@@ -1726,7 +1806,7 @@ function renderSettings(savedNote) {
   $("settings").replaceChildren(h("div", { class: "set-wrap" },
     h("nav", { class: "crumbs", "aria-label": "Breadcrumb" }, h("button", { class: "crumb-link", type: "button", onclick: closeSettings }, "Missions"), h("span", { "aria-hidden": "true" }, "/"), h("span", { "aria-current": "page" }, "Settings")),
     h("h1", {}, "Settings"),
-    restart, agents, repos, jira, hosts, notes, phoneSection(f, row, text, conn), look,
+    restart, agents, repos, jira, hosts, notes, phoneSection(f, row, text, conn), updatesSection(f, row, toggle), look,
     h("div", { class: "set-bar" }, status, h("button", { class: "btn", type: "button", onclick: closeSettings }, "Done"), saveBtn)));
 }
 
@@ -1883,7 +1963,15 @@ showPage("board");
   } catch (e) { flash("Cannot reach the Orbyte daemon: " + e.message, true); }
   connect();
   prsCount();
+  refreshUpdate(false);
+  setInterval(() => refreshUpdate(false), 30 * 60 * 1000);
 })();
+
+$("upd-pill").addEventListener("click", async () => {
+  await openSettings();
+  const sec = $("s-upd");
+  if (sec) sec.scrollIntoView({ behavior: "smooth", block: "start" });
+});
 
 // The sidebar's "ready to merge" count, kept fresh while the PR page is shut.
 async function prsCount() {

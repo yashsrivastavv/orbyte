@@ -69,6 +69,8 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0 # tags and history, for "What's new"
       - uses: actions/download-artifact@v4
         with:
           path: dist
@@ -77,7 +79,20 @@ jobs:
         run: cd dist && sha256sum Orbyte.dmg *.deb *.tar.gz > SHA256SUMS && cat SHA256SUMS
       - name: Release notes
         run: |
-          cat > notes.md <<'EOF'
+          # What's new: commit subjects since the previous release (the app
+          # shows this part in Settings › Updates).
+          prev=$(git tag --list 'v*' --sort=-v:refname | grep -vx "$VERSION" | head -1)
+          {
+            echo "## What's new"
+            echo
+            if [ -n "$prev" ]; then
+              git log --no-merges --format='- %s' "$prev..HEAD"
+            else
+              echo "- First release"
+            fi
+            echo
+          } > notes.md
+          cat >> notes.md <<'EOF'
           ## Install
 
           Pick one file for your computer:
@@ -113,5 +128,5 @@ jobs:
             gh release upload "$VERSION" dist/* --clobber
             gh release edit "$VERSION" --notes-file notes.md --title "Orbyte $VERSION"
           else
-            gh release create "$VERSION" dist/* --target "$GITHUB_SHA" --title "Orbyte $VERSION" --notes-file notes.md --generate-notes
+            gh release create "$VERSION" dist/* --target "$GITHUB_SHA" --title "Orbyte $VERSION" --notes-file notes.md
           fi

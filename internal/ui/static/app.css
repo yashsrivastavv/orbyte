@@ -502,3 +502,16 @@ html.glass .main, html.glass .mission, html.glass .settings-page { background: v
 
 /* The mark has empty space at its edges; pull the name in. */
 .brand img { margin-right: -3px; }
+
+/* Updates */
+.upd-btns { gap: 8px; }
+.upd-notes { padding: 0 18px 14px; border-top: 0; }
+.upd-notes summary { cursor: pointer; color: var(--tx2); font-size: 13px; padding: 4px 0; }
+.upd-notes[open] summary { margin-bottom: 6px; }
+.upd-notes > :not(summary) { font-size: 13px; color: var(--tx2); }
+.upd-pill { display: flex; align-items: center; gap: 8px; margin: 10px 0 0; padding: 8px 12px; border-radius: 10px; width: 100%;
+  border: 1px solid var(--accb); background: var(--accs);
+  color: var(--tx); font: inherit; font-size: 12.5px; font-weight: 500; cursor: pointer; text-align: left; }
+.upd-pill:hover { border-color: var(--acct); }
+.upd-pill svg { color: var(--acct); flex-shrink: 0; }
+.upd-pill[hidden] { display: none; }

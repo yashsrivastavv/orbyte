@@ -114,6 +114,14 @@ type Server struct {
 	JiraSyncPath  string
 	JiraSyncEvery time.Duration
 	jsync         jiraSync
+	// In-app updates: UpdateDir holds downloads and the finishing script;
+	// UpdateAPI overrides the GitHub API (tests); Exe overrides the running
+	// binary's path (tests); DataDir is where the daemon log lives.
+	UpdateDir string
+	UpdateAPI string
+	Exe       string
+	DataDir   string
+	upd       updates
 
 	// Plans runs the Core planning flow; nil disables it.
 	Plans *planner.Manager
@@ -556,6 +564,7 @@ func (s *Server) Handler() http.Handler {
 	s.chatRoutes(mux)
 	s.signOffRoutes(mux)
 	s.focusRoutes(mux)
+	s.updateRoutes(mux)
 	// Every PR/MR the crew opened, for the app's Pull requests page.
 	mux.HandleFunc("GET /api/v1/prs", s.phonePRs)
 	s.phoneRoutes(mux)
@@ -698,6 +707,7 @@ func (s *Server) Run(ctx context.Context, addr string) error {
 		return err
 	}
 	srv := &http.Server{Handler: guard(s.Handler()), ReadHeaderTimeout: 5 * time.Second}
+	go s.updateLoop(ctx)
 	every := s.ReapEvery
 	if every <= 0 {
 		every = 5 * time.Second

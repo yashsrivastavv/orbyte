@@ -1,0 +1,163 @@
+package update
+
+import (
+	"archive/tar"
+	"bytes"
+	"compress/gzip"
+	"context"
+	"crypto/sha256"
+	"encoding/hex"
+	"fmt"
+	"net/http"
+	"net/http/httptest"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+)
+
+func TestNewer(t *testing.T) {
+	for _, c := range []struct {
+		a, b string
+		want bool
+	}{
+		{"0.3.2", "0.3.1", true}, {"0.3.10", "0.3.9", true}, {"1.0.0", "0.99.99", true},
+		{"0.3.1", "0.3.1", false}, {"0.3.0", "0.3.1", false}, {"v0.4.0", "0.3.9", true},
+		{"0.3.2", "0.0.1-dev", true}, {"0.3.2-rc1", "0.3.1", true}, {"garbage", "0.1.0", false},
+	} {
+		if got := Newer(c.a, c.b); got != c.want {
+			t.Errorf("Newer(%q, %q) = %v", c.a, c.b, got)
+		}
+	}
+}
+
+func TestDetectSourceBuild(t *testing.T) {
+	if m, _ := Detect("/home/me/orbyte/orbyte", "0.0.1-dev"); m != MethodSource {
+		t.Fatalf("dev build: %s", m)
+	}
+	if m, _ := Detect("/home/me/bin/orbyte", "0.3.1"); m != MethodBinary {
+		t.Fatalf("plain binary: %s", m)
+	}
+}
+
+// fakeRelease serves a GitHub-style release with the given files.
+func fakeRelease(t *testing.T, version string, files map[string][]byte, badSum string) *httptest.Server {
+	t.Helper()
+	var sums strings.Builder
+	for name, body := range files {
+		h := sha256.Sum256(body)
+		sum := hex.EncodeToString(h[:])
+		if name == badSum {
+			sum = strings.Repeat("0", 64)
+		}
+		fmt.Fprintf(&sums, "%s  %s\n", sum, name)
+	}
+	files["SHA256SUMS"] = []byte(sums.String())
+	var srv *httptest.Server
+	srv = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/repos/"+Repo+"/releases/latest" {
+			var assets []string
+			for name := range files {
+				assets = append(assets, fmt.Sprintf(`{"name":%q,"browser_download_url":%q}`, name, srv.URL+"/dl/"+name))
+			}
+			fmt.Fprintf(w, `{"tag_name":"v%s","body":"Notes","html_url":"https://example/rel","published_at":"2026-12-01T10:00:00Z","assets":[%s]}`,
+				version, strings.Join(assets, ","))
+			return
+		}
+		if b, ok := files[strings.TrimPrefix(r.URL.Path, "/dl/")]; ok {
+			w.Write(b)
+			return
+		}
+		http.NotFound(w, r)
+	}))
+	t.Cleanup(srv.Close)
+	return srv
+}
+
+func tarball(t *testing.T, dir string, bin []byte) []byte {
+	t.Helper()
+	var buf bytes.Buffer
+	gz := gzip.NewWriter(&buf)
+	tw := tar.NewWriter(gz)
+	for name, body := range map[string][]byte{dir + "/README.md": []byte("hi"), dir + "/orbyte": bin} {
+		tw.WriteHeader(&tar.Header{Name: name, Mode: 0o755, Size: int64(len(body)), Typeflag: tar.TypeReg})
+		tw.Write(body)
+	}
+	tw.Close()
+	gz.Close()
+	return buf.Bytes()
+}
+
+func TestDownloadChecksAndExtract(t *testing.T) {
+	name := Asset(MethodBinary, "0.3.2")
+	bin := []byte("#!/bin/sh\necho new\n")
+	srv := fakeRelease(t, "0.3.2", map[string][]byte{name: tarball(t, "orbyte_0.3.2", bin), "other.deb": []byte("x")}, "other.deb")
+	c := Checker{API: srv.URL}
+	rel, err := c.Latest(context.Background())
+	if err != nil || rel.Version != "0.3.2" || rel.Notes != "Notes" {
+		t.Fatalf("latest: %+v %v", rel, err)
+	}
+	dir := t.TempDir()
+	got, err := c.Download(context.Background(), rel, name, dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	exe := filepath.Join(dir, "orbyte")
+	os.WriteFile(exe, []byte("old"), 0o755)
+	newBin, err := ExtractBinary(got, exe)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if b, _ := os.ReadFile(newBin); !bytes.Equal(b, bin) {
+		t.Fatalf("extracted %q", b)
+	}
+	// A file that does not match SHA256SUMS is refused and not kept.
+	if _, err := c.Download(context.Background(), rel, "other.deb", dir); err == nil || !strings.Contains(err.Error(), "does not match") {
+		t.Fatalf("bad checksum accepted: %v", err)
+	}
+	if _, err := os.Stat(filepath.Join(dir, "other.deb")); err == nil {
+		t.Fatal("kept a file that failed its checksum")
+	}
+	if _, err := c.Download(context.Background(), rel, "missing.dmg", dir); err == nil {
+		t.Fatal("downloaded an asset the release does not have")
+	}
+}
+
+func TestRefusesOtherHosts(t *testing.T) {
+	err := Checker{}.get(context.Background(), "http://evil.example/x", nil)
+	if err == nil || !strings.Contains(err.Error(), "refusing") {
+		t.Fatalf("got %v", err)
+	}
+}
+
+func TestSwapBinary(t *testing.T) {
+	dir := t.TempDir()
+	exe := filepath.Join(dir, "orbyte")
+	os.WriteFile(exe, []byte("old"), 0o755)
+	os.WriteFile(exe+".new", []byte("new"), 0o755)
+	if err := SwapBinary(exe); err != nil {
+		t.Fatal(err)
+	}
+	if b, _ := os.ReadFile(exe); string(b) != "new" {
+		t.Fatalf("got %q", b)
+	}
+}
+
+func TestSwapApp(t *testing.T) {
+	dir := t.TempDir()
+	app := filepath.Join(dir, "Orbyte.app")
+	os.MkdirAll(filepath.Join(app, "Contents"), 0o755)
+	os.WriteFile(filepath.Join(app, "Contents", "v"), []byte("old"), 0o644)
+	staged := filepath.Join(dir, ".Orbyte-update.app")
+	os.MkdirAll(filepath.Join(staged, "Contents"), 0o755)
+	os.WriteFile(filepath.Join(staged, "Contents", "v"), []byte("new"), 0o644)
+	if err := SwapApp(app); err != nil {
+		t.Fatal(err)
+	}
+	if b, _ := os.ReadFile(filepath.Join(app, "Contents", "v")); string(b) != "new" {
+		t.Fatalf("got %q", b)
+	}
+	if _, err := os.Stat(filepath.Join(dir, ".Orbyte-old.app")); err == nil {
+		t.Fatal("old app left behind")
+	}
+}

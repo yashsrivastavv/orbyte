@@ -32,7 +32,9 @@ type File struct {
 	CoreLive *bool `json:"coreLive,omitempty"`
 	// SignOff makes a finished Dev agent's changes wait for your approval
 	// before QA or Review (on unless set to false).
-	SignOff      *bool           `json:"signOff,omitempty"`
+	SignOff *bool `json:"signOff,omitempty"`
+	// UpdateCheck looks for new Orbyte releases (on unless false).
+	UpdateCheck  *bool           `json:"updateCheck,omitempty"`
 	Jira         Jira            `json:"jira,omitempty"`
 	GitLabURL    string          `json:"gitlabUrl,omitempty"`
 	GitHubAPIURL string          `json:"githubApiUrl,omitempty"`
@@ -98,6 +100,7 @@ var Env = map[string]string{
 	"coreAutostart":     "ORBYTE_CORE",
 	"coreLive":          "ORBYTE_CORE_LIVE",
 	"signOff":           "ORBYTE_SIGN_OFF",
+	"updateCheck":       "ORBYTE_UPDATE_CHECK",
 	"jira.url":          "ORBYTE_JIRA_URL",
 	"jira.email":        "ORBYTE_JIRA_EMAIL",
 	"jira.jql":          "ORBYTE_JIRA_JQL",
@@ -174,6 +177,10 @@ func (f File) clone() File {
 	if f.SignOff != nil {
 		v := *f.SignOff
 		out.SignOff = &v
+	}
+	if f.UpdateCheck != nil {
+		v := *f.UpdateCheck
+		out.UpdateCheck = &v
 	}
 	if f.Jira.Sync != nil {
 		v := *f.Jira.Sync
@@ -368,6 +375,15 @@ func (st *Store) JiraSync() bool {
 	}
 	f := st.File()
 	return f.Jira.Sync == nil || *f.Jira.Sync
+}
+
+// UpdateCheck reports whether Orbyte looks for new releases (on by default).
+func (st *Store) UpdateCheck() bool {
+	if v, ok := st.env("updateCheck"); ok {
+		return !(v == "0" || strings.EqualFold(v, "false"))
+	}
+	f := st.File()
+	return f.UpdateCheck == nil || *f.UpdateCheck
 }
 
 // NotifyDesktop reports whether Orbyte shows desktop notifications (on by default).

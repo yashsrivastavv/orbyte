@@ -1070,6 +1070,8 @@ func runStart(cfg config.Config) error {
 	}
 	srv.IntakePath = filepath.Join(cfg.DataDir, "intake.json")
 	srv.JiraSyncPath = filepath.Join(cfg.DataDir, "jira-sync.json")
+	srv.UpdateDir = filepath.Join(cfg.DataDir, "update")
+	srv.DataDir = cfg.DataDir
 	srv.PhoneDir = cfg.DataDir
 	phoneAddr := prefs.Value("remote.addr", "")
 	srv.Connections = connections(cfg, srv, agent)
