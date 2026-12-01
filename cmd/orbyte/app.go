@@ -36,6 +36,7 @@ func runApp(cfg config.Config, args []string) error {
 	if _, err := parseInterspersed(fs, args); err != nil {
 		return err
 	}
+	dropStaleLauncher()
 	url := "http://" + cfg.Addr + "/"
 	if runtime.GOOS == "darwin" {
 		for _, app := range []string{"/Applications/Orbyte.app", filepath.Join(os.Getenv("HOME"), "Applications", "Orbyte.app"),
@@ -154,6 +155,11 @@ func runInstallApp(cfg config.Config, args []string) error {
 		fmt.Println("Removed Orbyte from the app menu.")
 		return nil
 	}
+	if _, err := os.Stat(systemLauncher); err == nil && !*autostart {
+		dropStaleLauncher()
+		fmt.Println("Orbyte is already in your app menu (installed by the package). Open it there, or run: orbyte app")
+		return nil
+	}
 	exe, err := os.Executable()
 	if err != nil {
 		return err
@@ -162,7 +168,11 @@ func runInstallApp(cfg config.Config, args []string) error {
 		exe = real
 	}
 	desktop := desktopEntry(exe)
-	for path, body := range map[string][]byte{entry: []byte(desktop), icon: ui.Icon()} {
+	files := map[string][]byte{entry: []byte(desktop), icon: ui.Icon()}
+	if _, err := os.Stat(systemLauncher); err == nil {
+		files = nil // the package already put Orbyte in the menu; only autostart is added
+	}
+	for path, body := range files {
 		if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
 			return err
 		}
@@ -210,4 +220,37 @@ func desktopExecQuote(p string) string {
 	}
 	r := strings.NewReplacer(`\`, `\\`, `"`, `\"`, "`", "\\`", "$", `\$`)
 	return `"` + r.Replace(p) + `"`
+}
+
+// systemLauncher is where the .deb package puts Orbyte's menu entry.
+const systemLauncher = "/usr/share/applications/orbyte.desktop"
+
+// dropStaleLauncher removes a per-user menu entry (from an older
+// `orbyte install-app`) once the package's entry exists. The per-user file has
+// the same name, so the desktop shows it instead of the package's; when it
+// points at a binary that has moved or was deleted, Orbyte vanishes from the
+// app menu. Only a file Orbyte wrote is removed.
+func dropStaleLauncher() {
+	if runtime.GOOS != "linux" {
+		return
+	}
+	if _, err := os.Stat(systemLauncher); err != nil {
+		return
+	}
+	home, err := os.UserHomeDir()
+	if err != nil {
+		return
+	}
+	dataHome := os.Getenv("XDG_DATA_HOME")
+	if dataHome == "" {
+		dataHome = filepath.Join(home, ".local", "share")
+	}
+	entry := filepath.Join(dataHome, "applications", "orbyte.desktop")
+	raw, err := os.ReadFile(entry)
+	if err != nil || !strings.Contains(string(raw), "StartupWMClass=Orbyte") {
+		return
+	}
+	if os.Remove(entry) == nil {
+		_ = exec.Command("update-desktop-database", filepath.Dir(entry)).Run()
+	}
 }

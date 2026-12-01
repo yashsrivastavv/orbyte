@@ -38,7 +38,7 @@ jobs:
         with:
           name: linux
           path: |
-            dist/*.tar.gz
+            dist/*linux*.tar.gz
             dist/*.deb
 
   macos:
@@ -78,7 +78,19 @@ jobs:
           cat > notes.md <<'EOF'
           ## Install
 
-          **macOS** (Apple silicon and Intel, macOS 12+): download **Orbyte.dmg**, open it and drag Orbyte
+          Pick one file for your computer:
+
+          | Your computer | Download |
+          | --- | --- |
+          | Mac (Apple silicon or Intel) | **Orbyte.dmg** |
+          | Ubuntu / Debian on a normal PC or laptop (Intel or AMD) | **orbyte_amd64.deb** |
+          | Ubuntu / Debian on ARM (Raspberry Pi, ARM servers) | **orbyte_arm64.deb** |
+          | Any other Linux | **orbyte_…_linux_amd64.tar.gz** (or `_arm64`) |
+
+          amd64 and arm64 are the same Orbyte built for two kinds of processor. "Source code" is added
+          by GitHub to every release; you do not need it.
+
+          **macOS** (macOS 12+): open **Orbyte.dmg**, open it and drag Orbyte
           to Applications. The app is not notarized yet, so the first time macOS blocks it: open
           System Settings › Privacy & Security and click **Open Anyway** (once). For `orbyte` in
           Terminal, choose Orbyte › Install Command Line Tool… in the app.
@@ -86,8 +98,8 @@ jobs:
           **Debian / Ubuntu**: download **orbyte_amd64.deb** (or **orbyte_arm64.deb**), then
           `sudo apt install ./orbyte_amd64.deb`. Open Orbyte from the app menu, or run `orbyte app`.
 
-          **Other Linux / by hand**: the `orbyte_*_linux_*.tar.gz` and `*_darwin_*.tar.gz` archives hold the
-          `orbyte` binary.
+          **Other Linux**: the `orbyte_*_linux_*.tar.gz` archives hold the `orbyte` binary; put it on your PATH and
+          run `orbyte install-app` to add it to your app menu.
 
           Orbyte needs tmux, git and Claude Code (signed in). GitHub CLI (`gh`) or `glab` for PRs/MRs.
           EOF

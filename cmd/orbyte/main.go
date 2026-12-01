@@ -958,6 +958,7 @@ func runHook(cfg config.Config, args []string) error {
 }
 
 func runStart(cfg config.Config) error {
+	dropStaleLauncher()
 	if err := os.MkdirAll(cfg.DataDir, 0o700); err != nil {
 		return err
 	}

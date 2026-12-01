@@ -104,7 +104,7 @@ your PATH, signed in). For pull requests: the GitHub CLI (`gh`) or `glab`.
 | **macOS** 12+ (Apple silicon and Intel) | [Orbyte.dmg](https://github.com/yashsrivastavv/orbyte/releases/latest/download/Orbyte.dmg) | Open it, drag Orbyte to Applications. `brew install tmux` if you do not have it. |
 | **Debian / Ubuntu** (x86-64) | [orbyte_amd64.deb](https://github.com/yashsrivastavv/orbyte/releases/latest/download/orbyte_amd64.deb) | `sudo apt install ./orbyte_amd64.deb` (installs tmux and git too) |
 | **Debian / Ubuntu** (ARM64) | [orbyte_arm64.deb](https://github.com/yashsrivastavv/orbyte/releases/latest/download/orbyte_arm64.deb) | `sudo apt install ./orbyte_arm64.deb` |
-| Other Linux, or by hand | [Releases](https://github.com/yashsrivastavv/orbyte/releases/latest) | Unpack `orbyte_*.tar.gz` and put `orbyte` on your PATH |
+| Other Linux | [Releases](https://github.com/yashsrivastavv/orbyte/releases/latest) | Unpack `orbyte_*_linux_*.tar.gz`, put `orbyte` on your PATH, run `orbyte install-app` |
 
 **macOS, first open:** the app is not notarized yet (that needs a paid Apple Developer ID), so macOS
 blocks it once. Open System Settings › Privacy & Security, scroll down and click **Open Anyway**.
