@@ -99,6 +99,19 @@ merge land in one "Needs you" list, with desktop and phone notifications when so
 Orbyte needs git, tmux and [Claude Code](https://docs.claude.com/en/docs/claude-code) (`claude` on
 your PATH, signed in). For pull requests: the GitHub CLI (`gh`) or `glab`.
 
+**Quickest, on macOS or Linux:** run this in Terminal.
+
+```sh
+curl -fsSL https://github.com/yashsrivastavv/orbyte/releases/latest/download/install.sh | sh
+```
+
+It downloads the latest release, checks it against the release's `SHA256SUMS`, and installs it: the
+app in Applications and `orbyte` in Terminal on a Mac, the `.deb` on Debian/Ubuntu (it asks for your
+password), or the binary in `~/.local/bin` elsewhere. On a Mac this also avoids the "Apple could not
+verify Orbyte" warning a browser download gets, because the app is not notarized yet.
+
+Or download a file yourself:
+
 | | Download | Then |
 | --- | --- | --- |
 | **macOS** 12+ (Apple silicon and Intel) | [Orbyte.dmg](https://github.com/yashsrivastavv/orbyte/releases/latest/download/Orbyte.dmg) | Open it, drag Orbyte to Applications. `brew install tmux` if you do not have it. |
@@ -106,8 +119,11 @@ your PATH, signed in). For pull requests: the GitHub CLI (`gh`) or `glab`.
 | **Debian / Ubuntu** (ARM64) | [orbyte_arm64.deb](https://github.com/yashsrivastavv/orbyte/releases/latest/download/orbyte_arm64.deb) | `sudo apt install ./orbyte_arm64.deb` |
 | Other Linux | [Releases](https://github.com/yashsrivastavv/orbyte/releases/latest) | Unpack `orbyte_*_linux_*.tar.gz`, put `orbyte` on your PATH, run `orbyte install-app` |
 
-**macOS, first open:** the app is not notarized yet (that needs a paid Apple Developer ID), so macOS
-blocks it once. Open System Settings › Privacy & Security, scroll down and click **Open Anyway**.
+**macOS, first open after a browser download:** the app is not notarized yet (that needs a paid
+Apple Developer ID), so macOS says it "could not verify Orbyte". Click **Done**, open System Settings ›
+Privacy & Security, scroll down and click **Open Anyway** (once). Or run
+`xattr -dr com.apple.quarantine /Applications/Orbyte.app`. The installer above and in-app updates
+never hit this.
 The app carries its own `orbyte`; for the command in Terminal too, choose **Orbyte › Install
 Command Line Tool…**.
 

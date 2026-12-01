@@ -77,7 +77,9 @@ jobs:
           path: dist
           merge-multiple: true
       - name: Checksums
-        run: cd dist && sha256sum Orbyte.dmg *.deb *.tar.gz > SHA256SUMS && cat SHA256SUMS
+        run: |
+          cp scripts/install.sh dist/install.sh
+          cd dist && sha256sum Orbyte.dmg *.deb *.tar.gz install.sh > SHA256SUMS && cat SHA256SUMS
       - name: Release notes
         run: |
           # What's new: commit subjects since the previous release (the app
@@ -107,6 +109,11 @@ jobs:
 
           amd64 and arm64 are the same Orbyte built for two kinds of processor. "Source code" is added
           by GitHub to every release; you do not need it.
+
+          **Quickest (macOS and Linux):** in Terminal, run
+          `curl -fsSL https://github.com/yashsrivastavv/orbyte/releases/latest/download/install.sh | sh`
+          It checks the download against SHA256SUMS, installs Orbyte and, on a Mac, skips the
+          "could not verify" warning a browser download gets.
 
           **macOS** (macOS 12+): open **Orbyte.dmg**, open it and drag Orbyte
           to Applications. The app is not notarized yet, so the first time macOS blocks it: open

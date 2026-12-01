@@ -53,6 +53,13 @@ jobs:
           test -f /tmp/orbyte-dmg/.VolumeIcon.icns
           /tmp/orbyte-dmg/Orbyte.app/Contents/Resources/bin/orbyte version | head -1
           hdiutil detach /tmp/orbyte-dmg
+      - name: One-line installer (latest release)
+        run: |
+          ORBYTE_NO_OPEN=1 sh scripts/install.sh
+          test -x /Applications/Orbyte.app/Contents/Resources/bin/orbyte
+          /usr/local/bin/orbyte version | head -1
+          # Installed by curl, so not quarantined: Gatekeeper does not block it.
+          ! xattr -p com.apple.quarantine /Applications/Orbyte.app 2>/dev/null
 
   ios:
     runs-on: macos-latest
