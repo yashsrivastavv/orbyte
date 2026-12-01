@@ -78,6 +78,53 @@ jobs:
         with:
           name: android-debug-apk
           path: android/app/build/outputs/apk/debug/*.apk
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+          cache: false
+      - name: Start an Orbyte daemon with its phone app and one agent
+        run: |
+          sudo apt-get install -y tmux > /dev/null
+          go build -o /tmp/ob/orbyte ./cmd/orbyte
+          export PATH=/tmp/ob:$PATH ORBYTE_DATA_DIR=/tmp/ob/data ORBYTE_CORE=0 ORBYTE_NO_GH=1 ORBYTE_UPDATE_CHECK=0 \
+            ORBYTE_NOTIFY_DESKTOP=0 ORBYTE_AGENT_CMD="$PWD/scripts/fake-agent.sh"
+          (setsid orbyte start > /tmp/ob/daemon.log 2>&1 &)
+          sleep 2
+          git init -q -b main /tmp/ob/api && git -C /tmp/ob/api -c user.email=ci@x -c user.name=ci commit -q --allow-empty -m init
+          orbyte spawn --repo /tmp/ob/api --name Bolt "Add rate limiting to /login"
+          curl -fsS -H 'Content-Type: application/json' -d '{"addr":"127.0.0.1:7734"}' http://127.0.0.1:7733/api/v1/phone/enable > /dev/null
+          sleep 6
+          echo "PAIR_LINK=$(curl -fsS -H 'Content-Type: application/json' -d '{}' http://127.0.0.1:7733/api/v1/phone/pair | python3 -c 'import json,sys; print(json.load(sys.stdin)["url"])')" >> "$GITHUB_ENV"
+      - name: Enable KVM
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+      - name: Pair in the emulator and take screenshots
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 34
+          arch: x86_64
+          target: google_apis
+          profile: pixel_7
+          disable-animations: true
+          script: sh scripts/android-screens.sh
+      - name: Print small previews of the screenshots
+        if: always()
+        run: |
+          cat /tmp/ob/daemon.log | tail -20 || true
+          cd shots 2>/dev/null || exit 0
+          sudo apt-get install -y imagemagick > /dev/null
+          IM=$(command -v magick || command -v convert)
+          for f in *.png; do
+            "$IM" "$f" -resize 480x -quality 60 "/tmp/${f%.png}.jpg"
+            echo "PREVIEW-BEGIN ${f%.png}"; base64 -w 900 "/tmp/${f%.png}.jpg"; echo "PREVIEW-END"
+          done
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: android-screenshots
+          path: shots
 
   ios:
     runs-on: macos-latest
