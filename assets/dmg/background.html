@@ -1,0 +1,39 @@
+<!doctype html><html><head><meta charset="utf-8"><style>
+@font-face { font-family: Geist; font-weight: 400; src: url(../../internal/ui/static/fonts/geist-latin-400-normal.woff2); }
+@font-face { font-family: Geist; font-weight: 600; src: url(../../internal/ui/static/fonts/geist-latin-600-normal.woff2); }
+@font-face { font-family: "Geist Mono"; font-weight: 500; src: url(../../internal/ui/static/fonts/geist-mono-latin-500-normal.woff2); }
+* { margin:0; padding:0; box-sizing:border-box; }
+body { width:660px; height:420px; overflow:hidden; font-family: Geist, sans-serif; -webkit-font-smoothing: antialiased; color:#E7EAF0;
+  background:
+    radial-gradient(ellipse 45% 60% at 25% 52%, rgba(139,124,255,.20), transparent 70%),
+    radial-gradient(ellipse 45% 60% at 75% 52%, rgba(78,168,255,.10), transparent 70%),
+    #0B0E14; position:relative; }
+.grid { position:absolute; inset:0; background-image: linear-gradient(rgba(255,255,255,.03) 1px, transparent 1px), linear-gradient(90deg, rgba(255,255,255,.03) 1px, transparent 1px); background-size: 30px 30px;
+  mask-image: radial-gradient(ellipse 70% 70% at 50% 50%, #000 30%, transparent 80%); }
+.stars { position:absolute; inset:0; background-image:
+  radial-gradient(1px 1px at 8% 18%, rgba(255,255,255,.35), transparent), radial-gradient(1px 1px at 22% 86%, rgba(255,255,255,.25), transparent),
+  radial-gradient(1.2px 1.2px at 47% 12%, rgba(255,255,255,.3), transparent), radial-gradient(1px 1px at 68% 90%, rgba(255,255,255,.2), transparent),
+  radial-gradient(1.2px 1.2px at 88% 16%, rgba(255,255,255,.3), transparent), radial-gradient(1px 1px at 94% 72%, rgba(255,255,255,.25), transparent),
+  radial-gradient(1px 1px at 36% 64%, rgba(255,255,255,.18), transparent), radial-gradient(1px 1px at 58% 38%, rgba(255,255,255,.15), transparent); }
+.title { position:absolute; top:42px; left:0; right:0; text-align:center; font-size:22px; font-weight:600; letter-spacing:-.02em; }
+.title b { color:#A99EFF; font-weight:600; }
+.sub { position:absolute; top:76px; left:0; right:0; text-align:center; font-size:13px; color:#8590A3; }
+svg.arrow { position:absolute; left:248px; top:150px; width:164px; height:70px; }
+.slot { position:absolute; top:142px; width:128px; height:128px; border-radius:28px; border:1.5px dashed rgba(169,158,255,.35); }
+.slot.a { left:106px; border-color: transparent; }
+.slot.b { left:426px; background: rgba(139,124,255,.06); }
+.note { position:absolute; bottom:22px; left:0; right:0; text-align:center; font-size:11.5px; color:#8590A3; line-height:1.55; }
+.note b { color:#C9CEDA; font-weight:600; }
+.url { font-family:"Geist Mono"; color:#A99EFF; font-size:11px; letter-spacing:.04em; }
+</style></head><body>
+<div class="grid"></div><div class="stars"></div>
+<div class="title">Drag <b>Orbyte</b> to Applications</div>
+<div class="sub">Your local crew of Claude Code agents</div>
+<div class="slot b"></div>
+<svg class="arrow" viewBox="0 0 164 70" xmlns="http://www.w3.org/2000/svg">
+  <defs><linearGradient id="g" x1="0" x2="1"><stop offset="0" stop-color="#8B7CFF" stop-opacity=".35"/><stop offset="1" stop-color="#A99EFF"/></linearGradient></defs>
+  <path d="M8 52 C 50 8, 110 8, 150 46" fill="none" stroke="url(#g)" stroke-width="3" stroke-linecap="round" stroke-dasharray="2 9"/>
+  <path d="M139 46 L151 48 L150 35" fill="none" stroke="#A99EFF" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/>
+</svg>
+<div class="note">First open: macOS may block it once. Open <b>System Settings › Privacy &amp; Security</b> and click <b>Open Anyway</b>.<br><span class="url">getorbyte.dev</span></div>
+</body></html>

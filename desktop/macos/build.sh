@@ -25,7 +25,7 @@ echo "Building Orbyte.app…"
 swiftc -O -swift-version 5 -framework Cocoa -framework WebKit main.swift -o "$APP/Contents/MacOS/Orbyte"
 cp Info.plist "$APP/Contents/Info.plist"
 
-LOGO=../../assets/logo.png
+LOGO=../../assets/icon-macos.png
 for s in 16 32 128 256 512; do
   sips -z "$s" "$s" "$LOGO" --out "$WORK/Orbyte.iconset/icon_${s}x${s}.png" >/dev/null
   d=$((s * 2))

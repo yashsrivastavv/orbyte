@@ -28,6 +28,32 @@ jobs:
       - run: go vet ./...
       - run: go test -race ./...
 
+  mac-app:
+    # Builds Orbyte.dmg as a release would, including the designed install
+    # window, and shows a picture of it.
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+          cache: false
+      - run: brew install create-dmg
+      - name: Build Orbyte.dmg
+        run: |
+          scripts/package-macos.sh v0.0.0 2>&1 | tee build.log
+          ! grep -q "create-dmg failed" build.log
+      - name: Check the disk image
+        run: |
+          hdiutil attach dist/Orbyte.dmg -mountpoint /tmp/orbyte-dmg -nobrowse
+          ls -la /tmp/orbyte-dmg
+          test -d /tmp/orbyte-dmg/Orbyte.app
+          test -L /tmp/orbyte-dmg/Applications
+          test -f /tmp/orbyte-dmg/.background/background.tiff
+          test -f /tmp/orbyte-dmg/.VolumeIcon.icns
+          /tmp/orbyte-dmg/Orbyte.app/Contents/Resources/bin/orbyte version | head -1
+          hdiutil detach /tmp/orbyte-dmg
+
   ios:
     runs-on: macos-latest
     steps:

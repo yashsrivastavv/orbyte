@@ -35,10 +35,12 @@ cp desktop/macos/Info.plist "$APP/Contents/Info.plist"
 /usr/libexec/PlistBuddy -c "Set :CFBundleShortVersionString $V" "$APP/Contents/Info.plist"
 /usr/libexec/PlistBuddy -c "Set :CFBundleVersion $V" "$APP/Contents/Info.plist"
 
+# The icon: a rounded tile with transparent corners and a soft shadow, on
+# Apple's 1024 grid (assets/icon-macos.png).
 for s in 16 32 128 256 512; do
-  sips -z "$s" "$s" assets/logo.png --out "$WORK/Orbyte.iconset/icon_${s}x${s}.png" >/dev/null
+  sips -z "$s" "$s" assets/icon-macos.png --out "$WORK/Orbyte.iconset/icon_${s}x${s}.png" >/dev/null
   d=$((s * 2))
-  sips -z "$d" "$d" assets/logo.png --out "$WORK/Orbyte.iconset/icon_${s}x${s}@2x.png" >/dev/null
+  sips -z "$d" "$d" assets/icon-macos.png --out "$WORK/Orbyte.iconset/icon_${s}x${s}@2x.png" >/dev/null
 done
 iconutil -c icns "$WORK/Orbyte.iconset" -o "$APP/Contents/Resources/Orbyte.icns"
 
@@ -47,7 +49,28 @@ codesign --force --sign - "$APP/Contents/Resources/bin/orbyte"
 codesign --force --sign - "$APP"
 codesign --verify --deep --strict "$APP"
 
-ln -s /Applications "$WORK/stage/Applications"
 rm -f dist/Orbyte.dmg
+# A designed install window (assets/dmg: "Drag Orbyte to Applications", an
+# arrow, the first-open tip) when create-dmg is installed (brew install
+# create-dmg); otherwise a plain window with an Applications link.
+if command -v create-dmg >/dev/null 2>&1; then
+  tiffutil -cathidpicheck assets/dmg/background.png assets/dmg/background@2x.png -out "$WORK/background.tiff"
+  # The window is 660x420 inside; the extra height is the title bar.
+  if create-dmg \
+      --volname "Orbyte $V" \
+      --volicon "$APP/Contents/Resources/Orbyte.icns" \
+      --background "$WORK/background.tiff" \
+      --window-pos 200 120 --window-size 660 448 \
+      --icon-size 112 --text-size 13 \
+      --icon "Orbyte.app" 170 206 --hide-extension "Orbyte.app" \
+      --app-drop-link 490 206 \
+      dist/Orbyte.dmg "$WORK/stage"; then
+    echo "Built dist/Orbyte.dmg"
+    exit 0
+  fi
+  echo "create-dmg failed; building a plain disk image instead" >&2
+  rm -f dist/Orbyte.dmg
+fi
+ln -s /Applications "$WORK/stage/Applications"
 hdiutil create -volname "Orbyte $V" -srcfolder "$WORK/stage" -ov -format UDZO dist/Orbyte.dmg >/dev/null
 echo "Built dist/Orbyte.dmg"

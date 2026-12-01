@@ -51,6 +51,7 @@ jobs:
         with:
           go-version-file: go.mod
           cache: false
+      - run: brew install create-dmg
       - run: scripts/package-macos.sh "$VERSION"
       - name: Check the disk image
         run: |
