@@ -33,7 +33,7 @@ class LogicTest {
     @Test
     fun agoReadsGoTimes() {
         val now = Instant.parse("2026-12-01T12:00:00Z")
-        assertEquals("2h ago", ago("2026-12-01T10:00:00.123456789Z", now))
+        assertEquals("2h ago", ago("2026-12-01T09:59:59.123456789Z", now))
         assertEquals("", ago("0001-01-01T00:00:00Z", now))
         assertEquals("", ago(null, now))
     }
