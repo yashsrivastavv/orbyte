@@ -19,8 +19,11 @@ for arch in $ARCHES; do
     -ldflags "-s -w -X github.com/yashsrivastavv/orbyte/internal/daemon.Version=$V" \
     -o "$root/usr/bin/orbyte" ./cmd/orbyte
 
-  mkdir -p "$root/usr/share/applications" "$root/usr/share/doc/orbyte" "$root/usr/share/icons/hicolor/scalable/apps"
-  cat > "$root/usr/share/applications/orbyte.desktop" <<'EOF'
+  mkdir -p "$root/usr/share/applications" "$root/usr/share/doc/orbyte" "$root/usr/share/icons/hicolor/scalable/apps" "$root/usr/lib/orbyte"
+  install -m 0755 desktop/linux/orbyte-window "$root/usr/lib/orbyte/orbyte-window"
+  # Named after the window's application id, so GNOME (Wayland) shows the
+  # right icon in the Dock.
+  cat > "$root/usr/share/applications/dev.getorbyte.Orbyte.desktop" <<'EOF'
 [Desktop Entry]
 Type=Application
 Name=Orbyte
@@ -32,6 +35,7 @@ Terminal=false
 Categories=Development;
 Keywords=claude;agents;jira;pull request;
 StartupWMClass=Orbyte
+StartupNotify=true
 EOF
   cp assets/logo.svg "$root/usr/share/icons/hicolor/scalable/apps/orbyte.svg"
   for s in 48 64 128 256 512; do
@@ -48,7 +52,7 @@ Version: $V
 Architecture: $arch
 Maintainer: Yash Srivastava <noreply@getorbyte.dev>
 Installed-Size: $size
-Depends: tmux, git
+Depends: tmux, git, python3-gi, gir1.2-gtk-3.0, gir1.2-webkit2-4.1 | gir1.2-webkit2-4.0
 Suggests: gh, glab
 Section: devel
 Priority: optional
@@ -71,6 +75,7 @@ EOF
   chmod 0755 "$root/DEBIAN/postinst" "$root/DEBIAN/postrm" "$root/usr/bin/orbyte"
   find "$root/usr" -type d -exec chmod 0755 {} +
   find "$root/usr/share" -type f -exec chmod 0644 {} +
+  chmod 0755 "$root/usr/lib/orbyte/orbyte-window"
 
   dpkg-deb --root-owner-group --build "$root" "dist/orbyte_${arch}.deb" >/dev/null
   rm -rf "$root"

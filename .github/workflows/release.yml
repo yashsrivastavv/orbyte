@@ -33,7 +33,9 @@ jobs:
         run: |
           sudo apt-get install -y ./dist/orbyte_amd64.deb
           orbyte --help | head -1
-          test -f /usr/share/applications/orbyte.desktop
+          test -f /usr/share/applications/dev.getorbyte.Orbyte.desktop
+          test -x /usr/lib/orbyte/orbyte-window
+          python3 -c "import gi; gi.require_version('WebKit2', '4.1'); from gi.repository import WebKit2"
       - uses: actions/upload-artifact@v4
         with:
           name: linux

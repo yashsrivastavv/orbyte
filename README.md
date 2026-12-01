@@ -111,7 +111,7 @@ blocks it once. Open System Settings › Privacy & Security, scroll down and cli
 The app carries its own `orbyte`; for the command in Terminal too, choose **Orbyte › Install
 Command Line Tool…**.
 
-**Linux:** open Orbyte from your app menu, or run `orbyte app`.
+**Linux:** open Orbyte from your app menu, or run `orbyte app`. The package gives Orbyte its own window (GTK and WebKitGTK, installed with it). Without the package, `orbyte app` uses Chrome or Chromium's app mode if you have one, and otherwise opens a browser tab.
 
 ## Quick start
 

@@ -52,6 +52,27 @@ func runApp(cfg config.Config, args []string) error {
 	if runtime.GOOS == "darwin" {
 		return exec.Command("open", url).Start()
 	}
+	// The .deb's own window (GTK + WebKitGTK), unless a browser was asked for.
+	if *browser == "" {
+		if w := windowHelper(); w != "" {
+			cmd := exec.Command(w, url)
+			cmd.SysProcAttr = &syscall.SysProcAttr{Setsid: true}
+			if err := cmd.Start(); err == nil {
+				// If it fails at once (GTK or WebKit missing), fall back below.
+				done := make(chan error, 1)
+				go func() { done <- cmd.Wait() }()
+				select {
+				case err := <-done:
+					if err == nil {
+						return nil // handed over to a window that was already open
+					}
+					fmt.Fprintln(os.Stderr, "Orbyte's window could not start:", err)
+				case <-time.After(3 * time.Second):
+					return nil // the window is up
+				}
+			}
+		}
+	}
 	bin := *browser
 	if bin == "" {
 		for _, b := range appBrowsers {
@@ -66,7 +87,7 @@ func runApp(cfg config.Config, args []string) error {
 			fmt.Println("Open", url, "in your browser")
 			return nil
 		}
-		fmt.Println("Opened", url, "in your browser. Install Chromium or Chrome for a window of its own.")
+		fmt.Println("Opened", url, "in your browser. For Orbyte's own window, install the .deb package from getorbyte.dev (or Chromium or Chrome).")
 		return nil
 	}
 	profile := filepath.Join(cfg.DataDir, "app-window")
@@ -222,8 +243,31 @@ func desktopExecQuote(p string) string {
 	return `"` + r.Replace(p) + `"`
 }
 
-// systemLauncher is where the .deb package puts Orbyte's menu entry.
-const systemLauncher = "/usr/share/applications/orbyte.desktop"
+// systemLauncher is where the .deb package puts Orbyte's menu entry. Its name
+// is the window's application id, which GNOME on Wayland uses to match the
+// window to its icon. (0.3.1 used orbyte.desktop.)
+const systemLauncher = "/usr/share/applications/dev.getorbyte.Orbyte.desktop"
+
+// windowHelper finds Orbyte's GTK window program: installed by the .deb, or
+// next to this binary in a source checkout (desktop/linux/orbyte-window).
+func windowHelper() string {
+	cands := []string{"/usr/lib/orbyte/orbyte-window"}
+	if exe, err := os.Executable(); err == nil {
+		if real, err := filepath.EvalSymlinks(exe); err == nil {
+			exe = real
+		}
+		dir := filepath.Dir(exe)
+		cands = append(cands, filepath.Join(dir, "orbyte-window"),
+			filepath.Join(dir, "..", "lib", "orbyte", "orbyte-window"),
+			filepath.Join(dir, "desktop", "linux", "orbyte-window"))
+	}
+	for _, c := range cands {
+		if st, err := os.Stat(c); err == nil && !st.IsDir() && st.Mode()&0o111 != 0 {
+			return c
+		}
+	}
+	return ""
+}
 
 // dropStaleLauncher removes a per-user menu entry (from an older
 // `orbyte install-app`) once the package's entry exists. The per-user file has
