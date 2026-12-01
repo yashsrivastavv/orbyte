@@ -1,0 +1,20 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Status bar icon: the planet and its orbit, in one color. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="24dp"
+    android:height="24dp"
+    android:viewportWidth="512"
+    android:viewportHeight="512">
+    <group
+        android:pivotX="256"
+        android:pivotY="256"
+        android:rotation="-25">
+        <path
+            android:pathData="M46,256 a210,96 0 1,0 420,0 a210,96 0 1,0 -420,0"
+            android:strokeWidth="36"
+            android:strokeColor="#FFFFFFFF" />
+    </group>
+    <path
+        android:fillColor="#FFFFFFFF"
+        android:pathData="M166,256 a90,90 0 1,0 180,0 a90,90 0 1,0 -180,0" />
+</vector>

@@ -520,7 +520,7 @@ separate listener on an address of your private network; the loopback API stays 
    **Turn on and pair** next to the one your phone can reach. The phone app starts at once, with no
    restart, and a QR code appears. You can also type another address, or set `ORBYTE_REMOTE_ADDR`.
    It never listens on `0.0.0.0`.
-3. Scan the QR code with the Orbyte iPhone app (below), or with the phone's camera to open the
+3. Scan the QR code with the Orbyte app for iPhone or Android (below), or with the phone's camera to open the
    phone app in the browser, then add it to your home screen. The link and the code are shown too.
    **Pair a phone** shows a new code later; **Turn off** stops the listener.
 
@@ -535,6 +535,15 @@ separate listener on an address of your private network; the loopback API stays 
   </picture>
 </p>
 <p align="center"><sub>Settings › Phone: pick an address and press <b>Turn on and pair</b>, then scan the QR code.</sub></p>
+
+**Android app.** `android/` is a native Kotlin and Jetpack Compose app with the same screens: the
+Inbox with Allow, Always and Deny in place, the crew, each agent's conversation with a message box,
+sign-offs, plans to approve or revise, and pull requests grouped by what they need. Pair it by
+scanning the same QR code. It checks in every 15 minutes in the background and notifies you of
+anything new (add ntfy for instant alerts). Every release attaches **orbyte-android.apk**, signed
+with one key, and the app updates itself from Settings › Updates after checking the download against
+the release's SHA256SUMS. Maintainers: run `scripts/android-keystore.sh` once to create that key and
+store it as GitHub secrets.
 
 **iPhone app.** `ios/Orbyte` is a native SwiftUI app: what needs you with Allow and Deny in place,
 the crew by project, each agent's conversation, plans to approve, and a Pull requests tab (ready to

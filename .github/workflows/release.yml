@@ -1,6 +1,7 @@
 name: Release
 # On a v* tag: builds the command-line archives, Orbyte.dmg (macOS) and
-# orbyte_amd64.deb / orbyte_arm64.deb (Debian, Ubuntu) and publishes them.
+# orbyte_amd64.deb / orbyte_arm64.deb (Debian, Ubuntu), orbyte-android.apk
+# (the phone app) and publishes them.
 # Asset names stay the same in every release, so the site can link to
 #   https://github.com/yashsrivastavv/orbyte/releases/latest/download/Orbyte.dmg
 # Run by hand (Actions › Release › Run workflow) with a version to build the
@@ -65,8 +66,43 @@ jobs:
           name: macos
           path: dist/Orbyte.dmg
 
+  android:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: "8.11.1"
+      - name: Build the Android app
+        env:
+          ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          ORBYTE_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          ORBYTE_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          ORBYTE_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+        run: |
+          export ORBYTE_VERSION="${VERSION#v}"
+          if [ -n "$ANDROID_KEYSTORE_BASE64" ]; then
+            echo "$ANDROID_KEYSTORE_BASE64" | base64 -d > "$RUNNER_TEMP/orbyte.jks"
+            export ORBYTE_KEYSTORE_FILE="$RUNNER_TEMP/orbyte.jks"
+          else
+            echo "::warning::No ANDROID_KEYSTORE_BASE64 secret: the APK is signed with a throwaway debug key, so later releases cannot update it in place. Run scripts/android-keystore.sh once."
+          fi
+          gradle -p android --no-daemon :app:testReleaseUnitTest :app:assembleRelease
+          mkdir -p dist
+          cp android/app/build/outputs/apk/release/app-release.apk dist/orbyte-android.apk
+          "$ANDROID_HOME"/build-tools/*/apksigner verify --print-certs dist/orbyte-android.apk | head -3 || true
+          rm -f "$RUNNER_TEMP/orbyte.jks"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: android
+          path: dist/orbyte-android.apk
+
   publish:
-    needs: [linux, macos]
+    needs: [linux, macos, android]
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -79,7 +115,7 @@ jobs:
       - name: Checksums
         run: |
           cp scripts/install.sh dist/install.sh
-          cd dist && sha256sum Orbyte.dmg *.deb *.tar.gz install.sh > SHA256SUMS && cat SHA256SUMS
+          cd dist && sha256sum Orbyte.dmg *.deb *.tar.gz orbyte-android.apk install.sh > SHA256SUMS && cat SHA256SUMS
       - name: Release notes
         run: |
           # What's new: commit subjects since the previous release (the app
@@ -106,6 +142,7 @@ jobs:
           | Ubuntu / Debian on a normal PC or laptop (Intel or AMD) | **orbyte_amd64.deb** |
           | Ubuntu / Debian on ARM (Raspberry Pi, ARM servers) | **orbyte_arm64.deb** |
           | Any other Linux | **orbyte_…_linux_amd64.tar.gz** (or `_arm64`) |
+          | Android phone (the companion app) | **orbyte-android.apk** |
 
           amd64 and arm64 are the same Orbyte built for two kinds of processor. "Source code" is added
           by GitHub to every release; you do not need it.
@@ -125,6 +162,10 @@ jobs:
 
           **Other Linux**: the `orbyte_*_linux_*.tar.gz` archives hold the `orbyte` binary; put it on your PATH and
           run `orbyte install-app` to add it to your app menu.
+
+          **Android**: open this page on the phone, download **orbyte-android.apk** and open it
+          (allow your browser to install apps when asked). Then pair it from Orbyte › Settings › Phone
+          on your computer. Later versions update from the app's Settings › Updates.
 
           Orbyte needs tmux, git and Claude Code (signed in). GitHub CLI (`gh`) or `glab` for PRs/MRs.
           EOF

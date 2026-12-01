@@ -543,7 +543,7 @@ func (s *Server) PhoneHandler(static http.Handler) http.Handler {
 	api.HandleFunc("GET /api/prs", s.phonePRs)
 	api.HandleFunc("POST /api/missions/{id}/signoff", s.phoneSignOff)
 	api.HandleFunc("POST /api/notify/test", func(w http.ResponseWriter, r *http.Request) {
-		writeJSON(w, 200, s.Notifier.Test(r.Context(), s.testNote("your iPhone")))
+		writeJSON(w, 200, s.Notifier.Test(r.Context(), s.testNote("your phone")))
 	})
 	api.HandleFunc("POST /api/plans/{key}/approve", s.phonePlanAct)
 	api.HandleFunc("POST /api/plans/{key}/revise", s.phonePlanAct)
@@ -622,7 +622,7 @@ func (s *Server) phonePair(w http.ResponseWriter, r *http.Request) {
 	}
 	var req struct {
 		Code, Name string
-		Client     string // "ios": the Orbyte app, which keeps the token itself
+		Client     string // "ios" or "android": the Orbyte app, which keeps the token itself
 	}
 	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 4096)).Decode(&req); err != nil {
 		writeJSON(w, 400, errorBody{Error: "send the code"})
@@ -637,7 +637,7 @@ func (s *Server) phonePair(w http.ResponseWriter, r *http.Request) {
 		SameSite: http.SameSiteStrictMode, MaxAge: 400 * 24 * 3600, Secure: r.TLS != nil})
 	s.Log.Info("phone paired", "name", req.Name, "client", req.Client)
 	out := map[string]string{"status": "paired"}
-	if req.Client == "ios" {
+	if req.Client == "ios" || req.Client == "android" {
 		// The app stores it in the Keychain and hands it to its web view as
 		// this same cookie; nothing else learns it.
 		host, _ := os.Hostname()

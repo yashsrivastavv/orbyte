@@ -1,0 +1,42 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- The Orbyte mark (assets/logo.svg) inside the adaptive icon's safe zone. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="512"
+    android:viewportHeight="512">
+    <group
+        android:scaleX="0.62"
+        android:scaleY="0.62"
+        android:translateX="97.3"
+        android:translateY="97.3">
+        <group
+            android:pivotX="256"
+            android:pivotY="256"
+            android:rotation="-25">
+            <path
+                android:pathData="M66,256 a190,84 0 1,0 380,0 a190,84 0 1,0 -380,0"
+                android:strokeWidth="14"
+                android:strokeAlpha="0.35"
+                android:strokeColor="#8B7CFF" />
+            <path
+                android:pathData="M66,256 a190,84 0 1,0 380,0 a190,84 0 1,0 -380,0"
+                android:strokeLineCap="round"
+                android:strokeWidth="14"
+                android:strokeColor="#8B7CFF"
+                android:trimPathEnd="0.47" />
+        </group>
+        <path
+            android:fillColor="#8B7CFF"
+            android:pathData="M184,256 a72,72 0 1,0 144,0 a72,72 0 1,0 -144,0" />
+        <path
+            android:fillColor="#4EA8FF"
+            android:pathData="M394,178 a26,26 0 1,0 52,0 a26,26 0 1,0 -52,0" />
+        <path
+            android:fillColor="#FFB547"
+            android:pathData="M82,346 a22,22 0 1,0 44,0 a22,22 0 1,0 -44,0" />
+        <path
+            android:fillColor="#C9A2FF"
+            android:pathData="M213,355 a17,17 0 1,0 34,0 a17,17 0 1,0 -34,0" />
+    </group>
+</vector>

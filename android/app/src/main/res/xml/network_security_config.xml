@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Orbyte's phone listener runs on your own computer, on your Wi-Fi or
+     Tailscale address, usually over plain http (Tailscale encrypts the link).
+     Cleartext is allowed for that; GitHub (updates) is always https. -->
+<network-security-config>
+    <base-config cleartextTrafficPermitted="true">
+        <trust-anchors>
+            <certificates src="system" />
+        </trust-anchors>
+    </base-config>
+</network-security-config>

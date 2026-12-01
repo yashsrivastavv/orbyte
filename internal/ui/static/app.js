@@ -1649,7 +1649,7 @@ function phoneSection(f, row, text, conn) {
       pairBox.hidden = false;
       pairBox.replaceChildren(
         x.qr ? h("img", { class: "pair-qr", src: "data:image/svg+xml;charset=utf-8," + encodeURIComponent(x.qr), alt: "QR code for the pairing link", width: "220", height: "220" }) : null,
-        h("span", { class: "meta" }, "Scan it with the Orbyte iPhone app, or with the phone's camera to pair in the browser. It works once, for 10 minutes."),
+        h("span", { class: "meta" }, "Scan it with the Orbyte app for iPhone or Android, or with the phone's camera to pair in the browser. It works once, for 10 minutes."),
         h("code", { class: "code pair-link" }, x.url),
         h("span", { class: "meta" }, "Or open ", h("code", {}, x.url.split("/pair")[0]), " on the phone and enter the code"),
         h("span", { class: "pair-code mono" }, x.code),
@@ -1671,7 +1671,7 @@ function phoneSection(f, row, text, conn) {
     body = [
       conn(true, "Phone app on", [h("code", {}, p.url)]),
       h("div", { class: "set-row" },
-        h("div", { class: "lbl" }, h("span", {}, "Pair a phone"), h("span", { class: "meta" }, "Shows a QR code for the iPhone app or the phone's camera.")),
+        h("div", { class: "lbl" }, h("span", {}, "Pair a phone"), h("span", { class: "meta" }, "Shows a QR code for the Orbyte phone app or the phone's camera.")),
         h("div", { class: "ctl" }, h("div", { class: "acts-row" }, h("button", { class: "btn btn-p", type: "button", onclick: pair }, "Pair a phone"), p.shell ? null : off), pairBox)),
     ];
   } else {
