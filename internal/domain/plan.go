@@ -47,10 +47,13 @@ type PlanTask struct {
 // Plan is Core's proposal for one mission, approved by the user before any
 // agent starts.
 type Plan struct {
-	Key         string     `json:"key"` // Jira key or P-xxxxxx
-	RepoPath    string     `json:"repoPath"`
-	Ticket      string     `json:"ticket"` // the task text Core planned from
-	Summary     string     `json:"summary"`
+	Key      string `json:"key"` // Jira key or P-xxxxxx
+	RepoPath string `json:"repoPath"`
+	Ticket   string `json:"ticket"` // the task text Core planned from
+	Summary  string `json:"summary"`
+	// Changes: what the code will do differently once the plan is done, in a
+	// few short lines (what you approve, rather than the steps).
+	Changes     []string   `json:"changes,omitempty"`
 	Tasks       []PlanTask `json:"tasks"`
 	Status      PlanStatus `json:"status"`
 	Core        SessionID  `json:"core,omitempty"`

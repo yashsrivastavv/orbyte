@@ -129,7 +129,7 @@ func (r Runtime) Send(ctx context.Context, name, text string) error {
 // Keys presses one of a small set of keys, used to answer Claude Code's
 // permission and choice menus from the UI.
 func (r Runtime) Keys(ctx context.Context, name, key string) error {
-	allowed := map[string]bool{"Escape": true, "Enter": true, "Up": true, "Down": true, "Left": true, "Right": true, "Tab": true, "s": true}
+	allowed := map[string]bool{"Escape": true, "Enter": true, "Up": true, "Down": true, "Left": true, "Right": true, "Tab": true, "BTab": true, "s": true}
 	for d := '1'; d <= '9'; d++ {
 		allowed[string(d)] = true
 	}

@@ -165,6 +165,9 @@ func (s *Server) OnNewPR(ctx context.Context, x domain.Session, pr domain.PullRe
 	if st := s.Sessions.Settings; st != nil && st.Repo(x.RepoPath).SkipReview {
 		return
 	}
+	if s.planOf(ctx, x.ID) != "" || s.hasChecker(ctx, x.ID, domain.RoleReview) {
+		return // its plan starts Review, or a reviewer is already on it
+	}
 	rv, err := s.Sessions.Review(ctx, string(x.ID), "", "")
 	if err != nil {
 		s.Log.Warn("auto review", "session", x.ID, "err", err)
@@ -227,6 +230,7 @@ func (s *Server) autoReview() bool {
 
 func (s *Server) dto(x domain.Session) SessionDTO {
 	d := SessionDTO{Session: x, Status: x.Status(), RoleLabel: x.Role.Label(), Hands: x.Hands(), Usage: x.TotalUsage()}
+	d.Sent = nil // only for naming senders in the chat; not sent to the UI
 	if x.SignOff != nil {
 		d.InPlan, d.Checks = s.planOf(context.Background(), x.ID), s.defaultChecks(x)
 	}
@@ -342,7 +346,7 @@ func (s *Server) Handler() http.Handler {
 			writeErr(w, errors.New("a task or a Jira issue is required"))
 			return
 		}
-		x, err := s.Sessions.Spawn(r.Context(), session.SpawnRequest{RepoPath: req.Repo, Prompt: req.Prompt, Role: req.Role, Name: req.Name, Mission: req.Mission, By: sender(req.From), Model: req.Model, Agent: req.Agent})
+		x, err := s.Sessions.Spawn(r.Context(), session.SpawnRequest{RepoPath: req.Repo, Prompt: req.Prompt, Role: req.Role, Name: req.Name, Mission: req.Mission, By: sender(req.From), Model: req.Model, Agent: req.Agent, Again: req.Force})
 		if err != nil {
 			writeErr(w, err)
 			return
@@ -436,6 +440,26 @@ func (s *Server) Handler() http.Handler {
 			return
 		}
 		x, err := s.Sessions.Keys(r.Context(), r.PathValue("ref"), req.Key)
+		if err != nil {
+			writeErr(w, err)
+			return
+		}
+		writeJSON(w, 200, s.dto(x))
+	})
+	// Answer the menu on an agent's screen: allow, always, deny, or an
+	// option's number. Refused when no question is open, so a late click is
+	// never typed into the agent's message box.
+	mux.HandleFunc("POST /api/v1/sessions/{ref}/answer", func(w http.ResponseWriter, r *http.Request) {
+		var req struct{ Choice string }
+		if err := decode(r, &req); err != nil {
+			writeErr(w, err)
+			return
+		}
+		x, err := s.Sessions.Answer(r.Context(), r.PathValue("ref"), req.Choice)
+		if errors.Is(err, session.ErrNoMenu) {
+			writeJSON(w, http.StatusConflict, map[string]any{"error": err.Error(), "session": s.dto(x)})
+			return
+		}
 		if err != nil {
 			writeErr(w, err)
 			return
@@ -569,6 +593,7 @@ func (s *Server) Handler() http.Handler {
 	s.focusRoutes(mux)
 	s.updateRoutes(mux)
 	s.usageRoutes(mux)
+	s.imageRoutes(mux)
 	// Every PR/MR the crew opened, for the app's Pull requests page.
 	mux.HandleFunc("GET /api/v1/prs", s.phonePRs)
 	s.phoneRoutes(mux)
@@ -665,6 +690,20 @@ func (s *Server) Handler() http.Handler {
 		if _, err := s.Sessions.Lifecycle.ApplyHook(r.Context(), id, a, attention); err != nil {
 			writeErr(w, err)
 			return
+		}
+		if a == domain.ActivityBlocked {
+			// Read the menu once Claude has drawn it, so the buttons match it.
+			go func() {
+				for _, d := range []time.Duration{350 * time.Millisecond, time.Second} {
+					time.Sleep(d)
+					if cur, err := s.Sessions.Store.Get(context.Background(), id); err == nil {
+						s.Sessions.WatchMenu(context.Background(), cur)
+						if cur.Menu != nil {
+							return
+						}
+					}
+				}
+			}()
 		}
 		if req.TranscriptPath != "" && root != "" && (req.Event == "stop" || req.Event == "session-end") {
 			if u, err := usage.ReadTranscript(root, req.TranscriptPath); err == nil {

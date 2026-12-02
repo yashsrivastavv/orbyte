@@ -6,6 +6,7 @@ import (
 	"crypto/rand"
 	"encoding/hex"
 	"fmt"
+	"regexp"
 	"strings"
 	"time"
 )
@@ -132,6 +133,12 @@ type Session struct {
 	ReviewedHead string `json:"reviewedHead,omitempty"`
 	// Asking: Claude Code is showing a menu before the agent runs.
 	Asking *Asking `json:"asking,omitempty"`
+	// Menu is the permission or choice menu on the agent's screen while it
+	// waits on you (read from the terminal), so you answer with its own
+	// options instead of guessing which key to press.
+	Menu *Asking `json:"menu,omitempty"`
+	// Sent: who sent each message typed into this agent.
+	Sent []SentBy `json:"sent,omitempty"`
 	// BaseCommit is the commit a Dev agent's branch started from: what its
 	// changes are measured against.
 	BaseCommit string `json:"baseCommit,omitempty"`
@@ -337,6 +344,40 @@ type Event struct {
 
 // MaxEvents bounds the history kept per session.
 const MaxEvents = 60
+
+// SentBy remembers who sent a message typed into an agent, by the start of
+// the text the agent received, so its conversation can name the sender.
+type SentBy struct {
+	Key  string `json:"key"`
+	From string `json:"from"`
+}
+
+// MaxSent bounds the senders remembered per session.
+const MaxSent = 300
+
+// SentKey is how a typed message is matched to the conversation: its first
+// 160 characters, with whitespace collapsed.
+func SentKey(text string) string {
+	// Pictures: Orbyte types their paths, Claude Code shows "[Image #1]".
+	text = sentImage.ReplaceAllString(text, " ")
+	s := strings.Join(strings.Fields(text), " ")
+	if len(s) > 160 {
+		s = s[:160]
+	}
+	return s
+}
+
+var sentImage = regexp.MustCompile(`\[Image #\d+\]|\S*/\.orbyte/images/\S+`)
+
+// NoteSent remembers who sent text.
+func (s *Session) NoteSent(from, text string) {
+	if k := SentKey(text); k != "" {
+		s.Sent = append(s.Sent, SentBy{Key: k, From: from})
+		if len(s.Sent) > MaxSent {
+			s.Sent = s.Sent[len(s.Sent)-MaxSent:]
+		}
+	}
+}
 
 // AddEvent appends to the session's history, keeping the newest MaxEvents.
 func (s *Session) AddEvent(kind, from, text string) {

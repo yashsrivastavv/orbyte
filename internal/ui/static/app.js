@@ -310,7 +310,7 @@ function needRow(n) {
     h("div", { class: "acts" }, need.asking
       ? askingBtns(s, need.asking)
       : need.permission
-      ? [answerBtn(s, "Escape", "Deny"), answerBtn(s, "1", "Allow once", "btn-p")]
+      ? permissionBtns(s)
       : [h("button", { class: "btn", type: "button", onclick: () => { openDrawer(s.id); $("d-msg").focus(); } }, "Answer")]));
 }
 
@@ -319,9 +319,49 @@ function askingBtns(s, options) {
   return options.map((o, i) => answerBtn(s, String(i + 1), o, i === 0 ? "btn-p" : "")).reverse();
 }
 
-function answerBtn(s, key, label, cls) {
-  return h("button", { class: "btn" + (cls ? " " + cls : ""), type: "button",
-    onclick: () => act(async () => { await api("POST", `/api/v1/sessions/${s.id}/keys`, { key }); if (openId) pollScreen(); }, label + " sent to " + s.name) }, label);
+// The answers to a permission request: the options of the menu on the
+// agent's screen when Orbyte has read it, else Allow / Allow always / Deny,
+// which the daemon matches to that menu's own options.
+function permissionBtns(s) {
+  if (s.menu && s.menu.options && s.menu.options.length) return askingBtns(s, s.menu.options);
+  return [answerBtn(s, "deny", "Deny"), answerBtn(s, "always", "Allow always"), answerBtn(s, "allow", "Allow once", "btn-p")];
+}
+
+// Option text without Claude Code's key hints: "No, and tell Claude what to
+// do differently (esc)" -> "No, and tell Claude what to do differently".
+function optionLabel(o) { return String(o).replace(/\s*\((esc|shift\+tab|tab|enter)\)\s*$/i, ""); }
+
+// Answering is immediate: every answer button of this agent is disabled at
+// once, the board updates from the daemon's reply, and a question that is
+// already gone says so instead of typing anything into the agent.
+const answering = new Set();
+function answerBtn(s, choice, label, cls) {
+  const b = h("button", { class: "btn" + (cls ? " " + cls : ""), type: "button", "data-answer": s.id, title: label }, optionLabel(label));
+  b.addEventListener("click", async () => {
+    if (answering.has(s.id)) return;
+    answering.add(s.id);
+    document.querySelectorAll(`[data-answer="${s.id}"]`).forEach((x) => { x.disabled = true; });
+    b.classList.add("busy");
+    try {
+      const x = await api("POST", `/api/v1/sessions/${s.id}/answer`, { choice });
+      upsertSession(x);
+      flash("Answered " + s.name + ": " + optionLabel(label));
+    } catch (e) {
+      if (e.data && e.data.session) upsertSession(e.data.session);
+      flash(e.message, true);
+    } finally {
+      answering.delete(s.id);
+      render();
+      if (openId) { fillDrawer(); pollScreen(); }
+    }
+  });
+  return b;
+}
+
+function upsertSession(x) {
+  if (!x || !x.id) return;
+  const i = sessions.findIndex((y) => y.id === x.id);
+  if (i >= 0) sessions[i] = x; else sessions.push(x);
 }
 
 const PLAN_STATE = {
@@ -863,10 +903,10 @@ function fillDrawer() {
         : need.asking
           ? askingBtns(s, need.asking)
           : need.permission
-          ? [answerBtn(s, "Escape", "Deny"), answerBtn(s, "2", "Allow always"), answerBtn(s, "1", "Allow once", "btn-p")]
+          ? permissionBtns(s)
           : [h("button", { class: "btn btn-p", type: "button", onclick: () => $("d-msg").focus() }, "Answer below")]),
       need.asking ? h("span", { class: "hint" }, "Claude Code asks this before " + s.name + " can start. Each button presses that option's number in its terminal.")
-        : need.permission ? h("span", { class: "hint" }, "The full question is in the terminal. The buttons press Esc, 2 or 1 in " + s.name + "'s menu.") : null);
+        : need.permission ? h("span", { class: "hint" }, s.menu ? s.menu.question + " These are the options on " + s.name + "'s screen." : "The full request is in the terminal.") : null);
   }
 
   const w = s.watch || {};
@@ -1020,6 +1060,11 @@ async function pollScreen() {
           /session only/i.test(tail) ? key("s", "s · this session only") : null,
           ...["1", "2", "3", "4", "5"].map((n) => key(n))].filter(Boolean));
       }
+      const [modeLabel, modeCls] = modeOf(screen);
+      const chip = $("d-mode");
+      chip.hidden = !s || s.agent === "codex" || s.terminated || !screen;
+      chip.className = "mode-chip" + (modeCls ? " " + modeCls : "");
+      chip.textContent = "Mode: " + modeLabel;
       const d = $("d-draft");
       d.hidden = !draft;
       if (draft) d.replaceChildren(h("span", { class: "muted" }, "Typed in " + (s ? s.name : "the agent") + "'s box, not sent yet:"), h("code", {}, draft),
@@ -1057,14 +1102,30 @@ async function pollChat() {
     const res = await api("GET", `/api/v1/sessions/${id}/chat?rev=${chatRev}`);
     if (id !== openId) return;
     if (!res.same) { chatRev = res.rev; renderChat(res); }
-    else renderLive();
+    else { drawPending(id); renderLive(); }
   } catch { /* the board shows connection errors */ }
   // Right after you send, look more often so the reply shows up quickly.
   chatTimer = setTimeout(pollChat, Date.now() < chatFastUntil ? 350 : 1500);
 }
 
+// Steps the agent takes between two messages (commands, edits, reads) are
+// one collapsed "Worked" line, so the conversation reads as messages.
+function chatUnits(items) {
+  const out = [];
+  items.forEach((it, i) => {
+    const last = out[out.length - 1];
+    if (it.kind === "tool") {
+      if (last && last.kind === "work") { last.tools.push(it); return; }
+      out.push({ kind: "work", tools: [it], i });
+      return;
+    }
+    out.push(Object.assign({}, it, { i }));
+  });
+  return out;
+}
+
 // Only new or changed messages are drawn, so the conversation does not
-// flicker or lose its place, and open tool calls stay open.
+// flicker or lose its place, and open groups stay open.
 function renderChat(res) {
   const box = $("d-chat");
   const atBottom = box.scrollHeight - box.scrollTop - box.clientHeight < 80 || !box.childElementCount;
@@ -1078,45 +1139,121 @@ function renderChat(res) {
     live = h("div", { class: "c-live", id: "c-live" });
     box.append(headEl, live);
   }
+  settlePending(openId, items);
+  const units = chatUnits(items);
   headEl.replaceChildren(...[res.more ? h("div", { class: "c-more" }, "Earlier messages are in the terminal history.") : null,
-    !items.length && !box.querySelector(".c-pending") ? h("div", { class: "c-empty" }, res.note || "No messages yet.") : null].filter(Boolean));
+    !units.length && !(pendingBy[openId] || []).length ? h("div", { class: "c-empty" }, res.note || "No messages yet.") : null].filter(Boolean));
   const nodes = [...box.querySelectorAll(":scope > [data-i]")];
   const firstDraw = chatSigs.length === 0;
   const anchor = box.querySelector(":scope > .c-pending") || live;
-  const sigs = items.map((it) => JSON.stringify(it));
-  items.forEach((it, i) => {
-    if (nodes[i] && chatSigs[i] === sigs[i]) return;
-    const open = new Set(nodes[i] ? [...nodes[i].querySelectorAll("details[open]"), ...(nodes[i].matches("details[open]") ? [nodes[i]] : [])].map((d) => d.dataset.k) : []);
-    const el = chatItem(it, i, s, open);
-    el.dataset.i = i;
-    if (nodes[i]) nodes[i].replaceWith(el);
+  const sigs = units.map((u, n) => JSON.stringify(u) + (n === units.length - 1 ? "L" : ""));
+  units.forEach((u, n) => {
+    if (nodes[n] && chatSigs[n] === sigs[n]) return;
+    const open = new Set(nodes[n] ? [...nodes[n].querySelectorAll("details[open]"), ...(nodes[n].matches("details[open]") ? [nodes[n]] : [])].map((d) => d.dataset.k) : []);
+    const el = u.kind === "work" ? workGroup(u, s, open, n === units.length - 1) : chatItem(u, u.i, s, open);
+    el.dataset.i = n;
+    if (nodes[n]) nodes[n].replaceWith(el);
     else {
       if (!firstDraw) el.classList.add("c-in");
       box.insertBefore(el, anchor);
     }
   });
-  nodes.slice(items.length).forEach((n) => n.remove());
+  nodes.slice(units.length).forEach((x) => x.remove());
   chatSigs = sigs;
-  // A message you sent shows at once; it goes when the agent has read it.
-  const said = new Set(items.filter((it) => it.kind === "user" && (it.from || "You") === "You").map((it) => (it.text || "").trim()));
-  box.querySelectorAll(".c-pending").forEach((p) => { if (said.has(p.dataset.text)) p.remove(); });
+  drawPending(openId);
   renderLive();
   if (atBottom) box.scrollTo({ top: box.scrollHeight, behavior: firstDraw ? "auto" : "smooth" });
 }
 
-// The message you just sent, until the agent's conversation shows it.
+// "Worked: ran 3 commands, edited 2 files" with each step inside.
+function workGroup(u, s, open, isLast) {
+  const k = "w" + u.i;
+  const tools = u.tools;
+  const running = tools.find((t) => !t.done);
+  const failed = tools.filter((t) => t.error).length;
+  const count = {};
+  tools.forEach((t) => { const v = toolVerb(t.tool); count[v] = (count[v] || 0) + 1; });
+  const parts = Object.entries(count).map(([v, n]) => v.replace("{n}", n).replace(/\{s\}/g, n === 1 ? "" : "s"));
+  const summary = running && isLast
+    ? [h("span", { class: "dot pulse", style: "background: var(--acct)" }), h("b", {}, toolName(running.tool)), running.input ? h("span", { class: "mono" }, running.input) : null]
+    : [h("span", { class: "dot", style: "background: var(--" + (failed ? "bad" : "ok") + ")" }), h("b", {}, "Worked"), h("span", { class: "mono" }, parts.join(", ") + (failed ? " · " + failed + " failed" : ""))];
+  const d = h("details", { class: "c-work", "data-k": k },
+    h("summary", {}, ...summary.filter(Boolean)),
+    h("div", { class: "c-steps" }, ...tools.map((t, j) => {
+      const tk = k + "-" + j;
+      const color = !t.done ? "mu" : t.error ? "bad" : "ok";
+      const st = h("details", { class: "c-tool" + (t.error ? " bad" : ""), "data-k": tk },
+        h("summary", {}, h("span", { class: "dot", style: "background: var(--" + color + ")" }), h("b", {}, toolName(t.tool)), t.input ? h("span", { class: "mono" }, t.input) : null),
+        t.result ? h("pre", {}, t.result) : h("pre", {}, t.done ? "(no output)" : "Running…"));
+      if (open.has(tk)) st.open = true;
+      return st;
+    })));
+  if (open.has(k)) d.open = true;
+  return d;
+}
+
+function toolVerb(t) {
+  return { Bash: "ran {n} command{s}", Shell: "ran {n} command{s}", shell: "ran {n} command{s}", exec_command: "ran {n} command{s}",
+    Read: "read {n} file{s}", Edit: "edited {n} file{s}", MultiEdit: "edited {n} file{s}", Write: "wrote {n} file{s}", apply_patch: "patched {n} file{s}",
+    Grep: "searched {n} time{s}", Glob: "listed files {n} time{s}", WebFetch: "fetched {n} page{s}", WebSearch: "searched the web {n} time{s}",
+    TodoWrite: "updated the to-do list", Task: "started {n} sub-agent{s}", Agent: "started {n} sub-agent{s}" }[t] || "used " + t + (t ? "" : "a tool");
+}
+
+// Messages you sent, until the agent's conversation shows them. They stay
+// (per agent) for as long as that takes: an agent reads a message when it
+// finishes its current step, which can be minutes.
+const pendingBy = {};
 function showPending(text) {
+  if (!openId) return null;
+  const p = { text: text.trim(), at: Date.now() };
+  (pendingBy[openId] = pendingBy[openId] || []).push(p);
+  drawPending(openId);
+  const box = $("d-chat");
+  if (box) box.scrollTo({ top: box.scrollHeight, behavior: "smooth" });
+  return { remove() { pendingBy[openId] = (pendingBy[openId] || []).filter((x) => x !== p); drawPending(openId); } };
+}
+
+function normText(t) { return String(t || "").replace(/\[Image #\d+\]|\S*\/\.orbyte\/images\/\S+/g, " ").replace(/\s+/g, " ").trim(); }
+
+function settlePending(id, items) {
+  const list = pendingBy[id];
+  if (!list || !list.length) return;
+  const seen = items.filter((it) => it.kind === "user" && (it.from || "You") === "You");
+  pendingBy[id] = list.filter((p) => {
+    const want = normText(p.text).slice(0, 60);
+    return !seen.some((it) => {
+      const got = normText(it.text);
+      const when = it.at ? Date.parse(it.at) : 0;
+      return (want && got.startsWith(want)) || (!want && it.images && when >= p.at - 5000);
+    });
+  });
+}
+
+function drawPending(id) {
   const box = $("d-chat");
   const live = $("c-live");
-  if (!box || !live || box.hidden) return null;
-  const who = h("div", { class: "c-who" }, "You", h("time", {}, "sending…"));
-  const el = h("div", { class: "c-msg c-user c-pending c-in", "data-text": text.trim() }, who, h("div", { class: "c-body" }, md(text)));
-  box.insertBefore(el, live);
-  box.scrollTo({ top: box.scrollHeight, behavior: "smooth" });
-  // Claude reads a message when it finishes its current step.
-  setTimeout(() => { if (el.isConnected) who.lastChild.textContent = "sent · read when it finishes its current step"; }, 2500);
-  setTimeout(() => el.remove(), 120000);
-  return el;
+  if (!box || !live || id !== openId) return;
+  box.querySelectorAll(":scope > .c-pending").forEach((x) => x.remove());
+  const s = sessions.find((x) => x.id === id);
+  for (const p of pendingBy[id] || []) {
+    const age = Date.now() - p.at;
+    const note = age < 2500 ? "sending…" : s && (s.status === "working" || s.status === "starting") ? "sent · read when it finishes its current step"
+      : age > 20000 ? "sent · not in its conversation yet: check the terminal" : "sent";
+    const who = h("div", { class: "c-who" }, "You", h("time", {}, note));
+    box.insertBefore(h("div", { class: "c-msg c-user c-pending", "data-text": p.text }, who, h("div", { class: "c-body" }, md(normText(p.text) || "(picture)")), imagesOf(p.text, id)), live);
+  }
+}
+
+// Pictures sent with a message: thumbnails for the ones Orbyte saved.
+function imagesOf(text, id, count) {
+  const names = [...String(text || "").matchAll(/\/\.orbyte\/images\/([0-9]{8}-[0-9]{6}-[0-9a-f]{6}\.(?:png|jpg|gif|webp))/g)].map((m) => m[1]);
+  if (!names.length && !count) return null;
+  const imgs = names.map((n) => {
+    const url = `/api/v1/sessions/${id}/images/${n}`;
+    return h("a", { href: url, target: "_blank", rel: "noopener" }, h("img", { src: url, alt: "Picture sent to the agent", loading: "lazy" }));
+  });
+  if (!names.length && count) imgs.push(h("span", { class: "c-imgnote" }, count === 1 ? "1 picture" : count + " pictures"));
+  return h("div", { class: "c-images" }, ...imgs);
 }
 
 function renderLive() {
@@ -1150,8 +1287,9 @@ function chatItem(it, i, s, open) {
     const from = it.from || "You";
     const kind = from === "You" ? "" : isOrbyte(from) || /^Plan /.test(from) ? " c-from-orbyte" : " c-from-agent";
     // Messages from agents or Orbyte are not yours: say who sent them.
-    const label = it.task ? "Task · from " + from : from === "You" ? "You" : from + " → " + (s ? s.name : "this agent");
-    const el = h("div", { class: "c-msg c-user" + kind + (it.task ? " c-task" : "") }, h("div", { class: "c-who" }, label, when), h("div", { class: "c-body" }, md(it.text)));
+    const label = it.task ? "Task · from " + from : from === "You" ? "You" : from === "Terminal" ? "Typed in the terminal" : from + " → " + (s ? s.name : "this agent");
+    const body = normText(it.text) ? h("div", { class: "c-body" }, md(it.text.replace(/\S*\/\.orbyte\/images\/\S+/g, "").trim())) : null;
+    const el = h("div", { class: "c-msg c-user" + kind + (from === "Terminal" ? " c-from-agent" : "") + (it.task ? " c-task" : "") }, h("div", { class: "c-who" }, label, when), body, imagesOf(it.text, openId, it.images));
     if (it.task && it.text.split("\n").length > 6) {
       const t = h("button", { class: "linkish c-toggle", type: "button" }, "Show the whole task");
       t.addEventListener("click", () => { const o = el.classList.toggle("open"); t.textContent = o ? "Show less" : "Show the whole task"; });
@@ -1970,45 +2108,132 @@ document.addEventListener("click", (e) => { const m = $("d-more"); if (m.open &&
 $("v-term").addEventListener("click", () => setView("terminal"));
 $("v-chat").addEventListener("click", () => setView("chat"));
 
+// ----- The message box: Enter sends, Shift+Enter adds a line, pictures can
+// be pasted, dropped or attached, and Tab / Shift+Tab reach the agent.
 let sending = false;
+let images = []; // { id, url (preview), path (on the computer, once saved), up (uploading) }
+
+function growMsg() {
+  const t = $("d-msg");
+  t.style.height = "auto";
+  t.style.height = Math.min(t.scrollHeight, 200) + "px";
+}
+
+function drawImages() {
+  const box = $("d-images");
+  box.hidden = !images.length;
+  box.replaceChildren(...images.map((im) => h("div", { class: "thumb" + (im.up ? " up" : ""), title: im.path || "Saving…" },
+    h("img", { src: im.url, alt: "" }),
+    h("button", { type: "button", "aria-label": "Remove picture", onclick: () => { images = images.filter((x) => x !== im); drawImages(); } }, "×"))));
+}
+
+async function addImage(file) {
+  if (!openId || !file || !/^image\/(png|jpeg|gif|webp)$/.test(file.type)) { flash("Attach a PNG, JPEG, GIF or WebP picture", true); return; }
+  if (file.size > 10 * 1024 * 1024) { flash("That picture is over 10 MB", true); return; }
+  const url = URL.createObjectURL(file);
+  const im = { id: Math.random(), url, up: true, for: openId };
+  images.push(im); drawImages();
+  try {
+    const data = await new Promise((ok, bad) => { const r = new FileReader(); r.onload = () => ok(r.result); r.onerror = bad; r.readAsDataURL(file); });
+    const res = await api("POST", `/api/v1/sessions/${im.for}/images`, { data });
+    im.path = res.path; im.up = false;
+  } catch (e) {
+    images = images.filter((x) => x !== im);
+    flash(e.message, true);
+  }
+  drawImages();
+}
+
+$("d-img").addEventListener("click", () => $("d-file").click());
+$("d-file").addEventListener("change", (e) => { [...e.target.files].forEach(addImage); e.target.value = ""; });
+$("d-msg").addEventListener("paste", (e) => {
+  const files = [...(e.clipboardData ? e.clipboardData.items : [])].filter((i) => i.kind === "file" && i.type.startsWith("image/")).map((i) => i.getAsFile());
+  if (files.length) { e.preventDefault(); files.forEach(addImage); }
+});
+$("d-send").addEventListener("dragover", (e) => { if ([...e.dataTransfer.types].includes("Files")) { e.preventDefault(); $("d-send").classList.add("drop"); } });
+$("d-send").addEventListener("dragleave", () => $("d-send").classList.remove("drop"));
+$("d-send").addEventListener("drop", (e) => {
+  $("d-send").classList.remove("drop");
+  const files = [...e.dataTransfer.files].filter((f) => f.type.startsWith("image/"));
+  if (files.length) { e.preventDefault(); files.forEach(addImage); }
+});
+$("d-msg").addEventListener("input", growMsg);
+
 $("d-send").addEventListener("submit", async (e) => {
   e.preventDefault();
   const input = $("d-msg");
-  const msg = input.value.trim();
-  if (!msg || !openId || sending) return;
-  // Show it straight away and clear the box; put it back if it fails.
+  const text = input.value.trim();
+  if (images.some((im) => im.up)) { flash("A picture is still being saved; send again in a moment.", true); return; }
+  const pics = images.filter((im) => im.for === openId && im.path);
+  if ((!text && !pics.length) || !openId || sending) return;
+  // The pictures' paths go with the words: Claude Code opens an image from
+  // its path, as when you drag one into its terminal.
+  const msg = [text, ...pics.map((im) => im.path)].filter(Boolean).join("\n");
   sending = true;
-  input.value = "";
-  const pending = view === "chat" ? showPending(msg) : null;
-  chatFastUntil = Date.now() + 20000;
+  input.value = ""; growMsg();
+  const sentImages = images; images = []; drawImages();
+  $("d-go").disabled = true;
+  const pending = showPending(msg);
+  chatFastUntil = Date.now() + 30000;
   try {
     const x = await api("POST", `/api/v1/sessions/${openId}/send`, { message: msg });
-    const i = sessions.findIndex((y) => y.id === x.id);
-    if (i >= 0) { sessions[i] = x; fillDrawer(); }
+    upsertSession(x);
+    fillDrawer();
     pollScreen();
     if (view === "chat") pollChat();
   } catch (err) {
     if (pending) pending.remove();
-    if (!input.value) input.value = msg;
+    if (!input.value) { input.value = text; growMsg(); }
+    images = sentImages; drawImages();
+    if (err.data && err.data.session) { upsertSession(err.data.session); fillDrawer(); render(); }
     flash(err.message, true);
   }
   sending = false;
+  $("d-go").disabled = false;
   input.focus();
 });
 
+async function pressKey(key) {
+  if (!openId) return;
+  try { const x = await api("POST", `/api/v1/sessions/${openId}/keys`, { key }); upsertSession(x); setTimeout(pollScreen, 200); }
+  catch (err) { flash(err.message, true); }
+}
+
 // While Claude has a menu open (/model, /config, a choice), the arrow keys,
-// Enter, Esc, Tab, digits and "s" in an empty prompt go straight to it, as
-// they would in your own terminal.
+// Enter, Esc, Tab, digits and "s" in an empty box go straight to it, as they
+// would in your own terminal. Tab and Shift+Tab in an empty box always do
+// (Shift+Tab switches Claude Code's permission mode).
 let menuOpen = false;
 $("d-msg").addEventListener("keydown", async (e) => {
-  if (!openId || !menuOpen || $("d-msg").value !== "" || e.metaKey || e.ctrlKey || e.altKey) return;
-  const map = { ArrowUp: "Up", ArrowDown: "Down", ArrowLeft: "Left", ArrowRight: "Right", Enter: "Enter", Escape: "Escape", Tab: "Tab", s: "s" };
-  const key = map[e.key] || (/^[1-9]$/.test(e.key) ? e.key : null);
-  if (!key) return;
-  e.preventDefault();
-  e.stopPropagation();
-  try { await api("POST", `/api/v1/sessions/${openId}/keys`, { key }); setTimeout(pollScreen, 200); } catch (err) { flash(err.message, true); }
+  if (!openId || e.isComposing || e.keyCode === 229) return;
+  const empty = $("d-msg").value === "";
+  if (e.key === "Tab" && empty && !e.metaKey && !e.ctrlKey && !e.altKey) {
+    e.preventDefault();
+    pressKey(e.shiftKey ? "BTab" : "Tab");
+    return;
+  }
+  if (menuOpen && empty && !e.metaKey && !e.ctrlKey && !e.altKey && !e.shiftKey) {
+    const map = { ArrowUp: "Up", ArrowDown: "Down", ArrowLeft: "Left", ArrowRight: "Right", Enter: "Enter", Escape: "Escape", s: "s" };
+    const key = map[e.key] || (/^[1-9]$/.test(e.key) ? e.key : null);
+    if (key) { e.preventDefault(); e.stopPropagation(); pressKey(key); return; }
+  }
+  if (e.key === "Enter" && !e.shiftKey && !e.altKey) {
+    e.preventDefault();
+    $("d-send").requestSubmit();
+  }
 });
+
+// Claude Code's permission mode, read from the bottom of its screen.
+function modeOf(screen) {
+  const tail = (screen || "").split("\n").slice(-6).join("\n");
+  if (/auto mode on/i.test(tail)) return ["Auto", "auto"];
+  if (/plan mode on/i.test(tail)) return ["Plan", "plan"];
+  if (/accept edits on/i.test(tail)) return ["Accept edits", "edits"];
+  if (/bypass(ing)? permissions on/i.test(tail)) return ["Bypass permissions", "edits"];
+  return ["Ask first", ""];
+}
+$("d-mode").addEventListener("click", () => pressKey("BTab"));
+
 $("d-attach").addEventListener("click", async () => {
   const s = sessions.find((x) => x.id === openId);
   if (!s) return;

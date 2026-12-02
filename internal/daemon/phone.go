@@ -32,6 +32,7 @@ import (
 	"github.com/yashsrivastavv/orbyte/internal/chatlog"
 	"github.com/yashsrivastavv/orbyte/internal/domain"
 	"github.com/yashsrivastavv/orbyte/internal/qr"
+	"github.com/yashsrivastavv/orbyte/internal/session"
 )
 
 const (
@@ -819,31 +820,21 @@ func (s *Server) phoneAnswer(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, err)
 		return
 	}
-	key := map[string]string{"allow": "1", "always": "2", "deny": "Escape"}[req.Choice]
-	if a := x.Asking; a != nil {
-		// A Claude Code menu: the choice is an option's number.
-		key = ""
-		if len(req.Choice) == 1 && req.Choice[0] >= '1' && int(req.Choice[0]-'0') <= len(a.Options) {
-			key = req.Choice
-		}
-		if key == "" {
-			writeJSON(w, 400, errorBody{Error: fmt.Sprintf("choose an option from 1 to %d", len(a.Options))})
+	switch c := req.Choice; {
+	case c == "allow" || c == "always" || c == "deny":
+	case len(c) == 1 && c[0] >= '1' && c[0] <= '9':
+	default:
+		writeJSON(w, 400, errorBody{Error: "choice is allow, always, deny or an option's number"})
+		return
+	}
+	if _, err := s.Sessions.Answer(r.Context(), string(x.ID), req.Choice); err != nil {
+		if errors.Is(err, session.ErrNoMenu) {
+			writeJSON(w, http.StatusConflict, errorBody{Error: x.Name + " is not waiting on you any more"})
 			return
 		}
-	}
-	if key == "" {
-		writeJSON(w, 400, errorBody{Error: "choice is allow, always or deny"})
+		writeJSON(w, http.StatusBadRequest, errorBody{Error: err.Error()})
 		return
 	}
-	if x.Status() != domain.StatusNeedsInput {
-		writeJSON(w, http.StatusConflict, errorBody{Error: x.Name + " is not waiting on you any more"})
-		return
-	}
-	if _, err := s.Sessions.Keys(r.Context(), string(x.ID), key); err != nil {
-		writeErr(w, err)
-		return
-	}
-	s.Sessions.Lifecycle.AddEvent(r.Context(), x.ID, "message", "You", "Answered from your phone: "+req.Choice)
 	writeJSON(w, 200, map[string]string{"status": "sent"})
 }
 

@@ -55,6 +55,8 @@ type typed struct {
 	sent []string
 }
 
+func (r *typed) Screen(context.Context, string) (string, error) { return "", nil }
+
 func (r *typed) Send(_ context.Context, name, text string) error {
 	r.mu.Lock()
 	defer r.mu.Unlock()

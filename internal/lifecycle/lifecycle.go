@@ -71,8 +71,22 @@ func (m Manager) ApplyHook(ctx context.Context, id domain.SessionID, a domain.Ac
 			s.Attention = attention
 		} else {
 			s.Attention = ""
+			s.Menu = nil
 		}
 		s.Activity, s.ActivityAt, s.UpdatedAt = a, now, now
+		return nil
+	})
+}
+
+// AddEventSent records a message: logged in the history, and who sent the
+// text the agent actually received.
+func (m Manager) AddEventSent(ctx context.Context, id domain.SessionID, kind, from, logged, sent string) {
+	_, _ = m.Store.Update(ctx, id, func(s *domain.Session) error {
+		s.AddEvent(kind, from, logged)
+		s.NoteSent(from, sent)
+		if logged != sent {
+			s.NoteSent(from, logged)
+		}
 		return nil
 	})
 }
@@ -320,6 +334,28 @@ func (m Manager) SetAsking(ctx context.Context, id domain.SessionID, a *domain.A
 			s.AddEvent("needs", "", s.Attention)
 		}
 		s.UpdatedAt = now
+		return nil
+	})
+}
+
+// SetMenu records the menu on screen of an agent that waits on you, or
+// clears it (nil).
+func (m Manager) SetMenu(ctx context.Context, id domain.SessionID, a *domain.Asking) (domain.Session, error) {
+	return m.Store.Update(ctx, id, func(s *domain.Session) error {
+		if a != nil && (s.Terminated || !s.Activity.NeedsInput()) {
+			a = nil
+		}
+		if a == nil && s.Menu == nil {
+			return nil
+		}
+		if a != nil && s.Menu != nil && s.Menu.Question == a.Question && strings.Join(s.Menu.Options, "\n") == strings.Join(a.Options, "\n") {
+			return nil
+		}
+		if a != nil {
+			a.At = m.now()
+		}
+		s.Menu = a
+		s.UpdatedAt = m.now()
 		return nil
 	})
 }

@@ -99,7 +99,7 @@ func (s *Server) settingsView(r *http.Request) settingsView {
 		agents[role] = st.Agent(role)
 	}
 	v.Effective = map[string]any{
-		"agents": agents, "codexModel": st.CodexModel(),
+		"agents": agents, "codexModel": st.CodexModel(), "permissionMode": st.PermissionMode(),
 		"maxAgents": st.MaxAgents(), "models": models, "autoReview": st.AutoReview(), "coreAutostart": st.CoreAutostart(), "coreLive": st.CoreLive(), "signOff": st.SignOff(), "updateCheck": st.UpdateCheck(),
 		"jira.url": st.Value("jira.url", ""), "jira.email": st.Value("jira.email", ""),
 		"jira.jql": st.Value("jira.jql", config.DefaultJQL), "jira.startStatus": st.Value("jira.startStatus", ""),

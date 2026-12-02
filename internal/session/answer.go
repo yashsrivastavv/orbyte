@@ -1,0 +1,209 @@
+package session
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"regexp"
+	"strings"
+	"time"
+
+	"github.com/yashsrivastavv/orbyte/internal/domain"
+	"github.com/yashsrivastavv/orbyte/internal/runtime/tmux"
+)
+
+// ErrNoMenu means the agent is not showing a question to answer: it was
+// answered already (in the terminal, or by an earlier click), or it moved on.
+var ErrNoMenu = errors.New("no question is open")
+
+// OpenMenu is the menu an agent shows right now and waits on, read from its
+// screen: a permission request or a choice. A numbered list in the agent's
+// own reply is not one: a real menu replaces the message box (or carries
+// Claude Code's "Enter to confirm · Esc to cancel" line).
+func OpenMenu(screen string) *domain.Asking { return openMenu(screen, false) }
+
+// openMenu with strict set needs the menu's key hints on screen: Codex draws
+// its message box differently, so a missing Claude Code box proves nothing.
+func openMenu(screen string, strict bool) *domain.Asking {
+	a := DetectMenu(screen)
+	if a == nil {
+		return nil
+	}
+	if _, composer := tmux.Composer(screen); !composer && !strict {
+		return a
+	}
+	lines := strings.Split(strings.TrimRight(screen, "\n"), "\n")
+	if len(lines) > 8 {
+		lines = lines[len(lines)-8:]
+	}
+	if menuFooter.MatchString(strings.Join(lines, "\n")) {
+		return a
+	}
+	return nil
+}
+
+var (
+	alwaysOption = regexp.MustCompile(`(?i)don'?t ask again|always|allow all|for this session|for the (rest of the )?session|remember`)
+	yesOption    = regexp.MustCompile(`(?i)^(yes|allow|approve|proceed|continue|ok)\b`)
+	noOption     = regexp.MustCompile(`(?i)^(no|deny|reject|decline|cancel)\b`)
+)
+
+// MenuKey picks the key that gives choice on menu: an option's digit
+// ("1".."9"), or allow, always or deny matched to the menu's own wording.
+// deny falls back to Esc, which every Claude Code menu takes as "no".
+func MenuKey(menu *domain.Asking, choice string) (string, string, error) {
+	if menu == nil || len(menu.Options) == 0 {
+		return "", "", ErrNoMenu
+	}
+	label := func(i int) string { return menu.Options[i] }
+	if len(choice) == 1 && choice[0] >= '1' && choice[0] <= '9' {
+		i := int(choice[0] - '1')
+		if i >= len(menu.Options) {
+			return "", "", fmt.Errorf("choose an option from 1 to %d", len(menu.Options))
+		}
+		return choice, label(i), nil
+	}
+	switch strings.ToLower(choice) {
+	case "allow", "yes":
+		for i, o := range menu.Options {
+			if yesOption.MatchString(o) && !alwaysOption.MatchString(o) {
+				return fmt.Sprint(i + 1), label(i), nil
+			}
+		}
+		return "1", label(0), nil
+	case "always":
+		for i, o := range menu.Options {
+			if alwaysOption.MatchString(o) && !noOption.MatchString(o) {
+				return fmt.Sprint(i + 1), label(i), nil
+			}
+		}
+		return "", "", errors.New("this question has no \"always\" option: choose Allow or Deny")
+	case "deny", "no":
+		for i, o := range menu.Options {
+			if noOption.MatchString(o) {
+				return fmt.Sprint(i + 1), label(i), nil
+			}
+		}
+		return "Escape", "No (Esc)", nil
+	}
+	return "", "", fmt.Errorf("answer with allow, always, deny or an option's number, not %q", choice)
+}
+
+// Answer answers the menu an agent shows: it reads the screen first, so a
+// click on a question that is already gone never ends up typed into the
+// agent's message box, and the key matches this menu's own options.
+func (m Manager) Answer(ctx context.Context, ref, choice string) (domain.Session, error) {
+	s, err := m.Resolve(ctx, ref)
+	if err != nil {
+		return domain.Session{}, err
+	}
+	if s.Terminated || s.Activity == domain.ActivityExited || m.Runtime == nil {
+		return s, fmt.Errorf("%s is no longer running", s.Name)
+	}
+	screen, err := m.Runtime.Screen(ctx, s.Runtime)
+	if err != nil {
+		return s, err
+	}
+	menu := openMenu(screen, s.IsCodex())
+	if menu == nil {
+		// Nothing to answer: say so, and stop showing the buttons.
+		m.settleMenu(ctx, s.ID, "")
+		cur, _ := m.Store.Get(ctx, s.ID)
+		return cur, fmt.Errorf("%w: %s is not asking anything right now (it may have been answered in its terminal)", ErrNoMenu, s.Name)
+	}
+	key, label, err := MenuKey(menu, choice)
+	if err != nil {
+		return s, err
+	}
+	if err := m.Runtime.Keys(ctx, s.Runtime, key); err != nil {
+		return s, err
+	}
+	m.Lifecycle.AddEvent(ctx, s.ID, "answer", "You", "Answered “"+menu.Question+"”: "+label)
+	_, _ = m.Lifecycle.SetMenu(ctx, s.ID, nil)
+	// Look again shortly: another request may follow (several tools in a
+	// row), or the agent is back at work.
+	go func(id domain.SessionID, denied bool) {
+		bg := context.WithoutCancel(ctx)
+		for _, wait := range []time.Duration{500 * time.Millisecond, 1200 * time.Millisecond} {
+			time.Sleep(wait)
+			kind := ""
+			if denied {
+				kind = "denied"
+			}
+			if m.settleMenu(bg, id, kind) {
+				return
+			}
+		}
+	}(s.ID, key == "Escape" || noOption.MatchString(label))
+	cur, err := m.Store.Get(ctx, s.ID)
+	return cur, err
+}
+
+// settleMenu reads the agent's screen and records what it shows: a new menu
+// (it keeps waiting on you), or none (it went back to work, or after a "no"
+// it waits for your next message). It reports whether it found a menu.
+func (m Manager) settleMenu(ctx context.Context, id domain.SessionID, after string) bool {
+	s, err := m.Store.Get(ctx, id)
+	if err != nil || s.Terminated {
+		return false
+	}
+	screen, err := m.Runtime.Screen(ctx, s.Runtime)
+	if err != nil {
+		return false
+	}
+	if menu := openMenu(screen, s.IsCodex()); menu != nil {
+		if s.Asking != nil {
+			_, _ = m.Lifecycle.SetAsking(ctx, id, menu)
+			return true
+		}
+		if !s.Activity.NeedsInput() {
+			_, _ = m.Lifecycle.ApplyHook(ctx, id, domain.ActivityBlocked, menu.Question)
+		}
+		_, _ = m.Lifecycle.SetMenu(ctx, id, menu)
+		return true
+	}
+	if s.Asking != nil {
+		_, _ = m.Lifecycle.SetAsking(ctx, id, nil)
+	}
+	if s.Activity == domain.ActivityBlocked {
+		// The question is gone. After a "no" Claude stops and waits for
+		// you to say what to do instead; otherwise it is running the tool.
+		next := domain.ActivityActive
+		if after == "denied" {
+			next = domain.ActivityIdle
+		}
+		_, _ = m.Lifecycle.ApplyHook(ctx, id, next, "")
+	}
+	_, _ = m.Lifecycle.SetMenu(ctx, id, nil)
+	return false
+}
+
+// WatchMenu records the menu of an agent that waits on you, so the buttons
+// you see are the ones on its screen. Called when a permission request
+// arrives and on every check.
+func (m Manager) WatchMenu(ctx context.Context, s domain.Session) {
+	if s.Terminated || s.Asking != nil || s.Activity != domain.ActivityBlocked {
+		if s.Menu != nil && !s.Activity.NeedsInput() {
+			_, _ = m.Lifecycle.SetMenu(ctx, s.ID, nil)
+		}
+		return
+	}
+	screen, err := m.Runtime.Screen(ctx, s.Runtime)
+	if err != nil {
+		return
+	}
+	_, _ = m.Lifecycle.SetMenu(ctx, s.ID, openMenu(screen, s.IsCodex()))
+}
+
+// menuInTheWay reports a menu that would swallow a typed message: Enter
+// would pick its highlighted option instead of sending your words.
+func (m Manager) menuInTheWay(ctx context.Context, s domain.Session) *domain.Asking {
+	if m.Runtime == nil {
+		return nil
+	}
+	screen, err := m.Runtime.Screen(ctx, s.Runtime)
+	if err != nil {
+		return nil
+	}
+	return openMenu(screen, s.IsCodex())
+}

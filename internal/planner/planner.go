@@ -15,6 +15,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/yashsrivastavv/orbyte/internal/domain"
@@ -95,6 +96,23 @@ func (m Manager) Start(ctx context.Context, req StartRequest) (domain.Plan, erro
 	key := strings.ToUpper(strings.TrimSpace(req.Key))
 	if key == "" {
 		key = newKey()
+	}
+	if !req.Force {
+		// Do not plan work an agent is already doing, or plan it twice.
+		if all, err := m.Store.List(ctx); err == nil {
+			for _, x := range all {
+				if x.Role == domain.RoleDev && strings.EqualFold(x.Mission, key) && !x.Terminated && !x.Archived && x.Activity != domain.ActivityExited {
+					return domain.Plan{}, fmt.Errorf("%s is already working on %s: send it the request instead, or plan again with --force", x.Name, key)
+				}
+			}
+		}
+		if plans, err := m.Store.ListPlans(ctx); err == nil {
+			for _, p := range plans {
+				if p.Key == key && (p.Status == domain.PlanDrafting || p.Status == domain.PlanProposed || p.Status == domain.PlanApproved) {
+					return domain.Plan{}, fmt.Errorf("plan %s is already %s: open it instead of planning again", key, p.Status)
+				}
+			}
+		}
 	}
 	if err := os.MkdirAll(m.PlanDir, 0o700); err != nil {
 		return domain.Plan{}, err
@@ -208,21 +226,29 @@ You are in a checkout of %s. If the ticket is about a different repository, do n
 it here: write no plan, change nothing, and say in one line which repository it needs. The user
 will plan it again in the right checkout.
 
-Read the relevant code in this repository, then break the work into 1 to %d tasks:
+Read the relevant code in this repository, then plan the work as 1 to %d tasks:
 - role "dev": implements a change on its own branch and opens a PR.
 - role "qa": tests a dev task's branch and reports failures to that dev agent. Must depend on a dev task.
 - role "review": reviews a dev task's branch and reports findings to that dev agent. Must depend on a dev task.
-Prefer one dev task per independent change. Each prompt must stand on its own: name the files,
-the expected behaviour and how to verify it.%s
+
+One ticket or story is ONE dev task, done end to end by one agent: its code, tests and
+docs together, in one PR. Do not split a story into layers or steps (backend, frontend,
+migration, tests) for different agents. Use more than one dev task only when the ticket
+plainly asks for separate changes that could each ship on their own. Then add at most one
+qa task and one review task per dev task.
+
+The dev prompt must stand on its own: name the files, the expected behaviour and how to verify it.%s
 
 Write the plan as JSON to %s, exactly in this shape:
 {
   "summary": "one or two sentences: what will change and why",
+  "changes": ["what the code will do differently, one short line each, at most 6, e.g. 'Payout webhooks ignore a delivery id they have seen'"],
   "tasks": [
     {"id": "t1", "role": "dev", "title": "short title", "prompt": "full instructions", "dependsOn": []},
     {"id": "t2", "role": "qa", "title": "short title", "prompt": "what to test", "dependsOn": ["t1"]}
   ]
 }
+"changes" is what the user reads to approve the plan: the end result, not your steps.
 
 Then run: orbyte plan submit %s
 If it reports a problem, fix the file and submit again. After it is accepted, wait: the user will
@@ -232,6 +258,7 @@ approve it, or send you feedback to revise the plan and submit again.`, key, tic
 // submission is what Core writes.
 type submission struct {
 	Summary string            `json:"summary"`
+	Changes []string          `json:"changes"`
 	Tasks   []domain.PlanTask `json:"tasks"`
 }
 
@@ -267,6 +294,12 @@ func (m Manager) Submit(ctx context.Context, coreID domain.SessionID, raw []byte
 		}
 		now := time.Now()
 		p.Summary, p.Tasks, p.Status, p.ProposedAt, p.UpdatedAt = strings.TrimSpace(sub.Summary), sub.Tasks, domain.PlanProposed, &now, now
+		p.Changes = nil
+		for _, c := range sub.Changes {
+			if c = strings.TrimSpace(c); c != "" && len(p.Changes) < 8 {
+				p.Changes = append(p.Changes, c)
+			}
+		}
 		return nil
 	})
 }
@@ -320,7 +353,7 @@ func (m Manager) Revise(ctx context.Context, key, feedback string) (domain.Plan,
 		return p, fmt.Errorf("plan %s is %s and can no longer be revised", p.Key, p.Status)
 	}
 	msg := fmt.Sprintf("The user asked for changes to plan %s:\n%s\n\nRevise %s and run: orbyte plan submit %s", p.Key, feedback, m.PlanFile(p.Key), m.PlanFile(p.Key))
-	if _, err := m.Sessions.Send(ctx, string(p.Core), msg); err != nil {
+	if _, err := m.Sessions.SendLogged(ctx, string(p.Core), "You", msg, "Asked for changes to the plan: "+feedback); err != nil {
 		return p, fmt.Errorf("could not reach Core: %w", err)
 	}
 	return m.Store.UpdatePlan(ctx, p.Key, func(x *domain.Plan) error {
@@ -344,9 +377,15 @@ func (m Manager) Cancel(ctx context.Context, key string) (domain.Plan, error) {
 	return p, err
 }
 
+// advanceMu makes advancing plans one at a time: the daemon's timer and an
+// approval can both advance, and a task must start exactly once.
+var advanceMu sync.Mutex
+
 // Advance updates running tasks from their sessions and starts tasks whose
 // dependencies are done. The daemon calls it every few seconds.
 func (m Manager) Advance(ctx context.Context) {
+	advanceMu.Lock()
+	defer advanceMu.Unlock()
 	plans, err := m.Store.ListPlans(ctx)
 	if err != nil {
 		return
@@ -507,6 +546,15 @@ func (m Manager) startTask(ctx context.Context, p domain.Plan, t domain.PlanTask
 	dep := p.Task(domain.DevDependency(p.Tasks, t))
 	if dep == nil || dep.Session == "" {
 		return domain.Session{}, errors.New("its dev task has no agent")
+	}
+	// A checker already on that work (you started one when approving) does
+	// this task: never a second QA or Review agent for the same change.
+	if all, err := m.Store.List(ctx); err == nil {
+		for _, c := range all {
+			if c.ReviewOf == dep.Session && c.Role == t.Role && !c.Terminated && !c.Archived && c.Activity != domain.ActivityExited {
+				return c, nil
+			}
+		}
 	}
 	return m.Sessions.Handoff(ctx, string(dep.Session), t.Role, "", "", t.Title+"\n"+t.Prompt)
 }

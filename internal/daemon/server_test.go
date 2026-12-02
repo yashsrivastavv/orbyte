@@ -140,8 +140,9 @@ func TestCrewFlowEndToEnd(t *testing.T) {
 	if _, err := c.Keys(ctx, "forge", "rm -rf"); err == nil {
 		t.Fatal("arbitrary keys must be refused")
 	}
-	if _, err := c.Keys(ctx, "forge", "1"); err != nil {
-		t.Fatal(err)
+	// No menu is on its screen: a digit would only be typed into its box.
+	if _, err := c.Keys(ctx, "forge", "1"); err == nil || !strings.Contains(err.Error(), "not asking anything") {
+		t.Fatalf("digit with no menu: %v", err)
 	}
 
 	// Switching model restarts the agent with its conversation kept.

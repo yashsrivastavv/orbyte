@@ -32,7 +32,14 @@ type LaunchConfig struct {
 	// and, with Prompt, sends Prompt into it (used to bring Core back with
 	// what it knew).
 	Resume string
+	// Mode is Claude Code's permission mode for this session: default,
+	// acceptEdits, auto, plan. Empty leaves Claude's own starting mode.
+	Mode string
 }
+
+// Modes Orbyte can start Claude Code in. auto lets Claude decide on
+// permissions with its safeguards, where your account offers it.
+var Modes = map[string]bool{"default": true, "acceptEdits": true, "auto": true, "plan": true}
 
 // resumeID is the shape of a Claude Code session id (a transcript's file name).
 var resumeID = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9-]{7,63}$`)
@@ -82,6 +89,9 @@ func (a Adapter) LaunchCommand(cfg LaunchConfig) []string {
 	}
 	if cfg.Model != "" && cfg.Model != "default" && ValidModel(cfg.Model) == nil {
 		argv = append(argv, "--model", cfg.Model)
+	}
+	if Modes[cfg.Mode] {
+		argv = append(argv, "--permission-mode", cfg.Mode)
 	}
 	if cfg.Continue {
 		return append(argv, "--continue")

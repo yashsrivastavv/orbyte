@@ -57,7 +57,9 @@ func TestChatViewReadsTheTranscript(t *testing.T) {
 	if err != nil || len(got.Items) != 4 {
 		t.Fatalf("chat %+v %v", got, err)
 	}
-	for i, from := range map[int]string{0: "Plan P-1", 2: "Lens", 3: "You"} {
+	// "looks good, ship it" was not sent through Orbyte: it was typed in the
+	// agent's own terminal, and is never put in your mouth.
+	for i, from := range map[int]string{0: "Plan P-1", 2: "Lens", 3: "Terminal"} {
 		if got.Items[i].From != from {
 			t.Fatalf("item %d from %q, want %q", i, got.Items[i].From, from)
 		}

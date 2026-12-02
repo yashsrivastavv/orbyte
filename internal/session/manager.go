@@ -99,6 +99,8 @@ type SpawnRequest struct {
 	Model string
 	// Agent picks the coding CLI: "claude" or "codex"; empty uses Settings.
 	Agent string
+	// Again starts a Dev agent on a ticket another live Dev agent already has.
+	Again bool
 }
 
 // Resolve finds a session by id, or by name among sessions that are not terminated.
@@ -158,6 +160,15 @@ func (m Manager) Spawn(ctx context.Context, req SpawnRequest) (domain.Session, e
 		}
 		if role != domain.RoleCore && live >= max {
 			return domain.Session{}, fmt.Errorf("%d worker agents are already running (the limit is %d, ORBYTE_MAX_AGENTS=%d); stop one with `orbyte kill` first, or raise the limit in Settings", live, max, max)
+		}
+	}
+	// One ticket, one Dev agent: a second one for the same ticket is almost
+	// always a mistake (a plan and a direct start, or a repeated request).
+	if role == domain.RoleDev && strings.TrimSpace(req.Mission) != "" && !req.Again && !strings.HasPrefix(req.By, "Plan ") {
+		for _, s := range all {
+			if s.Role == domain.RoleDev && strings.EqualFold(s.Mission, req.Mission) && !s.Terminated && !s.Archived && s.Activity != domain.ActivityExited {
+				return domain.Session{}, fmt.Errorf("%w: %s is already working on %s. Send it the request (orbyte send %s \"...\"), or start another anyway with --force", ErrSameTicket, s.Name, s.Mission, s.Name)
+			}
 		}
 	}
 	name := domain.NextName(role, all)
@@ -224,7 +235,7 @@ func (m Manager) Spawn(ctx context.Context, req SpawnRequest) (domain.Session, e
 		if err := claudecode.InstallHooks(wt.Path, m.OrbyteBin); err != nil {
 			return fail("install hooks", err)
 		}
-		argv = m.Agent.LaunchCommand(claudecode.LaunchConfig{Name: name, Role: role, Prompt: req.Prompt, Model: rec.Model})
+		argv = m.Agent.LaunchCommand(claudecode.LaunchConfig{Name: name, Role: role, Prompt: req.Prompt, Model: rec.Model, Mode: m.mode(role)})
 		m.trust(ctx, id, wt.Path)
 	}
 	if err := m.Runtime.Create(ctx, rec.Runtime, wt.Path, env, argv); err != nil {
@@ -281,15 +292,26 @@ func (m Manager) SendLogged(ctx context.Context, ref, from, text, logged string)
 	if strings.TrimSpace(text) == "" {
 		return s, errors.New("message is empty")
 	}
+	if menu := m.menuInTheWay(ctx, s); menu != nil {
+		// Enter would pick the menu's highlighted option instead of sending.
+		_, _ = m.Lifecycle.SetMenu(ctx, s.ID, menu)
+		return s, fmt.Errorf("%w: %s is waiting for an answer to “%s”. Answer it first, then send your message", ErrMenuOpen, s.Name, menu.Question)
+	}
 	if err := m.Runtime.Send(ctx, s.Runtime, text); err != nil {
 		return s, err
 	}
 	if from == "" {
 		from = "You"
 	}
-	m.Lifecycle.AddEvent(ctx, s.ID, "message", from, logged)
+	m.Lifecycle.AddEventSent(ctx, s.ID, "message", from, logged, text)
 	return m.Store.Get(ctx, s.ID)
 }
+
+// ErrSameTicket means a Dev agent already works on the ticket.
+var ErrSameTicket = errors.New("this ticket already has a Dev agent")
+
+// ErrMenuOpen means a message could not be typed: the agent shows a menu.
+var ErrMenuOpen = errors.New("a question is open")
 
 // Keys answers a permission or choice menu in the agent's terminal.
 func (m Manager) Keys(ctx context.Context, ref, key string) (domain.Session, error) {
@@ -299,6 +321,11 @@ func (m Manager) Keys(ctx context.Context, ref, key string) (domain.Session, err
 	}
 	if s.Terminated || s.Activity == domain.ActivityExited {
 		return s, fmt.Errorf("%s is no longer running", s.Name)
+	}
+	if len(key) == 1 && key[0] >= '1' && key[0] <= '9' {
+		// A digit only answers a menu; with none open it would be typed into
+		// the message box.
+		return m.Answer(ctx, ref, key)
 	}
 	if err := m.Runtime.Keys(ctx, s.Runtime, key); err != nil {
 		return s, err
@@ -389,6 +416,7 @@ func (m Manager) Probe(ctx context.Context, s domain.Session) {
 	_, _ = m.Lifecycle.ApplyProbe(ctx, s.ID, result)
 	if result == lifecycle.ProbeAlive {
 		m.watchStartup(ctx, s)
+		m.WatchMenu(ctx, s)
 	}
 }
 
@@ -728,6 +756,8 @@ Do not run broad searches of the whole disk (find /, find ~): look only in the r
 Do not approve plans, merge, or stop agents unless the user asked you to. When a Dev agent finishes, the user signs off
 its changes before QA or Review (status sign_off): never approve that for them; point them to it.
 
+One story or ticket is one Dev agent: start it with orbyte spawn, or with orbyte plan start when the user asks for a
+plan, never both for the same work, and never split one story across several Dev agents (backend, frontend, tests).
 Before you start work, check whether it was done or started before: run orbyte ls --all --json and look for the same
 ticket, branch, PR or task. If an agent has it, read its history (orbyte history <name>). If it is still running, send
 the request to that agent with orbyte send instead of starting another. If it has stopped, start a new agent and put
@@ -849,6 +879,15 @@ func (m Manager) modelFor(role domain.Role, requested string) string {
 	return m.Models[""]
 }
 
+// mode is the permission mode a Claude Code worker starts in. Core keeps
+// Claude's own mode: it plans and coordinates, it does not edit code.
+func (m Manager) mode(role domain.Role) string {
+	if role == domain.RoleCore || m.Settings == nil {
+		return ""
+	}
+	return m.Settings.PermissionMode()
+}
+
 // agentFor picks the coding CLI for a new worker: the request's choice, else
 // the role's setting. Core always runs on Claude Code.
 func (m Manager) agentFor(role domain.Role, requested string) string {
@@ -938,7 +977,7 @@ func (m Manager) SetModel(ctx context.Context, ref, model string, force bool) (d
 	if s.IsCodex() {
 		argv = m.codexLaunch(ctx, s, codex.LaunchConfig{Name: s.Name, Role: s.Role, Model: model, Continue: true})
 	} else {
-		argv = m.Agent.LaunchCommand(claudecode.LaunchConfig{Name: s.Name, Role: s.Role, Model: model, Continue: true})
+		argv = m.Agent.LaunchCommand(claudecode.LaunchConfig{Name: s.Name, Role: s.Role, Model: model, Continue: true, Mode: m.mode(s.Role)})
 		m.trust(ctx, s.ID, s.Worktree)
 	}
 	if err := m.Runtime.Create(ctx, s.Runtime, s.Worktree, env, argv); err != nil {

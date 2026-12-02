@@ -29,9 +29,13 @@ type File struct {
 	// "claude" (the default) or "codex". Core always runs on Claude Code.
 	Agents map[string]string `json:"agents,omitempty"`
 	// CodexModel is the model Codex agents start with ("" = Codex's default).
-	CodexModel    string `json:"codexModel,omitempty"`
-	AutoReview    *bool  `json:"autoReview,omitempty"`
-	CoreAutostart *bool  `json:"coreAutostart,omitempty"`
+	CodexModel string `json:"codexModel,omitempty"`
+	// PermissionMode is the mode Claude Code workers start in: default
+	// (asks you), acceptEdits, auto (Claude decides, with safeguards) or
+	// plan. "" keeps Claude Code's own starting mode.
+	PermissionMode string `json:"permissionMode,omitempty"`
+	AutoReview     *bool  `json:"autoReview,omitempty"`
+	CoreAutostart  *bool  `json:"coreAutostart,omitempty"`
 	// CoreLive types crew updates into Core's chat as they happen. Off: Core
 	// gets what changed with your next message to it.
 	CoreLive *bool `json:"coreLive,omitempty"`
@@ -105,6 +109,7 @@ var Env = map[string]string{
 	"agent.qa":          "ORBYTE_AGENT_QA",
 	"agent.review":      "ORBYTE_AGENT_REVIEW",
 	"codexModel":        "ORBYTE_CODEX_MODEL",
+	"permissionMode":    "ORBYTE_PERMISSION_MODE",
 	"autoReview":        "ORBYTE_AUTO_REVIEW",
 	"coreAutostart":     "ORBYTE_CORE",
 	"coreLive":          "ORBYTE_CORE_LIVE",
@@ -267,6 +272,11 @@ func (f File) Validate() error {
 	if err := validModel(f.CodexModel); err != nil {
 		return err
 	}
+	switch f.PermissionMode {
+	case "", "default", "acceptEdits", "auto", "plan":
+	default:
+		return fmt.Errorf("unknown permission mode %q (default, acceptEdits, auto or plan)", f.PermissionMode)
+	}
 	if a := f.Remote.Addr; a != "" {
 		host, port, err := net.SplitHostPort(a)
 		if err != nil || port == "" {
@@ -387,6 +397,19 @@ func (st *Store) Agent(role string) string {
 		return "codex"
 	}
 	return "claude"
+}
+
+// PermissionMode is the mode Claude Code workers start in ("" = Claude's own).
+func (st *Store) PermissionMode() string {
+	v, ok := st.env("permissionMode")
+	if !ok {
+		v = st.File().PermissionMode
+	}
+	switch v {
+	case "default", "acceptEdits", "auto", "plan":
+		return v
+	}
+	return ""
 }
 
 // CodexModel is the model Codex agents start with ("" = Codex's default).

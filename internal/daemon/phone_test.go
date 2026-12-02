@@ -305,8 +305,8 @@ func TestStartupMenuNeedsYou(t *testing.T) {
 	if item["kind"] != "choice" || item["text"] != "Do you trust the files in this folder?" || len(item["options"].([]any)) != 2 {
 		t.Fatalf("phone item %v", item)
 	}
-	if code, _ := phoneDo(t, phone, "POST", phoneSrv.URL+"/api/missions/"+string(forge.ID)+"/answer", map[string]string{"choice": "allow"}, nil); code != 400 {
-		t.Fatalf("a menu takes an option number, got %d", code)
+	if code, _ := phoneDo(t, phone, "POST", phoneSrv.URL+"/api/missions/"+string(forge.ID)+"/answer", map[string]string{"choice": "always"}, nil); code != 400 {
+		t.Fatalf("this menu has no always option, got %d", code)
 	}
 	if code, out := phoneDo(t, phone, "POST", phoneSrv.URL+"/api/missions/"+string(forge.ID)+"/answer", map[string]string{"choice": "1"}, nil); code != 200 {
 		t.Fatalf("answer: %d %v", code, out)
@@ -327,7 +327,7 @@ func TestStartupMenuNeedsYou(t *testing.T) {
 	}
 	found := false
 	for _, e := range s.Events {
-		found = found || e.Text == "Answered Claude Code: Yes, proceed"
+		found = found || e.Text == "Answered “Do you trust the files in this folder?”: Yes, proceed"
 	}
 	if !found {
 		t.Fatalf("answer not in the history: %+v", s.Events)

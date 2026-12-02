@@ -112,12 +112,17 @@ func (s *Server) chatRoutes(mux *http.ServeMux) {
 func senders(items []chatlog.Item, x domain.Session) {
 	byText := map[string]string{}
 	startedBy := "Orbyte"
+	for _, sb := range x.Sent {
+		byText[sb.Key] = sb.From
+	}
 	for _, e := range x.Events {
 		if e.Kind == "spawn" && e.From != "" {
 			startedBy = e.From
 		}
-		if e.Text != "" && e.From != "" {
-			byText[chatKey(e.Text)] = e.From
+		if e.Text != "" && e.From != "" && e.Kind == "message" {
+			if _, ok := byText[chatKey(e.Text)]; !ok {
+				byText[chatKey(e.Text)] = e.From
+			}
 		}
 	}
 	for i := range items {
@@ -143,15 +148,10 @@ func senders(items []chatlog.Item, x domain.Session) {
 		case byText[key] != "":
 			it.From = byText[key]
 		default:
-			it.From = "You"
+			// Not sent through Orbyte: typed in the agent's own terminal.
+			it.From = "Terminal"
 		}
 	}
 }
 
-func chatKey(s string) string {
-	s = strings.Join(strings.Fields(s), " ")
-	if len(s) > 160 {
-		s = s[:160]
-	}
-	return s
-}
+func chatKey(s string) string { return domain.SentKey(s) }

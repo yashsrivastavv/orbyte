@@ -178,6 +178,12 @@ func (c Client) Keys(ctx context.Context, ref, key string) (daemon.SessionDTO, e
 	return out, c.do(ctx, "POST", "/api/v1/sessions/"+esc(ref)+"/keys", map[string]string{"key": key}, &out)
 }
 
+// Answer answers the menu on an agent's screen: allow, always, deny or an
+// option's number. It fails when the agent is not asking anything.
+func (c Client) Answer(ctx context.Context, ref, choice string) error {
+	return c.do(ctx, "POST", "/api/v1/sessions/"+esc(ref)+"/answer", map[string]string{"choice": choice}, nil)
+}
+
 // KillResponse mirrors the daemon's kill response.
 type KillResponse struct {
 	Session         daemon.SessionDTO `json:"session"`

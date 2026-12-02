@@ -35,6 +35,8 @@ type Item struct {
 	From string `json:"from,omitempty"`
 	// Task marks the agent's first message: the task it was started with.
 	Task bool `json:"task,omitempty"`
+	// Images is how many pictures came with a message.
+	Images int `json:"images,omitempty"`
 	// Updates is what Orbyte told Core about the crew along with this
 	// message; the chat shows it as one collapsed line. Filled in by the daemon.
 	Updates []string `json:"updates,omitempty"`
@@ -192,18 +194,27 @@ func (l *Log) line(raw []byte) {
 		if json.Unmarshal(e.Message.Content, &blocks) != nil {
 			return
 		}
+		before, images := len(l.items), 0
 		for _, b := range blocks {
 			switch b.Type {
 			case "text":
 				l.userText(b.Text, e.Timestamp)
 			case "image":
-				l.add(Item{Kind: "user", Text: "[image]", At: e.Timestamp})
+				images++
 			case "tool_result":
 				if i, ok := l.tools[b.ToolUseID]; ok {
 					l.items[i].Result = clip(resultText(b.Content), maxResult)
 					l.items[i].Error = b.IsError
 					l.items[i].Done = true
 				}
+			}
+		}
+		if images > 0 {
+			// Pictures go with the words sent alongside them.
+			if n := len(l.items); n > before && l.items[n-1].Kind == "user" {
+				l.items[n-1].Images += images
+			} else {
+				l.add(Item{Kind: "user", At: e.Timestamp, Images: images})
 			}
 		}
 	case "assistant":
