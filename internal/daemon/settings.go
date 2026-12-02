@@ -276,6 +276,9 @@ func (s *Server) connectionIssues(ctx context.Context) []ConnectionIssue {
 			}
 		}
 	}
+	// Only when no code host is connected at all: with GitHub or GitLab
+	// signed in, a missing second one is not an error worth a banner.
+	anyHost := s.Connections.GitHub.Connected || s.Connections.GitLab.Connected
 	var out []ConnectionIssue
 	add := func(svc, name string, connected bool) {
 		if repos[svc] == nil {
@@ -288,16 +291,16 @@ func (s *Server) connectionIssues(ctx context.Context) []ConnectionIssue {
 		sort.Strings(names)
 		kind := map[string]string{"gitlab": "merge requests", "github": "pull requests"}[svc]
 		switch {
-		case !connected:
+		case !connected && !anyHost:
 			out = append(out, ConnectionIssue{Service: svc, Repos: names,
-				Text: fmt.Sprintf("%s isn't connected: no token is set, so Orbyte can't open or watch %s for %s.", name, kind, strings.Join(names, ", "))})
+				Text: fmt.Sprintf("No code host is connected: Orbyte can't open or watch %s for %s. Connect %s (or GitHub).", kind, strings.Join(names, ", "), name)})
 		case rejected[svc] != "":
 			out = append(out, ConnectionIssue{Service: svc, Repos: names, Text: rejected[svc]})
 		}
 	}
 	add("gitlab", "GitLab", s.Connections.GitLab.Connected)
 	add("github", "GitHub", s.Connections.GitHub.Connected)
-	if len(out) == 0 {
+	if len(out) == 0 && !anyHost {
 		// A host Orbyte could not place (a self-hosted GitLab under another
 		// name): still say which one has no sign-in.
 		var hosts []string
@@ -316,7 +319,7 @@ func (s *Server) connectionIssues(ctx context.Context) []ConnectionIssue {
 				svc = "github"
 			}
 			out = append(out, ConnectionIssue{Service: svc, Repos: names,
-				Text: fmt.Sprintf("No sign-in for %s, so Orbyte can't open or watch pull requests for %s. For a self-hosted GitLab, set its address and a token.", h, strings.Join(names, ", "))})
+				Text: fmt.Sprintf("No code host is connected: no sign-in for %s, so Orbyte can't open or watch pull requests for %s. For a self-hosted GitLab, set its address and a token.", h, strings.Join(names, ", "))})
 		}
 	}
 	return out
