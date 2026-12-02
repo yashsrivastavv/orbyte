@@ -1,0 +1,8 @@
+blank_issues_enabled: true
+contact_links:
+  - name: Docs
+    url: https://getorbyte.dev/docs/
+    about: Installation, setup and guides.
+  - name: Beta testing guide
+    url: https://getorbyte.dev/beta/
+    about: What to try and what to include in a report.

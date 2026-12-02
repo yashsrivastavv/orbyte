@@ -1,0 +1,21 @@
+name: Idea or request
+description: Something Orbyte should do, or do differently.
+title: "[Idea] "
+labels: ["enhancement", "beta"]
+body:
+  - type: textarea
+    id: problem
+    attributes:
+      label: What are you trying to do
+      description: The job or the moment where Orbyte got in the way or fell short.
+    validations:
+      required: true
+  - type: textarea
+    id: idea
+    attributes:
+      label: What would help
+      description: How you'd like it to work. Rough is fine.
+  - type: textarea
+    id: now
+    attributes:
+      label: What you do today instead
