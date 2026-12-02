@@ -1,0 +1,92 @@
+name: Bug report
+description: Something broke or did not do what you expected.
+title: "[Bug] "
+labels: ["bug", "beta"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for testing Orbyte. A short report with the steps is plenty.
+        Please remove tokens, private repo names and code you can't share before you paste logs.
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened
+      description: What you did, what you expected, and what happened instead.
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to reproduce
+      placeholder: |
+        1. Imported PAY-142 from Jira
+        2. Approved the plan
+        3. ...
+  - type: dropdown
+    id: area
+    attributes:
+      label: Where
+      options:
+        - Install or setup
+        - Mission board (desktop app or browser)
+        - Core and planning
+        - Agents (Dev, QA, Review)
+        - Sign-off
+        - Pull requests and CI
+        - Jira
+        - Codex
+        - iPhone app
+        - Android app
+        - Notifications
+        - Usage
+        - Updates
+        - CLI
+        - Other
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: Orbyte version
+      description: Run `orbyte version`, or see Settings › Updates.
+      placeholder: v0.3.6
+    validations:
+      required: true
+  - type: dropdown
+    id: os
+    attributes:
+      label: Computer
+      options:
+        - macOS (Apple silicon)
+        - macOS (Intel)
+        - Debian or Ubuntu
+        - Other Linux
+    validations:
+      required: true
+  - type: dropdown
+    id: install
+    attributes:
+      label: Installed with
+      options:
+        - One-line installer (install.sh)
+        - Orbyte.dmg
+        - .deb
+        - .tar.gz
+        - Built from source
+  - type: input
+    id: agents
+    attributes:
+      label: Agents
+      description: Claude Code, Codex or both, with versions if you know them (`claude --version`, `codex --version`).
+  - type: textarea
+    id: logs
+    attributes:
+      label: Logs
+      description: The last lines of `~/.orbyte/daemon.log` (or `~/.orbyte/app-daemon.log` for the desktop app).
+      render: text
+  - type: textarea
+    id: shots
+    attributes:
+      label: Screenshots or video
+      description: Drag them in here.
