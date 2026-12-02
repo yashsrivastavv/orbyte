@@ -602,6 +602,23 @@ func (m Manager) Handoff(ctx context.Context, devRef string, role domain.Role, n
 }
 
 // Screen returns the recent text of the agent's terminal.
+// SuggestedDraft reports whether the text in the agent's message box is a
+// greyed-out suggestion from Claude Code, not something anyone typed.
+func (m Manager) SuggestedDraft(ctx context.Context, ref string) bool {
+	st, ok := m.Runtime.(interface {
+		StyledScreen(ctx context.Context, name string) (string, error)
+	})
+	if !ok {
+		return false
+	}
+	s, err := m.Resolve(ctx, ref)
+	if err != nil || s.Terminated || s.Runtime == "" {
+		return false
+	}
+	styled, err := st.StyledScreen(ctx, s.Runtime)
+	return err == nil && tmux.SuggestedDraft(styled)
+}
+
 func (m Manager) Screen(ctx context.Context, ref string) (string, error) {
 	s, err := m.Resolve(ctx, ref)
 	if err != nil {

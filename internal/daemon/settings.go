@@ -1,11 +1,15 @@
 package daemon
 
 import (
+	"context"
 	"errors"
+	"fmt"
 	"net/http"
+	"net/url"
 	"path/filepath"
 	"sort"
 	"strconv"
+	"strings"
 
 	"github.com/yashsrivastavv/orbyte/internal/config"
 	"github.com/yashsrivastavv/orbyte/internal/settings"
@@ -218,4 +222,117 @@ func jiraHint(err error) string {
 		return "Nothing found at that site (404). Use your Atlassian address, like https://yourco.atlassian.net."
 	}
 	return err.Error()
+}
+
+// ConnectionIssue is a missing or broken sign-in that stops Orbyte from
+// doing something for the crew right now, for the board's banner.
+type ConnectionIssue struct {
+	Service string   `json:"service"` // github, gitlab
+	Text    string   `json:"text"`
+	Repos   []string `json:"repos"`
+}
+
+// connectionIssues names code hosts the crew's repositories are on that
+// Orbyte has no sign-in for (or whose sign-in was rejected).
+func (s *Server) connectionIssues(ctx context.Context) []ConnectionIssue {
+	all, err := s.Sessions.Store.List(ctx)
+	if err != nil {
+		return nil
+	}
+	glHost := "gitlab.com"
+	if u, err := url.Parse(s.Connections.GitLab.URL); err == nil && u.Hostname() != "" {
+		glHost = u.Hostname()
+	}
+	repos := map[string]map[string]bool{}
+	rejected := map[string]string{}
+	unknown := map[string]map[string]bool{} // hosts with no sign-in, by what the PR watcher saw
+	for _, x := range all {
+		if x.Terminated || x.Archived || x.RemoteURL == "" {
+			continue
+		}
+		host := remoteHost(x.RemoteURL)
+		if s.Observer != nil && strings.Contains(s.Observer.Watch(x.ID).Problem, "No code host login") {
+			if unknown[host] == nil {
+				unknown[host] = map[string]bool{}
+			}
+			unknown[host][filepath.Base(x.RepoPath)] = true
+		}
+		svc := ""
+		switch {
+		case host == glHost || strings.Contains(host, "gitlab"):
+			svc = "gitlab"
+		case host == "github.com" || strings.Contains(host, "github"):
+			svc = "github"
+		default:
+			continue
+		}
+		if repos[svc] == nil {
+			repos[svc] = map[string]bool{}
+		}
+		repos[svc][filepath.Base(x.RepoPath)] = true
+		if s.Observer != nil {
+			if p := s.Observer.Watch(x.ID).Problem; strings.Contains(p, "rejected") {
+				rejected[svc] = p
+			}
+		}
+	}
+	var out []ConnectionIssue
+	add := func(svc, name string, connected bool) {
+		if repos[svc] == nil {
+			return
+		}
+		var names []string
+		for r := range repos[svc] {
+			names = append(names, r)
+		}
+		sort.Strings(names)
+		kind := map[string]string{"gitlab": "merge requests", "github": "pull requests"}[svc]
+		switch {
+		case !connected:
+			out = append(out, ConnectionIssue{Service: svc, Repos: names,
+				Text: fmt.Sprintf("%s isn't connected: no token is set, so Orbyte can't open or watch %s for %s.", name, kind, strings.Join(names, ", "))})
+		case rejected[svc] != "":
+			out = append(out, ConnectionIssue{Service: svc, Repos: names, Text: rejected[svc]})
+		}
+	}
+	add("gitlab", "GitLab", s.Connections.GitLab.Connected)
+	add("github", "GitHub", s.Connections.GitHub.Connected)
+	if len(out) == 0 {
+		// A host Orbyte could not place (a self-hosted GitLab under another
+		// name): still say which one has no sign-in.
+		var hosts []string
+		for h := range unknown {
+			hosts = append(hosts, h)
+		}
+		sort.Strings(hosts)
+		for _, h := range hosts {
+			var names []string
+			for r := range unknown[h] {
+				names = append(names, r)
+			}
+			sort.Strings(names)
+			svc := "gitlab"
+			if strings.Contains(h, "github") {
+				svc = "github"
+			}
+			out = append(out, ConnectionIssue{Service: svc, Repos: names,
+				Text: fmt.Sprintf("No sign-in for %s, so Orbyte can't open or watch pull requests for %s. For a self-hosted GitLab, set its address and a token.", h, strings.Join(names, ", "))})
+		}
+	}
+	return out
+}
+
+// remoteHost is the host of a git remote: https://host/... or git@host:...
+func remoteHost(remote string) string {
+	r := strings.TrimSpace(remote)
+	if u, err := url.Parse(r); err == nil && u.Hostname() != "" {
+		return strings.ToLower(u.Hostname())
+	}
+	if at := strings.Index(r, "@"); at >= 0 {
+		r = r[at+1:]
+	}
+	if i := strings.IndexAny(r, ":/"); i >= 0 {
+		r = r[:i]
+	}
+	return strings.ToLower(r)
 }

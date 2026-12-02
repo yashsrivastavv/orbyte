@@ -10,6 +10,15 @@ let openId = null;
 let screenTimer = null;
 
 // h builds an element: h("div", {class: "x", onclick: fn}, "text", child).
+// replaceChildren and append turn null into the text "null": skip empty
+// parts everywhere, as h() does.
+for (const proto of [Element.prototype, DocumentFragment.prototype]) {
+  for (const name of ["replaceChildren", "append"]) {
+    const orig = proto[name];
+    proto[name] = function (...kids) { return orig.apply(this, kids.flat().filter((k) => k !== null && k !== undefined && k !== false)); };
+  }
+}
+
 function h(tag, attrs, ...kids) {
   const el = document.createElement(tag);
   for (const [k, v] of Object.entries(attrs || {})) {
@@ -206,6 +215,8 @@ function render() {
   $("crew").replaceChildren(...rows);
   if (!workers.length) $("crew").append(h("li", { class: "crew-empty" }, "No agents yet. Plan with Core or start one."));
 
+  renderIssues();
+
   // Needs you.
   const needs = needItems();
   $("needs").hidden = !needs.length;
@@ -251,6 +262,18 @@ function render() {
 
 // Core sits above the crew: it plans the work, assigns it and watches
 // every agent, so it gets its own card rather than a row in the list.
+// A sign-in the crew needs and Orbyte does not have (GitLab with no token,
+// a rejected GitHub login), on the board where it matters.
+function renderIssues() {
+  const box = $("conn-issues");
+  const list = (info.issues || []);
+  box.hidden = !list.length;
+  box.replaceChildren(...list.map((x) => h("div", { class: "conn-issue" },
+    h("span", { class: "dot", style: "background: var(--bad)" }),
+    h("span", { class: "grow" }, x.text),
+    h("button", { class: "btn small", type: "button", onclick: async () => { await openSettings("connections"); } }, "Connect " + (x.service === "gitlab" ? "GitLab" : "GitHub")))));
+}
+
 function renderCore(core, workers) {
   const card = $("core-card");
   card.classList.toggle("on", !!core && openId === core.id);
@@ -323,7 +346,16 @@ function askingBtns(s, options) {
 // agent's screen when Orbyte has read it, else Allow / Allow always / Deny,
 // which the daemon matches to that menu's own options.
 function permissionBtns(s) {
-  if (s.menu && s.menu.options && s.menu.options.length) return askingBtns(s, s.menu.options);
+  if (s.menu && s.menu.options && s.menu.options.length) {
+    // Short names for Claude Code's long options; the full text is the tooltip.
+    const short = (o) => /don'?t ask again|always|allow all|for this session/i.test(o) ? "Allow always"
+      : /^(yes|allow|approve|proceed)\b/i.test(o) ? "Allow once" : /^(no|deny|reject)\b/i.test(o) ? "Deny" : optionLabel(o);
+    return s.menu.options.map((o, i) => {
+      const b = answerBtn(s, String(i + 1), short(o), i === 0 ? "btn-p" : "");
+      b.title = optionLabel(o);
+      return b;
+    }).reverse();
+  }
   return [answerBtn(s, "deny", "Deny"), answerBtn(s, "always", "Allow always"), answerBtn(s, "allow", "Allow once", "btn-p")];
 }
 
@@ -416,10 +448,11 @@ function signOffDialog(id) {
     so.dirty ? h("p", { class: "meta bad-tx" }, "Some of these changes are not committed yet.") : null,
     h("h3", { class: "so-h" }, s.name + "'s summary"),
     so.summary ? h("div", { class: "so-summary" }, md(so.summary)) : h("p", { class: "meta" }, s.name + " did not write a summary. The commits and files are below."),
-    h("h3", { class: "so-h" }, "Commits"),
-    h("ul", { class: "so-list" }, (so.commits || []).map((c) => h("li", { class: "mono" }, c)), so.more ? h("li", { class: "meta" }, "and " + so.more + " more") : null),
-    h("h3", { class: "so-h" }, "Files"),
-    h("ul", { class: "so-list" }, files),
+    // Commits and files fold away: the summary is what you read first.
+    h("details", { class: "so-fold" }, h("summary", {}, h("h3", { class: "so-h" }, "Commits · " + ((so.commits || []).length + (so.more || 0)))),
+      h("ul", { class: "so-list" }, (so.commits || []).map((c) => h("li", { class: "mono" }, c)), so.more ? h("li", { class: "meta" }, "and " + so.more + " more") : null)),
+    h("details", { class: "so-fold", open: files.length <= 6 }, h("summary", {}, h("h3", { class: "so-h" }, "Files · " + files.length)),
+      h("ul", { class: "so-list" }, files)),
     s.inPlan
       ? h("p", { class: "meta" }, "Approving lets plan " + s.inPlan + " carry on: its QA and Review tasks start next. Checkers already on this work are asked to look again.")
       : h("div", { class: "so-checks" }, h("span", { class: "meta" }, "Then send it to"), box("qa", "QA"), box("review", "Review")),
@@ -447,21 +480,32 @@ function planDialog(key) {
   const p = plans.find((x) => x.key === key);
   if (!p) return;
   const [label] = PLAN_STATE[p.status] || [p.status];
-  const rows = (p.tasks || []).map((t) => {
+  const tasks = p.tasks || [];
+  // What you approve: the end result in a few lines, then who does it. Each
+  // task's full instructions stay folded away.
+  const changes = (p.changes && p.changes.length) ? p.changes : tasks.filter((t) => t.role === "dev").map((t) => t.title);
+  const rows = tasks.map((t) => {
     const agent = t.session ? sessions.find((s) => s.id === t.session) : null;
-    return h("li", {},
+    const state = { pending: "", running: "Running", done: "Done", failed: "Failed", cancelled: "Stopped" }[t.status] || t.status;
+    return h("li", { class: "pt-row" },
       av({ letter: roleLetter(t.role), role: t.role }),
-      h("div", {},
-        h("span", { class: "key" }, t.id + " · " + t.role + " · " + t.status + (t.dependsOn && t.dependsOn.length ? " · after " + t.dependsOn.join(", ") : "") + (agent ? " · " + agent.name : "")),
-        h("b", {}, t.title),
-        h("span", { class: "meta" }, t.prompt),
-        t.note ? h("span", { class: "meta bad-tx" }, t.note) : null));
+      h("details", { class: "pt-task" },
+        h("summary", {},
+          h("span", { class: "pt-role" }, ({ dev: "Dev", qa: "QA", review: "Review" })[t.role] || t.role),
+          h("span", { class: "pt-title" }, t.title),
+          agent ? h("span", { class: "meta" }, agent.name) : null,
+          state ? h("span", { class: "pt-state " + t.status }, state) : null),
+        h("div", { class: "pt-body" },
+          t.dependsOn && t.dependsOn.length ? h("p", { class: "meta" }, "Starts after " + t.dependsOn.map((d) => (tasks.find((x) => x.id === d) || { title: d }).title).join(", ")) : null,
+          h("div", { class: "pt-prompt" }, md(t.prompt)))),
+      t.note ? h("span", { class: "meta bad-tx pt-note" }, t.note) : null);
   });
   const body = [
-    h("p", { class: "meta", title: p.repoPath }, "Repository: " + p.repoPath),
-    h("p", { class: "meta" }, label + (p.revisions ? " · revision " + p.revisions : "") + ((p.skip || []).length ? " · skipping " + p.skip.join(", ") : "") + " · " + usageText(missionUsage(p.key))),
-    p.summary ? h("p", {}, p.summary) : h("p", { class: "meta" }, "Core is reading the ticket and the code. The plan appears here when it is ready."),
-    rows.length ? h("ul", { class: "issues" }, rows) : null,
+    h("p", { class: "meta", title: p.repoPath }, [repoName(p.repoPath), label, p.revisions ? "revision " + p.revisions : "", (p.skip || []).length ? "skipping " + p.skip.join(", ") : ""].filter(Boolean).join(" · ")),
+    p.summary ? h("p", { class: "plan-summary" }, p.summary) : h("p", { class: "meta" }, "Core is reading the ticket and the code. The plan appears here when it is ready."),
+    changes.length ? h("div", { class: "plan-sec" }, h("h3", { class: "so-h" }, "What will change"), h("ul", { class: "plan-changes" }, changes.map((c) => h("li", {}, c)))) : null,
+    rows.length ? h("div", { class: "plan-sec" }, h("h3", { class: "so-h" }, "Who does it"), h("ul", { class: "plan-tasks" }, rows),
+      h("p", { class: "meta" }, "Click a task to see the instructions its agent gets.")) : null,
   ];
   if (p.status === "proposed" || p.status === "drafting") {
     const fb = h("textarea", { id: "f-feedback", placeholder: "Optional: what Core should change" });
@@ -587,7 +631,8 @@ function card(s) {
     tag,
     s.status === "needs_input" && s.attention ? h("span", { class: "why" }, s.attention) : null,
     s.watch && s.watch.held ? h("span", { class: "why" }, s.watch.held) : null,
-    s.watch && s.watch.problem ? h("span", { class: "why bad-tx" }, "Not watching the PR: " + s.watch.problem) : null,
+    // A missing sign-in is said once, in the banner above the board.
+    s.watch && s.watch.problem && !/No code host login/.test(s.watch.problem) ? h("span", { class: "why bad-tx" }, "Not watching the PR: " + s.watch.problem) : null,
     pr && pr.state === "open" ? h("span", { class: "checks-row" },
       h("span", { class: pr.ci === "passing" ? "ok-tx" : pr.ci === "failing" ? "bad-tx" : "" }, (pr.ci === "passing" ? "✓ " : pr.ci === "failing" ? "✕ " : "") + "CI " + (pr.ci === "none" ? "none" : pr.ci)),
       back ? h("span", { class: "meta" }, "Sent back " + back + "×") : null) : null,
@@ -913,7 +958,7 @@ function fillDrawer() {
   const strip = $("d-watch");
   strip.hidden = !(w.problem || w.held);
   strip.className = "strip" + (w.problem ? "" : " held");
-  strip.textContent = w.problem ? "Orbyte can't watch this PR: " + w.problem : w.held || "";
+  strip.textContent = w.problem ? (/No code host login/.test(w.problem) ? "This repository's code host isn't connected, so Orbyte can't open or watch its pull request. Connect it in Settings › Connections." : "Orbyte can't watch this PR: " + w.problem) : w.held || "";
 
   const pipe = $("d-pipe");
   if (s.resident) {
@@ -1038,11 +1083,14 @@ async function pollScreen() {
   if (!openId) return;
   const id = openId;
   try {
-    const { screen } = await api("GET", `/api/v1/sessions/${id}/screen`);
+    const { screen, suggested } = await api("GET", `/api/v1/sessions/${id}/screen`);
     if (id !== openId) return;
     if (screen !== lastScreen) {
       lastScreen = screen;
-      const { lines, draft } = cleanScreen(screen);
+      const cleaned = cleanScreen(screen);
+      const lines = cleaned.lines;
+      // A greyed-out suggestion from Claude Code is nobody's words: not shown.
+      const draft = suggested ? "" : cleaned.draft;
       const term = $("d-term");
       const atBottom = term.scrollHeight - term.scrollTop - term.clientHeight < 40;
       term.replaceChildren(...(lines.length ? lines.map((l) => h("span", { class: lineClass(l) }, l + "\n")) : [h("span", { class: "t-dim" }, "(no output yet)")]));
@@ -1521,6 +1569,7 @@ function showPage(which) {
   $("main").hidden = which !== "board";
   $("drawer").hidden = which !== "mission";
   $("settings").hidden = which !== "settings";
+  document.body.classList.toggle("in-settings", which === "settings");
   $("prs").hidden = which !== "prs";
   $("usage").hidden = which !== "usage";
   $("nav-usage").classList.toggle("on", which === "usage");
@@ -1532,7 +1581,10 @@ function showPage(which) {
   window.scrollTo(0, 0);
 }
 
-async function openSettings() {
+let settingsPage = store.get("orbyte.settingsPage", "general");
+let settingsQuery = "";
+async function openSettings(page) {
+  if (typeof page === "string") settingsPage = page;
   if (openId) { openId = null; clearTimeout(screenTimer); clearTimeout(chatTimer); }
   showPage("settings");
   $("settings").replaceChildren(h("div", { class: "set-wrap" }, h("p", { class: "meta" }, "Loading settings…")));
@@ -1916,6 +1968,17 @@ function renderSettings(savedNote) {
       return row("s-agent-" + role, "Coding agent: " + label, role === "dev" ? "Which CLI does the work. Core always runs on Claude Code; Codex agents use Codex's own sign-in and the Codex model below." : null, sel, "agent." + role);
     }),
     row("s-codex-model", "Codex model", "Passed to Codex as --model. Empty: Codex's default.", text("s-codex-model", f.codexModel, "Codex default", (x) => { f.codexModel = x; }), "codexModel"),
+    (() => {
+      const sel = h("select", { id: "s-perm" },
+        h("option", { value: "" }, "Claude Code's own default"),
+        h("option", { value: "default" }, "Ask before acting"),
+        h("option", { value: "acceptEdits" }, "Accept edits, ask for commands"),
+        h("option", { value: "auto" }, "Auto: Claude decides, with safeguards"),
+        h("option", { value: "plan" }, "Plan first"));
+      sel.value = f.permissionMode || "";
+      sel.addEventListener("change", () => { f.permissionMode = sel.value; changed(); });
+      return row("s-perm", "Permission mode", "How Dev, QA and Review agents start (--permission-mode). Auto lets Claude approve safe steps itself and asks you about risky ones, where your Claude account offers it. Switch a running agent with the Mode button or Shift+Tab in its message box.", sel, "permissionMode");
+    })(),
     row("s-signoff", "Approve Dev work before QA and Review", "When a Dev agent finishes, you see its summary, commits and files and approve them before QA or Review starts, or send it back with notes.", toggle("s-signoff", f.signOff ?? v.effective.signOff, (x) => { f.signOff = x; }), "signOff", true),
     row("s-review", "Review every new PR", "Start a Review agent when a Dev agent opens a pull request.", toggle("s-review", f.autoReview ?? v.effective.autoReview, (x) => { f.autoReview = x; }), "autoReview", true),
     row("s-core", "Start Core with Orbyte", "Core starts when the daemon starts. Takes effect on restart.", toggle("s-core", f.coreAutostart ?? v.effective.coreAutostart, (x) => { f.coreAutostart = x; }), "coreAutostart", true),
@@ -2017,11 +2080,92 @@ function renderSettings(savedNote) {
     h("span", {}, "Saved changes to " + v.restart.map((k) => restartLabels[k] || k).join(", ") + " take effect when Orbyte restarts. Running agents keep working."),
     h("button", { class: "btn", type: "button", onclick: restartDaemon }, "Restart Orbyte")) : null;
 
-  $("settings").replaceChildren(h("div", { class: "set-wrap" },
-    h("nav", { class: "crumbs", "aria-label": "Breadcrumb" }, h("button", { class: "crumb-link", type: "button", onclick: closeSettings }, "Missions"), h("span", { "aria-hidden": "true" }, "/"), h("span", { "aria-current": "page" }, "Settings")),
-    h("h1", {}, "Settings"),
-    restart, agents, repos, jira, hosts, notes, phoneSection(f, row, text, conn), updatesSection(f, row, toggle), look,
-    h("div", { class: "set-bar" }, status, h("button", { class: "btn", type: "button", onclick: closeSettings }, "Done"), saveBtn)));
+  // Pages, as in a settings app: a list on the left, one page at a time on
+  // the right, each in titled groups of rows. The sections built above are
+  // taken apart into those groups.
+  const parts = (sec) => {
+    const head = sec.querySelector(":scope > header");
+    const title = head ? (head.querySelector("h2") || {}).textContent : "";
+    const desc = head ? (head.querySelector(".meta") || {}).textContent : "";
+    return { title, desc, rows: [...sec.children].filter((c) => c !== head) };
+  };
+  const pick = (rows, ids) => rows.filter((r) => ids.some((id) => r.querySelector("#" + id)));
+  const ag = parts(agents);
+  const modelIds = ROLE_NAMES.map(([role]) => "s-model-" + (role || "all"));
+  const group = (title, desc, rows) => ({ title, desc, rows: rows.filter(Boolean) });
+  const ph = parts(phoneSection(f, row, text, conn)), up = parts(updatesSection(f, row, toggle)), rp = parts(repos), jp = parts(jira), hs = parts(hosts), nt = parts(notes), lk = parts(look);
+  const PAGES = [
+    { id: "general", title: "General", icon: "M12 3v3m0 12v3m9-9h-3M6 12H3m15.4-6.4-2.1 2.1M7.7 16.3l-2.1 2.1m12.8 0-2.1-2.1M7.7 7.7 5.6 5.6M12 8a4 4 0 1 0 0 8 4 4 0 0 0 0-8z",
+      desc: "How many agents run, and Core.", groups: [group("Crew", "Applies to agents started from now on.", pick(ag.rows, ["s-max"])), group("Core", null, pick(ag.rows, ["s-core", "s-core-live"]))] },
+    { id: "agents", title: "Agents and models", icon: "M4 7h16M4 12h16M4 17h10",
+      desc: "Which coding agent and model each role uses, and how much it may do without asking.",
+      groups: [group("Permissions", null, pick(ag.rows, ["s-perm"])), group("Models", "Passed to Claude Code as --model; your own Claude Code default is unchanged.", pick(ag.rows, modelIds)),
+        group("Coding agent", "Dev, QA and Review can run on Claude Code or Codex.", pick(ag.rows, ["s-agent-dev", "s-agent-qa", "s-agent-review", "s-codex-model"]))] },
+    { id: "workflow", title: "Workflow", icon: "M5 6h4v4H5zM15 14h4v4h-4zM9 8h6v8",
+      desc: "What happens between a Dev agent finishing and a merge.",
+      groups: [group("Checks", null, pick(ag.rows, ["s-signoff", "s-review"])), group("Repositories", rp.desc, rp.rows)] },
+    { id: "connections", title: "Connections", icon: "M10 14a4 4 0 0 0 5.7 0l3-3a4 4 0 0 0-5.7-5.7l-1 1M14 10a4 4 0 0 0-5.7 0l-3 3a4 4 0 0 0 5.7 5.7l1-1",
+      desc: hs.desc, groups: [group("GitHub", "Pull requests, CI checks and reviews, through your gh login.", hs.rows.slice(0, 2)),
+        group("GitLab", "Merge requests, pipelines and reviews, through a token in your shell.", hs.rows.slice(2, 4)),
+        group("Coding agents", "The CLIs the crew runs in.", hs.rows.slice(4))] },
+    { id: "jira", title: "Jira", icon: "M12 3 4 11l8 8 8-8zM12 8l3 3-3 3-3-3z", desc: jp.desc, groups: [group(null, null, jp.rows)] },
+    { id: "notifications", title: "Notifications", icon: "M6 8a6 6 0 1 1 12 0c0 7 3 8 3 8H3s3-1 3-8M10 20a2 2 0 0 0 4 0", desc: nt.desc, groups: [group(null, null, nt.rows)] },
+    { id: "phone", title: "Phone", icon: "M8 3h8a1 1 0 0 1 1 1v16a1 1 0 0 1-1 1H8a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1zM11 18h2", desc: ph.desc, groups: [group(null, null, ph.rows)] },
+    { id: "updates", title: "Updates", icon: "M4 12a8 8 0 0 1 14-5.3L20 9M20 4v5h-5M20 12a8 8 0 0 1-14 5.3L4 15m0 5v-5h5", desc: up.desc, groups: [group(null, null, up.rows)] },
+    { id: "appearance", title: "Appearance", icon: "M12 3a9 9 0 1 0 0 18c1 0 1.5-.8 1.5-1.5 0-1.2-1-1.5-1-2.5S13.3 15 14.5 15H17a4 4 0 0 0 4-4c0-4.4-4-8-9-8z", desc: lk.desc, groups: [group(null, null, lk.rows)] },
+  ];
+  if (!PAGES.some((pg) => pg.id === settingsPage)) settingsPage = "general";
+
+  const icon = (d) => {
+    const NS = "http://www.w3.org/2000/svg";
+    const svg = document.createElementNS(NS, "svg");
+    for (const [k, v] of Object.entries({ width: "16", height: "16", viewBox: "0 0 24 24", fill: "none", stroke: "currentColor", "stroke-width": "1.7", "stroke-linecap": "round", "stroke-linejoin": "round", "aria-hidden": "true" })) svg.setAttribute(k, v);
+    const path = document.createElementNS(NS, "path");
+    path.setAttribute("d", d);
+    svg.append(path);
+    return svg;
+  };
+  const card = (g) => g.rows.length ? h("div", { class: "sg" },
+    g.title || g.desc ? h("div", { class: "sg-head" }, g.title ? h("h3", {}, g.title) : null, g.desc ? h("p", { class: "meta" }, g.desc) : null) : null,
+    h("div", { class: "sg-card" }, ...g.rows)) : null;
+  const rowText = (r) => r.textContent.toLowerCase();
+  const pane = h("div", { class: "sp-pane" });
+  const nav = h("nav", { class: "sp-nav", "aria-label": "Settings sections" });
+  const drawPane = () => {
+    const q = settingsQuery.trim().toLowerCase();
+    let content;
+    if (q) {
+      // Search: the matching rows from every page, under their page's name.
+      const hits = PAGES.map((pg) => ({ pg, groups: pg.groups.map((g) => ({ title: g.title, desc: null, rows: g.rows.filter((r) => rowText(r).includes(q)) })).filter((g) => g.rows.length) })).filter((x) => x.groups.length);
+      content = [h("div", { class: "sp-head" }, h("h1", {}, "Search"), h("p", { class: "meta" }, hits.length ? "Settings that mention “" + settingsQuery.trim() + "”." : "No setting mentions “" + settingsQuery.trim() + "”.")),
+        ...hits.map((x) => card({ title: x.pg.title + (x.groups[0].title ? " · " + x.groups[0].title : ""), rows: x.groups.flatMap((g) => g.rows) }))];
+    } else {
+      const pg = PAGES.find((x) => x.id === settingsPage);
+      content = [h("div", { class: "sp-head" }, h("h1", {}, pg.title), pg.desc ? h("p", { class: "meta" }, pg.desc) : null), ...pg.groups.map(card)];
+    }
+    const pgNow = PAGES.find((x) => x.id === settingsPage);
+    pane.replaceChildren(
+      h("div", { class: "sp-top" }, h("span", { class: "meta" }, "Settings"), h("span", { class: "meta", "aria-hidden": "true" }, "/"), h("span", {}, q ? "Search" : pgNow.title),
+        h("button", { class: "icon-btn sp-close", type: "button", "aria-label": "Close settings", title: "Close (Esc)", onclick: closeSettings }, icon("M6 6l12 12M18 6 6 18"))),
+      h("div", { class: "sp-content" }, restart, ...content.filter(Boolean)),
+      h("div", { class: "set-bar" }, status, h("button", { class: "btn", type: "button", onclick: closeSettings }, "Done"), saveBtn));
+    nav.querySelectorAll(".sp-item").forEach((b) => b.classList.toggle("on", !q && b.dataset.page === settingsPage));
+  };
+  const search = h("input", { class: "sp-search", type: "search", placeholder: "Search settings", "aria-label": "Search settings", value: settingsQuery });
+  search.addEventListener("input", () => { settingsQuery = search.value; drawPane(); });
+  nav.append(
+    h("button", { class: "sp-back", type: "button", onclick: closeSettings }, icon("M15 18l-6-6 6-6"), "Back to missions"),
+    search,
+    ...PAGES.flatMap((pg, i) => {
+      const heading = { general: "Crew", connections: "Connect", updates: "App" }[pg.id];
+      const b = h("button", { class: "sp-item", type: "button", "data-page": pg.id }, icon(pg.icon), h("span", {}, pg.title),
+        pg.id === "connections" && (info.issues || []).length ? h("span", { class: "sp-dot", title: "Needs attention" }) : null,
+        pg.id === "updates" && updData && updData.available ? h("span", { class: "sp-dot ok", title: "Update available" }) : null);
+      b.addEventListener("click", () => { settingsPage = pg.id; store.set("orbyte.settingsPage", pg.id); settingsQuery = ""; search.value = ""; drawPane(); pane.scrollTop = 0; });
+      return heading ? [h("div", { class: "sp-group" + (i ? "" : " first") }, heading), b] : [b];
+    }));
+  drawPane();
+  $("settings").replaceChildren(h("div", { class: "sp" }, nav, pane));
 }
 
 // What Jira still needs, in plain words, with a button to try the details
@@ -2262,6 +2406,7 @@ showPage("board");
   try {
     info = await api("GET", "/api/v1/info");
     $("jira-btn").hidden = !info.jira;
+    setInterval(async () => { try { info = await api("GET", "/api/v1/info"); renderIssues(); } catch { /* shown elsewhere */ } }, 20000);
   } catch (e) { flash("Cannot reach the Orbyte daemon: " + e.message, true); }
   connect();
   prsCount();

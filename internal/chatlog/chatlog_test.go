@@ -115,3 +115,17 @@ func TestLogReadsACodexRollout(t *testing.T) {
 		t.Errorf("reply: %+v", items[3])
 	}
 }
+
+func TestPastedContentIsUnwrapped(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "t.jsonl")
+	line := `{"type":"user","message":{"content":"<pasted_content id=\"1fdf\">\n<crew-updates>\n- Forge finished\n</crew-updates>\n\npush a tag\n</pasted_content id=\"1fdf\">"}}` + "\n"
+	os.WriteFile(path, []byte(line), 0o644)
+	var l Log
+	if err := l.Update(path); err != nil {
+		t.Fatal(err)
+	}
+	items, _, _ := l.Snapshot(0)
+	if len(items) != 1 || strings.Contains(items[0].Text, "pasted_content") || !strings.HasPrefix(items[0].Text, "<crew-updates>") {
+		t.Fatalf("%+v", items)
+	}
+}

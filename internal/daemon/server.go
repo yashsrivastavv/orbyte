@@ -536,7 +536,7 @@ func (s *Server) Handler() http.Handler {
 	})
 	mux.HandleFunc("GET /api/v1/info", func(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, 200, map[string]any{"version": Version, "jira": s.Tracker != nil, "codeHosts": s.CodeHosts,
-			"autoReview": s.autoReview(), "maxAgents": s.Sessions.MaxAgents()})
+			"autoReview": s.autoReview(), "maxAgents": s.Sessions.MaxAgents(), "issues": s.connectionIssues(r.Context())})
 	})
 	mux.HandleFunc("GET /api/v1/sessions/{ref}/screen", func(w http.ResponseWriter, r *http.Request) {
 		text, err := s.Sessions.Screen(r.Context(), r.PathValue("ref"))
@@ -544,7 +544,7 @@ func (s *Server) Handler() http.Handler {
 			writeErr(w, err)
 			return
 		}
-		writeJSON(w, 200, map[string]string{"screen": text})
+		writeJSON(w, 200, map[string]any{"screen": text, "suggested": s.Sessions.SuggestedDraft(r.Context(), r.PathValue("ref"))})
 	})
 	mux.HandleFunc("GET /api/v1/events", s.events)
 	mux.HandleFunc("POST /api/v1/core", func(w http.ResponseWriter, r *http.Request) {

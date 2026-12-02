@@ -9,7 +9,6 @@ import (
 	"time"
 
 	"github.com/yashsrivastavv/orbyte/internal/domain"
-	"github.com/yashsrivastavv/orbyte/internal/runtime/tmux"
 )
 
 // ErrNoMenu means the agent is not showing a question to answer: it was
@@ -29,18 +28,35 @@ func openMenu(screen string, strict bool) *domain.Asking {
 	if a == nil {
 		return nil
 	}
-	if _, composer := tmux.Composer(screen); !composer && !strict {
-		return a
+	lines := strings.Split(strings.TrimRight(strings.ReplaceAll(screen, "\r", ""), "\n"), "\n")
+	last := -1
+	for i := len(lines) - 1; i >= 0; i-- {
+		if optionLine.MatchString(strings.TrimSpace(strings.Trim(strings.TrimSpace(lines[i]), boxChars))) {
+			last = i
+			break
+		}
 	}
-	lines := strings.Split(strings.TrimRight(screen, "\n"), "\n")
-	if len(lines) > 8 {
-		lines = lines[len(lines)-8:]
+	if last < 0 {
+		return nil
 	}
-	if menuFooter.MatchString(strings.Join(lines, "\n")) {
-		return a
+	// Below a real menu there is only its frame and key hints. A message
+	// box under the options means they are part of the agent's reply.
+	tail := lines[last+1:]
+	for _, l := range tail {
+		t := strings.TrimSpace(strings.Trim(strings.TrimSpace(l), boxChars))
+		if composerLine.MatchString(t) || strings.Contains(t, "for shortcuts") {
+			return nil
+		}
 	}
-	return nil
+	if strict && !menuFooter.MatchString(strings.Join(tail, "\n")) {
+		return nil
+	}
+	return a
 }
+
+// composerLine is Claude Code's message box prompt: "> " or "❯ " with what
+// you are typing (never a numbered option).
+var composerLine = regexp.MustCompile(`^(>|❯)(\s|$)`)
 
 var (
 	alwaysOption = regexp.MustCompile(`(?i)don'?t ask again|always|allow all|for this session|for the (rest of the )?session|remember`)

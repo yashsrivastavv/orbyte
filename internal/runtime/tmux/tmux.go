@@ -9,9 +9,13 @@ import (
 	"fmt"
 	"os"
 	"os/exec"
+	"regexp"
 	"sort"
+	"strconv"
 	"strings"
 	"time"
+	"unicode"
+	"unicode/utf8"
 )
 
 // Runtime talks to one tmux server socket.
@@ -236,4 +240,91 @@ func (r Runtime) Kill(ctx context.Context, name string) error {
 // AttachArgv is the command a user runs to watch or take over a session.
 func (r Runtime) AttachArgv(name string) []string {
 	return []string{"tmux", "-L", r.Socket, "attach-session", "-t", "=" + name}
+}
+
+// StyledScreen is the visible pane with its colours (escape sequences), to
+// tell text you typed from Claude Code's greyed-out suggestions.
+func (r Runtime) StyledScreen(ctx context.Context, name string) (string, error) {
+	return r.run(ctx, "capture-pane", "-p", "-e", "-J", "-t", "="+name+":")
+}
+
+// SuggestedDraft reports whether the text in Claude Code's message box is a
+// suggestion it shows in grey (Tab accepts it) rather than text someone typed.
+// styled is a StyledScreen capture.
+func SuggestedDraft(styled string) bool {
+	lines := strings.Split(strings.TrimRight(styled, "\n"), "\n")
+	var rules []int
+	for i, l := range lines {
+		if IsRule(stripANSI(l)) {
+			rules = append(rules, i)
+		}
+	}
+	if len(rules) < 2 {
+		return false
+	}
+	faint, plain := 0, 0
+	for _, l := range lines[rules[len(rules)-2]+1 : rules[len(rules)-1]] {
+		f, p := styleCount(l)
+		faint, plain = faint+f, plain+p
+	}
+	return faint > 0 && faint >= plain*2
+}
+
+var ansiSeq = regexp.MustCompile(`\x1b\[[0-9;?]*[A-Za-z]`)
+
+func stripANSI(s string) string { return ansiSeq.ReplaceAllString(s, "") }
+
+// styleCount counts the letters drawn dim or grey and the ones drawn plain,
+// leaving out the prompt marker and box edges.
+func styleCount(line string) (faint, plain int) {
+	dim, grey := false, false
+	rest := line
+	for len(rest) > 0 {
+		if loc := ansiSeq.FindStringIndex(rest); loc != nil && loc[0] == 0 {
+			seq := rest[:loc[1]]
+			rest = rest[loc[1]:]
+			if !strings.HasSuffix(seq, "m") {
+				continue
+			}
+			params := strings.Split(strings.TrimSuffix(strings.TrimPrefix(seq, "\x1b["), "m"), ";")
+			for i := 0; i < len(params); i++ {
+				switch p := params[i]; {
+				case p == "" || p == "0":
+					dim, grey = false, false
+				case p == "2":
+					dim = true
+				case p == "22":
+					dim = false
+				case p == "90" || p == "37":
+					grey = true
+				case p == "39":
+					grey = false
+				case p == "38" && i+2 < len(params) && params[i+1] == "5":
+					n, _ := strconv.Atoi(params[i+2])
+					grey = n == 8 || (n >= 240 && n <= 250)
+					i += 2
+				case p == "38" && i+4 < len(params) && params[i+1] == "2":
+					r, _ := strconv.Atoi(params[i+2])
+					g, _ := strconv.Atoi(params[i+3])
+					b, _ := strconv.Atoi(params[i+4])
+					grey = r == g && g == b && r > 70 && r < 170
+					i += 4
+				case (p >= "30" && p <= "36" && len(p) == 2) || p == "97":
+					grey = false
+				}
+			}
+			continue
+		}
+		r, size := utf8.DecodeRuneInString(rest)
+		rest = rest[size:]
+		if unicode.IsSpace(r) || strings.ContainsRune("❯>│┃╭╮╰╯─", r) {
+			continue
+		}
+		if dim || grey {
+			faint++
+		} else {
+			plain++
+		}
+	}
+	return faint, plain
 }

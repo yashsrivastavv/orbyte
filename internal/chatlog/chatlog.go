@@ -399,7 +399,12 @@ func inner(re *regexp.Regexp, s string) (string, bool) {
 	return strings.TrimSpace(ansiRE.ReplaceAllString(m[1], "")), true
 }
 
+// pastedRE is how Claude Code keeps a long pasted message (Orbyte types
+// messages by pasting): the words inside are what was sent.
+var pastedRE = regexp.MustCompile(`(?s)<pasted_content[^>]*>\s*(.*?)\s*</pasted_content[^>]*>`)
+
 func (l *Log) userText(s string, at time.Time) {
+	s = pastedRE.ReplaceAllString(s, "$1")
 	s = strings.TrimSpace(reminderRE.ReplaceAllString(s, ""))
 	if s == "" {
 		return

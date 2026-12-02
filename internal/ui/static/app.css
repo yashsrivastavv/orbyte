@@ -471,7 +471,14 @@ html.glass .main, html.glass .mission, html.glass .settings-page { background: v
 
 /* Sign-off: a finished Dev's changes */
 .so-h { font-size: 12px; font-weight: 600; text-transform: uppercase; letter-spacing: .06em; color: var(--mu); margin: 14px 0 6px; }
-.so-summary { background: var(--surf); border: 1px solid var(--line); border-radius: 10px; padding: 10px 12px; max-height: 340px; overflow: auto; font-size: 13.5px; line-height: 1.55; }
+.so-summary { background: var(--surf); border: 1px solid var(--line); border-radius: 10px; padding: 12px 14px; font-size: 13.5px; line-height: 1.55; overflow-wrap: anywhere; }
+.so-summary table { display: block; overflow-x: auto; max-width: 100%; }
+.so-fold > summary { cursor: pointer; list-style: none; display: flex; align-items: center; gap: 6px; }
+.so-fold > summary::-webkit-details-marker { display: none; }
+.so-fold > summary::before { content: "›"; color: var(--mu); transition: transform .15s; }
+.so-fold[open] > summary::before { transform: rotate(90deg); }
+.so-fold > summary .so-h { margin: 0; }
+.so-fold > .so-list { margin-top: 8px; }
 .so-summary p { margin: 0 0 8px; white-space: pre-line; } .so-summary ul, .so-summary ol { margin: 0 0 8px; padding-left: 20px; }
 .so-summary code { font: 12px "Geist Mono", monospace; background: var(--bg); border: 1px solid var(--line); border-radius: 4px; padding: 0 4px; }
 .so-summary pre { margin: 0 0 8px; padding: 8px 10px; background: var(--bg); border: 1px solid var(--line); border-radius: 8px; overflow-x: auto; font: 12px/1.5 "Geist Mono", monospace; }
@@ -571,3 +578,88 @@ html.glass .main, html.glass .mission, html.glass .settings-page { background: v
 .dot.pulse { animation: pulse 1.2s ease-in-out infinite; }
 @keyframes pulse { 50% { opacity: .35; } }
 .chat .c-pending .c-body { opacity: .85; }
+
+/* Plan review: the result first, the steps folded */
+.plan-summary { font-size: 14px; line-height: 1.55; margin: 4px 0 2px; }
+.plan-sec { margin-top: 14px; }
+.plan-changes { margin: 6px 0 0; padding-left: 18px; display: flex; flex-direction: column; gap: 4px; font-size: 13.5px; }
+.plan-tasks { list-style: none; margin: 6px 0 4px; padding: 0; display: flex; flex-direction: column; gap: 6px; }
+.pt-row { display: grid; grid-template-columns: auto 1fr; gap: 10px; align-items: start; }
+.pt-note { grid-column: 2; }
+.pt-task { border: 1px solid var(--line); border-radius: 8px; background: var(--surf); min-width: 0; }
+.pt-task > summary { display: flex; align-items: center; gap: 8px; padding: 7px 10px; cursor: pointer; list-style: none; min-width: 0; }
+.pt-task > summary::-webkit-details-marker { display: none; }
+.pt-role { font-size: 11px; font-weight: 600; text-transform: uppercase; letter-spacing: .04em; color: var(--mu); flex: none; width: 60px; }
+.pt-title { flex: 1; min-width: 0; font-weight: 500; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.pt-state { font-size: 11.5px; color: var(--mu); flex: none; }
+.pt-state.running { color: var(--acct); } .pt-state.done { color: var(--ok); } .pt-state.failed { color: var(--bad); }
+.pt-body { padding: 0 12px 10px; border-top: 1px solid var(--line); }
+.pt-prompt { font-size: 12.5px; color: var(--tx2); max-height: 240px; overflow: auto; }
+
+/* Missing sign-ins, on the board */
+.conn-issues { display: flex; flex-direction: column; gap: 8px; margin: 0 0 14px; }
+.conn-issue { display: flex; align-items: center; gap: 10px; padding: 10px 14px; border: 1px solid color-mix(in srgb, var(--bad) 40%, var(--line)); border-radius: 10px;
+  background: color-mix(in srgb, var(--bad) 8%, var(--surf)); font-size: 13px; }
+.conn-issue .grow { flex: 1; min-width: 0; }
+
+/* Settings: a list of pages on the left, one page at a time on the right */
+.sp { display: grid; grid-template-columns: 232px minmax(0, 1fr); height: 100%; min-height: 0; }
+.sp-nav { display: flex; flex-direction: column; gap: 2px; padding: 18px 12px; border-right: 1px solid var(--line); overflow-y: auto; background: var(--side, transparent); }
+html.desktop .sp-nav { padding-top: 44px; }
+.sp-back { display: flex; align-items: center; gap: 6px; padding: 6px 8px; margin-bottom: 8px; border: 0; background: none; color: var(--tx2); font: inherit; font-size: 13px; cursor: pointer; border-radius: 7px; }
+.sp-back:hover { color: var(--tx); background: color-mix(in srgb, var(--tx) 6%, transparent); }
+.sp-search { width: 100%; margin-bottom: 10px; height: 32px; }
+.sp-item { display: flex; align-items: center; gap: 10px; padding: 7px 10px; border: 0; border-radius: 7px; background: none; color: var(--tx2); font: inherit; font-size: 13.5px; text-align: left; cursor: pointer; }
+.sp-item:hover { background: color-mix(in srgb, var(--tx) 6%, transparent); color: var(--tx); }
+.sp-item.on { background: color-mix(in srgb, var(--acct) 16%, transparent); color: var(--tx); font-weight: 500; }
+.sp-item.on svg { color: var(--acct); }
+.sp-item span:first-of-type { flex: 1; }
+.sp-dot { width: 7px; height: 7px; border-radius: 50%; background: var(--bad); flex: none; }
+.sp-dot.ok { background: var(--acct); }
+.sp-pane { overflow-y: auto; min-width: 0; display: flex; flex-direction: column; }
+.sp-content { width: 100%; max-width: 780px; padding: 28px 36px 24px; display: flex; flex-direction: column; gap: 26px; }
+html.desktop .sp-content { padding-top: 44px; }
+.sp-head h1 { font-size: 22px; font-weight: 600; letter-spacing: -0.02em; }
+.sp-head .meta { margin-top: 4px; max-width: 620px; }
+.sp .set-bar { margin: auto 36px 18px; max-width: 708px; }
+.sg { display: flex; flex-direction: column; gap: 8px; }
+.sg-head h3 { font-size: 13px; font-weight: 600; }
+.sg-head .meta { margin-top: 2px; font-size: 12px; }
+.sg-card { border: 1px solid var(--line); border-radius: 12px; background: var(--surf); box-shadow: var(--sh); overflow: hidden; }
+.sg-card > .set-row, .sg-card > .conn, .sg-card > .repo-row, .sg-card > * { border-top: 1px solid var(--line); }
+.sg-card > :first-child { border-top: 0; }
+.sg-card .set-row { grid-template-columns: minmax(0, 1fr) minmax(0, 280px); padding: 14px 18px; }
+.sg-card .set-row .lbl .meta { font-size: 12px; line-height: 1.45; }
+/* Switches for on/off rows */
+.sg-card .set-row .ctl.inline input[type="checkbox"], .sg-card .set-row input[type="checkbox"].switch {
+  appearance: none; -webkit-appearance: none; width: 36px; height: 20px; border-radius: 10px; background: var(--line2, #3a4150); position: relative; cursor: pointer; transition: background .15s; flex: none; margin: 0; }
+.sg-card .set-row .ctl.inline input[type="checkbox"]::after { content: ""; position: absolute; top: 2px; left: 2px; width: 16px; height: 16px; border-radius: 50%; background: #fff; box-shadow: 0 1px 2px rgba(0,0,0,.3); transition: transform .15s; }
+.sg-card .set-row .ctl.inline input[type="checkbox"]:checked { background: var(--acct); }
+.sg-card .set-row .ctl.inline input[type="checkbox"]:checked::after { transform: translateX(16px); }
+.sg-card .set-row .ctl.inline input[type="checkbox"]:disabled { opacity: .5; cursor: default; }
+@media (max-width: 760px) {
+  .sp { grid-template-columns: 1fr; }
+  .sp-nav { flex-direction: row; flex-wrap: wrap; border-right: 0; border-bottom: 1px solid var(--line); }
+  .sp-search { flex-basis: 100%; }
+  .sp-content { padding: 18px 16px; }
+  .sp .set-bar { margin: auto 16px 16px; }
+  .sg-card .set-row { grid-template-columns: 1fr; }
+}
+
+/* Settings takes the whole window, with its own list of pages */
+body.in-settings .side { display: none; }
+#settings.settings-page { overflow: hidden; }
+#settings .sp { height: 100vh; }
+@media (max-width: 760px) { #settings.settings-page { overflow: visible; } #settings .sp { height: auto; } .sp-pane { overflow: visible; } }
+
+.sp-group { font-size: 11px; font-weight: 600; letter-spacing: .08em; text-transform: uppercase; color: var(--mu); padding: 16px 10px 6px; }
+.sp-group.first { padding-top: 6px; }
+.sp-top { position: sticky; top: 0; z-index: 2; display: flex; align-items: center; gap: 8px; padding: 12px 20px; border-bottom: 1px solid var(--line); background: var(--bg); font-size: 13px; }
+html.desktop .sp-top { padding-top: 34px; }
+.sp-close { margin-left: auto; }
+.sp-content { margin: 0 auto; }
+html.desktop .sp-content { padding-top: 28px; }
+.sp .set-bar { margin: auto auto 18px; width: calc(100% - 72px); max-width: 708px; }
+.sp-content { padding-bottom: 96px; }
+.sp-item svg, .sp-back svg { flex: none; }
+.prompt-mark { align-self: flex-start; }
