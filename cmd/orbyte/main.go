@@ -244,7 +244,7 @@ func run(args []string) error {
 	case "restart":
 		fs := flag.NewFlagSet("restart", flag.ContinueOnError)
 		force := fs.Bool("force", false, "restart even in the middle of a step")
-		pos, err := parseInterspersed(fs, args[1:])
+		pos, err := parseInterspersed(fs, rest)
 		if err != nil {
 			return err
 		}
