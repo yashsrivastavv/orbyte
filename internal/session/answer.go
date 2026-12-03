@@ -39,6 +39,19 @@ func openMenu(screen string, strict bool) *domain.Asking {
 	if last < 0 {
 		return nil
 	}
+	// A real menu marks its highlighted option (❯ 1. Yes). A numbered list
+	// in the agent's text, such as an error's "1. Connect to the VPN", has
+	// no such mark.
+	cursor := false
+	for _, l := range lines {
+		if cursorOption.MatchString(strings.TrimSpace(strings.Trim(strings.TrimSpace(l), boxChars))) {
+			cursor = true
+			break
+		}
+	}
+	if !cursor {
+		return nil
+	}
 	// Below a real menu there is only its frame and key hints. A message
 	// box under the options means they are part of the agent's reply.
 	tail := lines[last+1:]
@@ -56,7 +69,10 @@ func openMenu(screen string, strict bool) *domain.Asking {
 
 // composerLine is Claude Code's message box prompt: "> " or "❯ " with what
 // you are typing (never a numbered option).
-var composerLine = regexp.MustCompile(`^(>|❯)(\s|$)`)
+var composerLine = regexp.MustCompile(`^(>|❯)([\s\x{00a0}]|$)`)
+
+// cursorOption is a menu's highlighted option: the cursor, then its number.
+var cursorOption = regexp.MustCompile(`^(❯|›|>)[\s\x{00a0}]*[1-9]\.\s`)
 
 var (
 	alwaysOption = regexp.MustCompile(`(?i)don'?t ask again|always|allow all|for this session|for the (rest of the )?session|remember`)
@@ -214,7 +230,9 @@ func (m Manager) WatchMenu(ctx context.Context, s domain.Session) {
 // menuInTheWay reports a menu that would swallow a typed message: Enter
 // would pick its highlighted option instead of sending your words.
 func (m Manager) menuInTheWay(ctx context.Context, s domain.Session) *domain.Asking {
-	if m.Runtime == nil {
+	// Only an agent that is waiting on you can have a menu open: one that
+	// finished its turn or is working is ready for a message.
+	if m.Runtime == nil || (s.Asking == nil && !s.Activity.NeedsInput()) {
 		return nil
 	}
 	screen, err := m.Runtime.Screen(ctx, s.Runtime)

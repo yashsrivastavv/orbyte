@@ -176,4 +176,13 @@ func TestMenuKeyMatchesWording(t *testing.T) {
 	if session.OpenMenu(reply) != nil {
 		t.Error("a list in a reply was taken for a menu")
 	}
+	// Claude Code's error with numbered steps and a question, but no
+	// highlighted option, above a message box drawn with a no-break space.
+	errScreen := "API Error: 407 Claude Gateway: no client certificate.\nNot fixed?\n1. Connect to the office network or VPN.\n2. Run setup again:\n" + rule + "\n❯\u00a0\n" + rule + "\n"
+	if session.OpenMenu(errScreen) != nil {
+		t.Error("an error's numbered steps were taken for a menu")
+	}
+	if session.OpenMenu("Not fixed?\n1. Connect to the VPN\n2. Run setup again\n") != nil {
+		t.Error("a numbered list with no highlighted option was taken for a menu")
+	}
 }
