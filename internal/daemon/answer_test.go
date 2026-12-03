@@ -54,7 +54,7 @@ dialog() {
       clear; echo "answered $1: Esc"; box; return
     elif [ -z "$k" ]; then
       clear; echo "answered $1: $((cur+1))${note:+ note:$note}"; box; return
-    elif [ "$k" = $'\x7f' ]; then
+    elif [ "$k" = $'\x7f' ] || [ "$k" = $'\x08' ]; then
       note="${note%?}"; [ "$note" = "," ] && note=""
     else
       [ -z "$note" ] && note=","; note="$note$k"
