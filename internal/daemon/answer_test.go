@@ -27,14 +27,39 @@ import (
 // fakeClaude draws Claude Code's message box, and on "ask" a permission
 // dialog in its place (twice in a row on "ask2"), then reports each key.
 const fakeClaude = `#!/bin/bash
+# Like current Claude Code: arrow keys move the highlight, Enter picks it,
+# Esc says no, and anything typed is added to the highlighted "Yes" as a note.
 box() { printf '%s\n' '────────────────────────────────────────' '❯ ' '────────────────────────────────────────' '  ? for shortcuts'; }
-dialog() {
+draw() {
   clear
-  printf '%s\n' '╭──────────────────────────────────────╮' "│ Bash command                         │" "│   rm -rf build/$1                     │" '│                                      │' '│ Do you want to proceed?              │' \
-    '│ ❯ 1. Yes                             │' "│   2. Yes, and don't ask again for rm │" '│   3. No, and tell Claude what to do  │' '╰──────────────────────────────────────╯' '  Esc to cancel'
-  IFS= read -rsn1 k
-  if [ "$k" = $'\e' ]; then k=Esc; fi
-  clear; echo "answered $1: $k"; box
+  printf '%s\n' '╭──────────────────────────────────────╮' "│ Bash command                         │" "│   rm -rf build/$1" '│                                      │' '│ Do you want to proceed?              │'
+  opts=("Yes$note" "Yes, and don't ask again for rm" "No, and tell Claude what to do")
+  for i in 0 1 2; do
+    if [ $i -eq $cur ]; then m='❯'; else m=' '; fi
+    printf '│ %s %d. %s\n' "$m" $((i+1)) "${opts[$i]}"
+  done
+  printf '%s\n' '╰──────────────────────────────────────╯' '  Enter to confirm · Esc to cancel'
+}
+dialog() {
+  cur=0; note=""
+  while true; do
+    draw "$1"
+    IFS= read -rsn1 k
+    if [ "$k" = $'\e' ]; then
+      read -rsn2 -t 0.05 rest
+      case "$rest" in
+        '[A') [ $cur -gt 0 ] && cur=$((cur-1)); continue ;;
+        '[B') [ $cur -lt 2 ] && cur=$((cur+1)); continue ;;
+      esac
+      clear; echo "answered $1: Esc"; box; return
+    elif [ -z "$k" ]; then
+      clear; echo "answered $1: $((cur+1))${note:+ note:$note}"; box; return
+    elif [ "$k" = $'\x7f' ]; then
+      note="${note%?}"; [ "$note" = "," ] && note=""
+    else
+      [ -z "$note" ] && note=","; note="$note$k"
+    fi
+  done
 }
 clear; box
 while IFS= read -r line; do
@@ -111,7 +136,7 @@ func TestAnswerUsesTheMenuOnScreen(t *testing.T) {
 	if err := c.Answer(ctx, s.Name, "always"); err != nil {
 		t.Fatal(err)
 	}
-	waitScreen(t, rt, s.Runtime, "answered one: 2")
+	waitScreen(t, rt, s.Runtime, "answered one: 2\n")
 	time.Sleep(900 * time.Millisecond)
 	cur, _ = srv.Sessions.Store.Get(ctx, s.ID)
 	if cur.Menu != nil || cur.Activity != domain.ActivityActive {
@@ -142,7 +167,20 @@ func TestAnswerUsesTheMenuOnScreen(t *testing.T) {
 		t.Fatalf("after no: %s", cur.Activity)
 	}
 
-	// A digit key with no menu is refused too (never typed).
+	// Digits an older Orbyte typed into the highlighted "Yes" are deleted
+	// before the answer, so they are not sent as a note.
+	tmuxType(t, rt, s.Runtime, "ask")
+	waitScreen(t, rt, s.Runtime, "Do you want to proceed?")
+	exec.Command("tmux", "-L", rt.Socket, "send-keys", "-t", "="+s.Runtime+":", "-l", "11").Run()
+	waitScreen(t, rt, s.Runtime, "Yes,11")
+	lc.ApplyHook(ctx, s.ID, domain.ActivityBlocked, "Wants to use Bash")
+	if err := c.Answer(ctx, s.Name, "allow"); err != nil {
+		t.Fatal(err)
+	}
+	waitScreen(t, rt, s.Runtime, "answered one: 1\n")
+	time.Sleep(900 * time.Millisecond)
+
+		// A digit key with no menu is refused too (never typed).
 	if _, err := c.Keys(ctx, s.Name, "1"); err == nil {
 		t.Fatal("digit without a menu")
 	}

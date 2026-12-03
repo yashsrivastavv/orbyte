@@ -147,8 +147,17 @@ func (m Manager) Answer(ctx context.Context, ref, choice string) (domain.Session
 	if err != nil {
 		return s, err
 	}
-	if err := m.Runtime.Keys(ctx, s.Runtime, key); err != nil {
+	if err := m.pressMenu(ctx, s, screen, menu, key); err != nil {
 		return s, err
+	}
+	// Check it took: the same question with the same options still on
+	// screen means Claude Code did not accept the answer.
+	time.Sleep(450 * time.Millisecond)
+	if after, err := m.Runtime.Screen(ctx, s.Runtime); err == nil {
+		// The very same screen (a next request for another command differs).
+		if again := openMenu(after, s.IsCodex()); again != nil && sameMenu(again, menu) && after == screen {
+			return s, fmt.Errorf("%s's terminal did not take the answer; answer it there (Take over), and tell us what its menu looks like", s.Name)
+		}
 	}
 	m.Lifecycle.AddEvent(ctx, s.ID, "answer", "You", "Answered “"+menu.Question+"”: "+label)
 	_, _ = m.Lifecycle.SetMenu(ctx, s.ID, nil)
@@ -169,6 +178,74 @@ func (m Manager) Answer(ctx context.Context, ref, choice string) (domain.Session
 	}(s.ID, key == "Escape" || noOption.MatchString(label))
 	cur, err := m.Store.Get(ctx, s.ID)
 	return cur, err
+}
+
+// pressMenu picks an option the way every Claude Code menu takes it: move the
+// highlight with the arrow keys, then Enter. Typing the option's number is
+// not safe: in newer Claude Code the highlighted "Yes" takes typed notes, so
+// "1" would be added to it as text. Esc answers "no".
+func (m Manager) pressMenu(ctx context.Context, s domain.Session, screen string, menu *domain.Asking, key string) error {
+	if key == "Escape" {
+		return m.Runtime.Keys(ctx, s.Runtime, "Escape")
+	}
+	want := int(key[0] - '1')
+	cur := menuCursor(screen)
+	if cur < 0 {
+		cur = 0
+	}
+	// Notes typed into the highlighted option by earlier clicks ("Yes, 111")
+	// are deleted first, so they are not sent along with the answer.
+	if cur < len(menu.Options) {
+		for i := typedNote(menu.Options[cur]); i > 0; i-- {
+			if err := m.Runtime.Keys(ctx, s.Runtime, "BSpace"); err != nil {
+				return err
+			}
+		}
+	}
+	step := "Down"
+	if want < cur {
+		step = "Up"
+	}
+	for n := abs(want - cur); n > 0; n-- {
+		if err := m.Runtime.Keys(ctx, s.Runtime, step); err != nil {
+			return err
+		}
+	}
+	return m.Runtime.Keys(ctx, s.Runtime, "Enter")
+}
+
+func abs(n int) int {
+	if n < 0 {
+		return -n
+	}
+	return n
+}
+
+// menuCursor is the index of the highlighted option (❯ 2. ...), or -1.
+func menuCursor(screen string) int {
+	lines := strings.Split(strings.ReplaceAll(screen, "\r", ""), "\n")
+	idx := -1
+	for _, l := range lines {
+		t := strings.TrimSpace(strings.Trim(strings.TrimSpace(l), boxChars))
+		if m := optionLine.FindStringSubmatch(t); m != nil && cursorOption.MatchString(t) {
+			idx = int(m[1][0] - '1')
+		}
+	}
+	return idx
+}
+
+// typedNote counts digits an earlier click left in an option ("Yes, 111").
+var typedNoteRE = regexp.MustCompile(`^(?i:yes|no)[^,]*,\s*([0-9]+)\s*$`)
+
+func typedNote(option string) int {
+	if m := typedNoteRE.FindStringSubmatch(strings.TrimSpace(option)); m != nil {
+		return len(m[1])
+	}
+	return 0
+}
+
+func sameMenu(a, b *domain.Asking) bool {
+	return a.Question == b.Question && strings.Join(a.Options, "\n") == strings.Join(b.Options, "\n")
 }
 
 // settleMenu reads the agent's screen and records what it shows: a new menu
