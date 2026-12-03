@@ -1121,9 +1121,10 @@ async function pollScreen() {
           /session only/i.test(tail) ? key("s", "s · this session only") : null,
           ...["1", "2", "3", "4", "5"].map((n) => key(n))].filter(Boolean));
       }
-      const [modeLabel, modeCls] = modeOf(screen);
+      const mode = modeOf(screen, id);
+      const [modeLabel, modeCls] = mode || ["", ""];
       const chip = $("d-mode");
-      chip.hidden = !s || s.agent === "codex" || s.terminated || !screen;
+      chip.hidden = !s || s.agent === "codex" || s.terminated || !screen || !mode;
       chip.className = "mode-chip" + (modeCls ? " " + modeCls : "");
       chip.textContent = "Mode: " + modeLabel;
       const d = $("d-draft");
@@ -1984,13 +1985,13 @@ function renderSettings(savedNote) {
     (() => {
       const sel = h("select", { id: "s-perm" },
         h("option", { value: "" }, "Claude Code's own default"),
-        h("option", { value: "default" }, "Ask before acting"),
+        h("option", { value: "default" }, "Manual: ask before acting"),
         h("option", { value: "acceptEdits" }, "Accept edits, ask for commands"),
         h("option", { value: "auto" }, "Auto: Claude decides, with safeguards"),
         h("option", { value: "plan" }, "Plan first"));
       sel.value = f.permissionMode || "";
       sel.addEventListener("change", () => { f.permissionMode = sel.value; changed(); });
-      return row("s-perm", "Permission mode", "How Dev, QA and Review agents start (--permission-mode). Auto lets Claude approve safe steps itself and asks you about risky ones, where your Claude account offers it. Switch a running agent with the Mode button or Shift+Tab in its message box.", sel, "permissionMode");
+      return row("s-perm", "Permission mode", "How Dev, QA and Review agents start (--permission-mode); agents already running keep their mode. Auto lets Claude approve safe steps itself. It still asks before reading files outside the agent's folder, for risky actions, and after it blocks 3 steps in a row. If your Claude account or gateway doesn't offer auto, Claude Code starts in Manual. Switch a running agent with the Mode button or Shift+Tab in its message box.", sel, "permissionMode");
     })(),
     row("s-signoff", "Approve Dev work before QA and Review", "When a Dev agent finishes, you see its summary, commits and files and approve them before QA or Review starts, or send it back with notes.", toggle("s-signoff", f.signOff ?? v.effective.signOff, (x) => { f.signOff = x; }), "signOff", true),
     row("s-review", "Review every new PR", "Start a Review agent when a Dev agent opens a pull request.", toggle("s-review", f.autoReview ?? v.effective.autoReview, (x) => { f.autoReview = x; }), "autoReview", true),
@@ -2380,14 +2381,23 @@ $("d-msg").addEventListener("keydown", async (e) => {
   }
 });
 
-// Claude Code's permission mode, read from the bottom of its screen.
-function modeOf(screen) {
-  const tail = (screen || "").split("\n").slice(-6).join("\n");
-  if (/auto mode on/i.test(tail)) return ["Auto", "auto"];
-  if (/plan mode on/i.test(tail)) return ["Plan", "plan"];
-  if (/accept edits on/i.test(tail)) return ["Accept edits", "edits"];
-  if (/bypass(ing)? permissions on/i.test(tail)) return ["Bypass permissions", "edits"];
-  return ["Ask first", ""];
+// Claude Code's permission mode, read from its status bar ("⏵⏵ auto mode
+// on", "⏸ manual mode on"). A permission dialog hides the status bar, so the
+// last mode seen is kept instead of guessing.
+const modeSeen = {};
+function modeOf(screen, id) {
+  const tail = (screen || "").split("\n").slice(-8).join("\n");
+  const found = /auto mode on/i.test(tail) ? ["Auto", "auto"]
+    : /plan mode on/i.test(tail) ? ["Plan", "plan"]
+    : /accept edits on/i.test(tail) ? ["Accept edits", "edits"]
+    : /bypass(ing)? permissions on/i.test(tail) ? ["Bypass permissions", "edits"]
+    : /don.t ask on/i.test(tail) ? ["Don't ask", "edits"]
+    : /manual mode on/i.test(tail) ? ["Manual", ""]
+    : null;
+  if (found) { modeSeen[id] = found; return found; }
+  if (modeSeen[id]) return modeSeen[id];
+  // Older Claude Code shows nothing in its default mode.
+  return /\? for shortcuts/.test(tail) ? ["Manual", ""] : null;
 }
 $("d-mode").addEventListener("click", () => pressKey("BTab"));
 

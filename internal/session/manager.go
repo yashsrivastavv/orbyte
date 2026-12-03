@@ -241,7 +241,42 @@ func (m Manager) Spawn(ctx context.Context, req SpawnRequest) (domain.Session, e
 	if err := m.Runtime.Create(ctx, rec.Runtime, wt.Path, env, argv); err != nil {
 		return fail("start runtime", err)
 	}
+	if !rec.IsCodex() {
+		go m.checkMode(context.WithoutCancel(ctx), id, m.mode(role))
+	}
 	return m.Store.Get(ctx, id)
+}
+
+// checkMode tells you when Claude Code did not start in the mode you chose:
+// it starts in Manual when auto mode is not available to the session (the
+// plan, an admin setting, the gateway or the model).
+func (m Manager) checkMode(ctx context.Context, id domain.SessionID, want string) {
+	if want != "auto" {
+		return
+	}
+	for _, wait := range []time.Duration{6 * time.Second, 12 * time.Second} {
+		time.Sleep(wait)
+		s, err := m.Store.Get(ctx, id)
+		if err != nil || s.Terminated {
+			return
+		}
+		screen, err := m.Runtime.Screen(ctx, s.Runtime)
+		if err != nil {
+			continue
+		}
+		lines := strings.Split(strings.TrimRight(screen, "\n"), "\n")
+		if len(lines) > 8 {
+			lines = lines[len(lines)-8:]
+		}
+		tail := strings.ToLower(strings.Join(lines, "\n"))
+		switch {
+		case strings.Contains(tail, "auto mode on"):
+			return
+		case strings.Contains(tail, "manual mode on") || strings.Contains(tail, "auto mode isn't") || strings.Contains(tail, "auto mode unavailable"):
+			m.Lifecycle.AddEvent(ctx, id, "warning", "", "Started in Manual, not Auto: Claude Code says auto mode isn't available to this session (your plan, an admin setting, the gateway or the model). It asks before each step.")
+			return
+		}
+	}
 }
 
 // Rename gives a crew member a new name. Names are unique among live sessions.
@@ -1019,6 +1054,9 @@ func (m Manager) relaunch(ctx context.Context, s domain.Session, model string, f
 	if err := m.Runtime.Create(ctx, s.Runtime, s.Worktree, env, argv); err != nil {
 		_, _ = m.Lifecycle.MarkTerminated(ctx, s.ID)
 		return s, fmt.Errorf("restart %s: %w", s.Name, err)
+	}
+	if !s.IsCodex() {
+		go m.checkMode(context.WithoutCancel(ctx), s.ID, m.mode(s.Role))
 	}
 	return m.Store.Update(ctx, s.ID, func(x *domain.Session) error {
 		now := time.Now()
