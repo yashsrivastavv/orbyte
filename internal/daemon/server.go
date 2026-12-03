@@ -407,6 +407,24 @@ func (s *Server) Handler() http.Handler {
 		}
 		writeJSON(w, 200, s.dto(x))
 	})
+	// Restart an agent's CLI in place, conversation kept.
+	mux.HandleFunc("POST /api/v1/sessions/{ref}/restart", func(w http.ResponseWriter, r *http.Request) {
+		var req struct{ Force bool }
+		if err := decode(r, &req); err != nil {
+			writeErr(w, err)
+			return
+		}
+		x, err := s.Sessions.Restart(r.Context(), r.PathValue("ref"), req.Force)
+		if errors.Is(err, session.ErrBusy) {
+			writeJSON(w, http.StatusConflict, errorBody{Error: err.Error()})
+			return
+		}
+		if err != nil {
+			writeErr(w, err)
+			return
+		}
+		writeJSON(w, 200, s.dto(x))
+	})
 	mux.HandleFunc("POST /api/v1/sessions/{ref}/archive", func(w http.ResponseWriter, r *http.Request) {
 		var req struct{ Archived bool }
 		if err := decode(r, &req); err != nil {

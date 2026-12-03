@@ -241,6 +241,22 @@ func run(args []string) error {
 		}
 		fmt.Printf("%s restarted on %s with its conversation kept. Your own Claude Code default is unchanged.\n", s.Name, firstNonEmpty(s.Model, "the default model"))
 		return nil
+	case "restart":
+		fs := flag.NewFlagSet("restart", flag.ContinueOnError)
+		force := fs.Bool("force", false, "restart even in the middle of a step")
+		pos, err := parseInterspersed(fs, args[1:])
+		if err != nil {
+			return err
+		}
+		if len(pos) != 1 {
+			return usageError{"usage: orbyte restart <agent> [--force]   (Core: orbyte restart core)"}
+		}
+		s, err := c.Restart(ctx, pos[0], *force)
+		if err != nil {
+			return err
+		}
+		fmt.Printf("%s restarted with its conversation kept.\n", s.Name)
+		return nil
 	case "rename":
 		if len(rest) != 2 {
 			return usageError{"usage: orbyte rename <name|id> <new-name>"}
@@ -1097,15 +1113,58 @@ func runStart(cfg config.Config) error {
 	if err := srv.Run(ctx, cfg.Addr); err != nil || !restart {
 		return err
 	}
-	// Restart in place: same binary, arguments and environment (so the
-	// tokens from the user's shell stay), with settings read afresh.
+	// Restart in place: same binary and arguments, with settings read
+	// afresh and the environment read again from your login shell, so a
+	// token you just added to ~/.bashrc or ~/.zshrc is picked up.
 	log.Info("restarting")
+	env := os.Environ()
+	if fresh, err := shellEnv(env); err == nil {
+		env = fresh
+	} else {
+		log.Warn("kept the old environment: could not read your shell's", "err", err)
+	}
 	logFile.Close()
 	exe, err := os.Executable()
 	if err != nil {
 		return err
 	}
-	return syscall.Exec(exe, os.Args, os.Environ())
+	return syscall.Exec(exe, os.Args, env)
+}
+
+// shellEnv is the environment your interactive login shell sets up (what
+// ~/.profile and ~/.bashrc or ~/.zshrc export), starting from base.
+func shellEnv(base []string) ([]string, error) {
+	shell := os.Getenv("SHELL")
+	if shell == "" {
+		shell = "/bin/sh"
+	}
+	const mark = "\x00ORBYTE-ENV\x00"
+	ctx, cancel := context.WithTimeout(context.Background(), 8*time.Second)
+	defer cancel()
+	cmd := exec.CommandContext(ctx, shell, "-lic", `printf '\0ORBYTE-ENV\0'; env -0`)
+	cmd.Env = base
+	cmd.Stdin = nil
+	cmd.SysProcAttr = &syscall.SysProcAttr{Setsid: true} // no terminal: an interactive shell must not take one
+	out, err := cmd.Output()
+	if err != nil && len(out) == 0 {
+		return nil, err
+	}
+	i := strings.LastIndex(string(out), mark)
+	if i < 0 {
+		return nil, errors.New("no environment in the shell's output")
+	}
+	var env []string
+	for _, kv := range strings.Split(string(out[i+len(mark):]), "\x00") {
+		if k, _, ok := strings.Cut(kv, "="); ok && k != "" && k != "_" && k != "SHLVL" && k != "PWD" && k != "OLDPWD" {
+			env = append(env, kv)
+		}
+	}
+	for _, kv := range env {
+		if strings.HasPrefix(kv, "PATH=") {
+			return env, nil
+		}
+	}
+	return nil, errors.New("the shell's environment has no PATH")
 }
 
 func firstNonEmpty(a, b string) string {

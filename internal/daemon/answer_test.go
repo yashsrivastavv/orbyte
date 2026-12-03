@@ -186,3 +186,25 @@ func TestMenuKeyMatchesWording(t *testing.T) {
 		t.Error("a numbered list with no highlighted option was taken for a menu")
 	}
 }
+
+func TestRestartKeepsTheAgent(t *testing.T) {
+	srv, c, rt, _, s := answerRig(t)
+	ctx := context.Background()
+	tmuxType(t, rt, s.Runtime, "before restart")
+	waitScreen(t, rt, s.Runtime, "got message: before restart")
+	x, err := c.Restart(ctx, s.Name, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if x.ID != s.ID || x.Activity != domain.ActivityStarting {
+		t.Fatalf("%+v", x)
+	}
+	waitScreen(t, rt, s.Runtime, "? for shortcuts")
+	if scr, _ := rt.Screen(ctx, s.Runtime); strings.Contains(scr, "before restart") {
+		t.Fatalf("not restarted:\n%s", scr)
+	}
+	cur, _ := srv.Sessions.Store.Get(ctx, s.ID)
+	if e := cur.Events[len(cur.Events)-1]; e.Text != "Restarted (conversation kept)" {
+		t.Fatalf("event %+v", e)
+	}
+}

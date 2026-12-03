@@ -965,11 +965,30 @@ var ErrBusy = errors.New("busy")
 // Code session, so Orbyte instead restarts the agent with --model and
 // --continue: same worktree, same conversation, new model, nothing else
 // changed. A step in progress is interrupted, so that needs force.
+// Restart stops an agent's Claude Code (or Codex) and starts it again in the
+// same folder with its conversation kept: for a session that started before
+// a sign-in or certificate was in place, or one that is stuck.
+func (m Manager) Restart(ctx context.Context, ref string, force bool) (domain.Session, error) {
+	s, err := m.Resolve(ctx, ref)
+	if err != nil {
+		return domain.Session{}, err
+	}
+	return m.relaunch(ctx, s, s.Model, force, "Restarted (conversation kept)")
+}
+
 func (m Manager) SetModel(ctx context.Context, ref, model string, force bool) (domain.Session, error) {
 	s, err := m.Resolve(ctx, ref)
 	if err != nil {
 		return domain.Session{}, err
 	}
+	label := strings.TrimSpace(model)
+	if label == "" || label == "default" {
+		label = "the default model"
+	}
+	return m.relaunch(ctx, s, model, force, "Switched to "+label+" (restarted with its conversation kept)")
+}
+
+func (m Manager) relaunch(ctx context.Context, s domain.Session, model string, force bool, note string) (domain.Session, error) {
 	model = strings.TrimSpace(model)
 	if model == "default" {
 		model = ""
@@ -984,7 +1003,7 @@ func (m Manager) SetModel(ctx context.Context, ref, model string, force bool) (d
 		return s, fmt.Errorf("%s has no working folder", s.Name)
 	}
 	if s.Activity == domain.ActivityActive && !force {
-		return s, fmt.Errorf("%w: %s is in the middle of a step; switching restarts it and stops that step", ErrBusy, s.Name)
+		return s, fmt.Errorf("%w: %s is in the middle of a step; restarting stops that step", ErrBusy, s.Name)
 	}
 	if err := m.Runtime.Kill(ctx, s.Runtime); err != nil {
 		return s, fmt.Errorf("stop %s: %w", s.Name, err)
@@ -1001,14 +1020,10 @@ func (m Manager) SetModel(ctx context.Context, ref, model string, force bool) (d
 		_, _ = m.Lifecycle.MarkTerminated(ctx, s.ID)
 		return s, fmt.Errorf("restart %s: %w", s.Name, err)
 	}
-	label := model
-	if label == "" {
-		label = "the default model"
-	}
 	return m.Store.Update(ctx, s.ID, func(x *domain.Session) error {
 		now := time.Now()
-		x.Model, x.Activity, x.ActivityAt, x.UpdatedAt, x.Attention = model, domain.ActivityStarting, now, now, ""
-		x.AddEvent("model", "You", "Switched to "+label+" (restarted with its conversation kept)")
+		x.Model, x.Activity, x.ActivityAt, x.UpdatedAt, x.Attention, x.Menu = model, domain.ActivityStarting, now, now, "", nil
+		x.AddEvent("model", "You", note)
 		return nil
 	})
 }

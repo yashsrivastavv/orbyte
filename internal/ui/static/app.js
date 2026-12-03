@@ -47,6 +47,7 @@ async function api(method, path, body) {
   if (!res.ok) {
     const e = new Error(data.error || res.statusText);
     e.data = data;
+    e.status = res.status;
     throw e;
   }
   return data;
@@ -388,6 +389,17 @@ function answerBtn(s, choice, label, cls) {
     }
   });
   return b;
+}
+
+async function restartAgent(s, force) {
+  try {
+    const x = await api("POST", `/api/v1/sessions/${s.id}/restart`, { force: !!force });
+    upsertSession(x); render(); if (openId) { fillDrawer(); pollScreen(); }
+    flash(s.name + " restarted, conversation kept");
+  } catch (e) {
+    if (e.status === 409 && !force && confirm(e.message + ". Restart anyway?")) return restartAgent(s, true);
+    if (e.status !== 409) flash(e.message, true);
+  }
 }
 
 function upsertSession(x) {
@@ -990,6 +1002,7 @@ function fillDrawer() {
   }
   if (s.pr) acts.push(h("a", { href: s.pr.url, target: "_blank", rel: "noopener" }, "Open " + (s.pr.provider === "gitlab" ? "MR " : "PR ") + prLabel(s.pr)));
   if (!s.resident) acts.push(h("button", { type: "button", onclick: () => renameDialog(s) }, "Rename"));
+  if (!s.terminated) acts.push(h("button", { type: "button", title: "Starts " + (s.agent === "codex" ? "Codex" : "Claude Code") + " again in the same folder, conversation kept: for a sign-in or certificate that changed, or an agent that is stuck.", onclick: () => restartAgent(s) }, s.resident ? "Restart Core" : "Restart agent"));
   if (!s.terminated) acts.push(h("button", { type: "button", onclick: () => stopDialog(s) }, s.resident ? "Stop Core" : "Stop agent"));
   if (s.archived) acts.push(h("button", { type: "button", onclick: () => act(() => api("POST", `/api/v1/sessions/${s.id}/archive`, { archived: false }), s.name + " restored") }, "Restore from archive"));
   else if (!(s.resident && !s.terminated)) acts.push(h("button", { type: "button", onclick: () => archiveAgent(s) }, s.terminated ? "Archive" : "Stop and archive"));

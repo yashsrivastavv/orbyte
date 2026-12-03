@@ -178,6 +178,14 @@ func (c Client) Keys(ctx context.Context, ref, key string) (daemon.SessionDTO, e
 	return out, c.do(ctx, "POST", "/api/v1/sessions/"+esc(ref)+"/keys", map[string]string{"key": key}, &out)
 }
 
+// Restart restarts an agent's CLI with its conversation kept. force stops a
+// step in progress.
+func (c Client) Restart(ctx context.Context, ref string, force bool) (domain.Session, error) {
+	var out domain.Session
+	err := c.do(ctx, "POST", "/api/v1/sessions/"+esc(ref)+"/restart", map[string]bool{"force": force}, &out)
+	return out, err
+}
+
 // Answer answers the menu on an agent's screen: allow, always, deny or an
 // option's number. It fails when the agent is not asking anything.
 func (c Client) Answer(ctx context.Context, ref, choice string) error {
