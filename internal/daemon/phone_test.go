@@ -261,9 +261,9 @@ func TestStartupMenuNeedsYou(t *testing.T) {
 	st, _ := store.OpenFile(filepath.Join(data, "s.json"))
 	rt := tmux.Runtime{Socket: fmt.Sprintf("orbyte-menu-%d", time.Now().UnixNano())}
 	t.Cleanup(func() { exec.Command("tmux", "-L", rt.Socket, "kill-server").Run() })
-	// A stand-in for Claude Code: the trust menu, then (after "1") it scrolls
+	// A stand-in for Claude Code: the trust menu, then (after Enter) it scrolls
 	// up out of view, still in the scrollback, as Claude's own screen does.
-	fake := `printf '\n Do you trust the files in this folder?\n\n /x/worktree\n\n ❯ 1. Yes, proceed\n   2. No, exit\n\n Enter to confirm · Esc to exit\n'; read -rsn1 k; for i in $(seq 1 80); do echo; done; echo "chose $k"; exec cat`
+	fake := `printf '\n Do you trust the files in this folder?\n\n /x/worktree\n\n ❯ 1. Yes, proceed\n   2. No, exit\n\n Enter to confirm · Esc to exit\n'; read -rsn1 k; for i in $(seq 1 80); do echo; done; echo "chose ${k:-enter}"; exec cat`
 	var trusted []string
 	srv := &daemon.Server{Log: slog.New(slog.NewTextHandler(io.Discard, nil)), PhoneDir: data,
 		Sessions: session.Manager{Store: st, Lifecycle: lifecycle.Manager{Store: st},
@@ -322,7 +322,8 @@ func TestStartupMenuNeedsYou(t *testing.T) {
 		t.Fatalf("still asking after the answer: %+v %s", s.Asking, s.Status)
 	}
 	screen, _ := rt.Capture(ctx, s.Runtime)
-	if !strings.Contains(screen, "chose 1") {
+	// Picked with Enter on the highlighted option, as Claude Code takes it.
+	if !strings.Contains(screen, "chose enter") {
 		t.Fatalf("the key did not reach the menu:\n%s", screen)
 	}
 	found := false

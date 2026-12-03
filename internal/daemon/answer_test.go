@@ -180,7 +180,7 @@ func TestAnswerUsesTheMenuOnScreen(t *testing.T) {
 	waitScreen(t, rt, s.Runtime, "answered one: 1\n")
 	time.Sleep(900 * time.Millisecond)
 
-		// A digit key with no menu is refused too (never typed).
+	// A digit key with no menu is refused too (never typed).
 	if _, err := c.Keys(ctx, s.Name, "1"); err == nil {
 		t.Fatal("digit without a menu")
 	}
