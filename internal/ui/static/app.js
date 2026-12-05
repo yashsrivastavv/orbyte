@@ -548,7 +548,19 @@ function repoPicker(id, issueInput) {
   forceRow.hidden = true;
   let known = [];
   let asked = null;
-  const sync = () => { path.hidden = sel.value !== OTHER && known.length > 0; };
+  // Choose the folder in the system's own file chooser (the page can't see
+  // your disk, so the daemon opens it), or type the path.
+  const browse = h("button", { class: "btn small", type: "button", title: "Choose the repository folder on this computer" }, "Browse…");
+  browse.addEventListener("click", async () => {
+    browse.disabled = true;
+    try {
+      const res = await api("POST", "/api/v1/pick-folder", { title: "Choose the repository folder", start: path.value.trim() });
+      if (res.path) { path.value = res.path; path.dispatchEvent(new Event("input")); }
+    } catch (e) { flash(e.message, true); }
+    browse.disabled = false;
+  });
+  const pathRow = h("div", { class: "path-row" }, path, browse);
+  const sync = () => { pathRow.hidden = sel.value !== OTHER && known.length > 0; };
   const fill = (res, issue) => {
     known = res.repos || [];
     const last = store.get("orbyte.repo", "");
@@ -578,11 +590,11 @@ function repoPicker(id, issueInput) {
     try { fill(await api("GET", "/api/v1/repos?issue=" + encodeURIComponent(issue)), issue); }
     catch { fill({ repos: [], wanted: [] }, ""); }
   };
-  sel.addEventListener("change", () => { sync(); forceRow.hidden = true; force.checked = false; if (!path.hidden) path.focus(); });
+  sel.addEventListener("change", () => { sync(); forceRow.hidden = true; force.checked = false; if (!pathRow.hidden) path.focus(); });
   if (issueInput) issueInput.addEventListener("change", load);
   load();
   return {
-    el: h("div", { class: "repo-pick" }, sel, path, note, forceRow),
+    el: h("div", { class: "repo-pick" }, sel, pathRow, note, forceRow),
     value: () => (sel.value === OTHER || !known.length ? path.value : sel.value).trim(),
     force: () => force.checked,
     // A refusal because the ticket links to another repository: switch to the
@@ -2281,18 +2293,24 @@ function drawImages() {
   const box = $("d-images");
   box.hidden = !images.length;
   box.replaceChildren(...images.map((im) => h("div", { class: "thumb" + (im.up ? " up" : ""), title: im.path || "Saving…" },
-    h("img", { src: im.url, alt: "" }),
+    im.url ? h("img", { src: im.url, alt: "" }) : h("span", { class: "thumb-wait" }, "…"),
     h("button", { type: "button", "aria-label": "Remove picture", onclick: () => { images = images.filter((x) => x !== im); drawImages(); } }, "×"))));
+}
+
+function readAsDataURL(file) {
+  return new Promise((ok, bad) => { const r = new FileReader(); r.onload = () => ok(r.result); r.onerror = () => bad(r.error); r.readAsDataURL(file); });
 }
 
 async function addImage(file) {
   if (!openId || !file || !/^image\/(png|jpeg|gif|webp)$/.test(file.type)) { flash("Attach a PNG, JPEG, GIF or WebP picture", true); return; }
   if (file.size > 10 * 1024 * 1024) { flash("That picture is over 10 MB", true); return; }
-  const url = URL.createObjectURL(file);
-  const im = { id: Math.random(), url, up: true, for: openId };
+  const im = { id: Math.random(), url: "", up: true, for: openId };
   images.push(im); drawImages();
   try {
-    const data = await new Promise((ok, bad) => { const r = new FileReader(); r.onload = () => ok(r.result); r.onerror = bad; r.readAsDataURL(file); });
+    // The preview is the picture itself as a data: URL; blob: URLs are
+    // blocked by the page's content policy, which left the preview blank.
+    const data = await readAsDataURL(file);
+    im.url = data; drawImages();
     const res = await api("POST", `/api/v1/sessions/${im.for}/images`, { data });
     im.path = res.path; im.up = false;
   } catch (e) {
@@ -2302,11 +2320,66 @@ async function addImage(file) {
   drawImages();
 }
 
+// A picture file copied in the file manager arrives as its path, not its
+// pixels: the daemon reads it from disk.
+async function addImagePath(p) {
+  if (!openId) return;
+  const im = { id: Math.random(), url: "", up: true, for: openId };
+  images.push(im); drawImages();
+  try {
+    const res = await api("POST", `/api/v1/sessions/${im.for}/images/from-path`, { path: p });
+    im.path = res.path; im.up = false;
+    im.url = `/api/v1/sessions/${im.for}/images/${res.name}`;
+  } catch (e) {
+    images = images.filter((x) => x !== im);
+    flash(e.message, true);
+  }
+  drawImages();
+}
+
+const IMAGE_FILE = /\.(png|jpe?g|gif|webp)$/i;
+function imagePathsIn(text) {
+  return String(text || "").split(/\r?\n/).map((l) => l.trim()).filter(Boolean)
+    .map((l) => l.startsWith("file://") ? decodeURIComponent(l.slice(7)) : l)
+    .filter((l) => l.startsWith("/") && IMAGE_FILE.test(l));
+}
+
 $("d-img").addEventListener("click", () => $("d-file").click());
 $("d-file").addEventListener("change", (e) => { [...e.target.files].forEach(addImage); e.target.value = ""; });
-$("d-msg").addEventListener("paste", (e) => {
-  const files = [...(e.clipboardData ? e.clipboardData.items : [])].filter((i) => i.kind === "file" && i.type.startsWith("image/")).map((i) => i.getAsFile());
-  if (files.length) { e.preventDefault(); files.forEach(addImage); }
+// Pasting a picture: a screenshot or an image copied from a page comes as
+// image data; a picture file copied in the file manager comes as its path.
+async function onPastePicture(e) {
+  const cd = e.clipboardData;
+  if (!cd) return;
+  const files = [...(cd.files || [])].filter((f) => f.type.startsWith("image/"));
+  for (const i of cd.items || []) {
+    if (i.kind === "file" && i.type.startsWith("image/")) {
+      const f = i.getAsFile();
+      if (f && !files.some((x) => x.size === f.size && x.type === f.type)) files.push(f);
+    }
+  }
+  if (files.length) { e.preventDefault(); files.forEach(addImage); return; }
+  const paths = imagePathsIn(cd.getData("text/uri-list") || cd.getData("text/plain"));
+  if (paths.length && paths.length === String(cd.getData("text/plain") || cd.getData("text/uri-list")).split(/\r?\n/).filter((l) => l.trim()).length) {
+    e.preventDefault(); paths.forEach(addImagePath); return;
+  }
+  // Some desktops give the page no image in the paste event: ask the
+  // clipboard itself.
+  if (!cd.getData("text/plain") && navigator.clipboard && navigator.clipboard.read) {
+    try {
+      for (const item of await navigator.clipboard.read()) {
+        const t = item.types.find((x) => /^image\/(png|jpeg|gif|webp)$/.test(x));
+        if (t) { const b = await item.getType(t); addImage(new File([b], "pasted." + t.split("/")[1], { type: t })); }
+      }
+    } catch { /* no clipboard access */ }
+  }
+}
+$("d-msg").addEventListener("paste", onPastePicture);
+// Ctrl+V with an agent open but the focus elsewhere (the chat, a button):
+// a picture still goes to its message box.
+document.addEventListener("paste", (e) => {
+  if (!openId || e.target === $("d-msg") || ["INPUT", "TEXTAREA", "SELECT"].includes((e.target || {}).tagName) || !$("modal").hidden) return;
+  onPastePicture(e);
 });
 $("d-send").addEventListener("dragover", (e) => { if ([...e.dataTransfer.types].includes("Files")) { e.preventDefault(); $("d-send").classList.add("drop"); } });
 $("d-send").addEventListener("dragleave", () => $("d-send").classList.remove("drop"));

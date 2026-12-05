@@ -2,11 +2,14 @@ package daemon
 
 import (
 	"bytes"
+	"context"
 	"crypto/rand"
 	"encoding/base64"
 	"encoding/hex"
 	"encoding/json"
+	"errors"
 	"fmt"
+	"github.com/yashsrivastavv/orbyte/internal/domain"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -50,10 +53,6 @@ func (s *Server) imageRoutes(mux *http.ServeMux) {
 			writeErr(w, err)
 			return
 		}
-		if x.Worktree == "" || x.Terminated {
-			writeJSON(w, http.StatusConflict, errorBody{Error: x.Name + " has no folder to put the picture in"})
-			return
-		}
 		var req struct{ Data string } // base64, or a data: URL
 		dec := json.NewDecoder(http.MaxBytesReader(w, r.Body, maxImage*4/3+4096))
 		dec.DisallowUnknownFields()
@@ -70,23 +69,9 @@ func (s *Server) imageRoutes(mux *http.ServeMux) {
 			writeJSON(w, http.StatusBadRequest, errorBody{Error: "that is not a picture"})
 			return
 		}
-		kind := imageKind(raw)
-		if kind == "" {
-			writeJSON(w, http.StatusBadRequest, errorBody{Error: "attach a PNG, JPEG, GIF or WebP picture"})
-			return
-		}
-		dir := filepath.Join(x.Worktree, imageDir)
-		if err := os.MkdirAll(dir, 0o700); err != nil {
-			writeErr(w, err)
-			return
-		}
-		_ = workspace.Exclude(r.Context(), x.Worktree, ".orbyte/")
-		var rnd [3]byte
-		_, _ = rand.Read(rnd[:])
-		name := fmt.Sprintf("%s-%s.%s", time.Now().Format("20060102-150405"), hex.EncodeToString(rnd[:]), kind)
-		path := filepath.Join(dir, name)
-		if err := os.WriteFile(path, raw, 0o600); err != nil {
-			writeErr(w, err)
+		path, name, err := s.saveImage(r.Context(), x, raw)
+		if err != nil {
+			writeJSON(w, http.StatusBadRequest, errorBody{Error: err.Error()})
 			return
 		}
 		writeJSON(w, 200, map[string]string{"path": path, "name": name})
@@ -107,4 +92,29 @@ func (s *Server) imageRoutes(mux *http.ServeMux) {
 		w.Header().Set("Cache-Control", "private, max-age=3600")
 		http.ServeFile(w, r, filepath.Join(x.Worktree, imageDir, name))
 	})
+}
+
+// saveImage keeps a picture in the agent's own folder (.orbyte/images, out
+// of git) and returns where.
+func (s *Server) saveImage(ctx context.Context, x domain.Session, raw []byte) (string, string, error) {
+	if x.Worktree == "" || x.Terminated {
+		return "", "", errors.New(x.Name + " has no folder to put the picture in")
+	}
+	kind := imageKind(raw)
+	if kind == "" {
+		return "", "", errors.New("attach a PNG, JPEG, GIF or WebP picture")
+	}
+	dir := filepath.Join(x.Worktree, imageDir)
+	if err := os.MkdirAll(dir, 0o700); err != nil {
+		return "", "", err
+	}
+	_ = workspace.Exclude(ctx, x.Worktree, ".orbyte/")
+	var rnd [3]byte
+	_, _ = rand.Read(rnd[:])
+	name := fmt.Sprintf("%s-%s.%s", time.Now().Format("20060102-150405"), hex.EncodeToString(rnd[:]), kind)
+	path := filepath.Join(dir, name)
+	if err := os.WriteFile(path, raw, 0o600); err != nil {
+		return "", "", err
+	}
+	return path, name, nil
 }

@@ -663,3 +663,7 @@ html.desktop .sp-content { padding-top: 28px; }
 .sp-content { padding-bottom: 96px; }
 .sp-item svg, .sp-back svg { flex: none; }
 .prompt-mark { align-self: flex-start; }
+
+.path-row { display: flex; gap: 8px; align-items: center; }
+.path-row input { flex: 1; min-width: 0; }
+.prompt-images .thumb-wait { display: flex; align-items: center; justify-content: center; height: 100%; color: var(--mu); }
