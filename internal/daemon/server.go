@@ -269,7 +269,7 @@ func writeErr(w http.ResponseWriter, err error) {
 	switch {
 	case errors.Is(err, store.ErrNotFound):
 		code = http.StatusNotFound
-	case errors.Is(err, session.ErrAmbiguous):
+	case errors.Is(err, session.ErrAmbiguous), errors.Is(err, session.ErrDraft), errors.Is(err, session.ErrSameTicket):
 		code = http.StatusConflict
 	}
 	var mm *repos.MismatchError

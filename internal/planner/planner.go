@@ -75,7 +75,19 @@ func newKey() string {
 }
 
 // Start records a drafting plan and starts Core on it.
+// sameTask reports whether two task texts are the same, ignoring case and spacing.
+func sameTask(a, b string) bool {
+	norm := func(s string) string { return strings.ToLower(strings.Join(strings.Fields(s), " ")) }
+	return norm(a) != "" && norm(a) == norm(b)
+}
+
+// startMu makes starting plans one at a time, so two requests at once cannot
+// both pass the duplicate check.
+var startMu sync.Mutex
+
 func (m Manager) Start(ctx context.Context, req StartRequest) (domain.Plan, error) {
+	startMu.Lock()
+	defer startMu.Unlock()
 	if strings.TrimSpace(req.Ticket) == "" {
 		return domain.Plan{}, errors.New("nothing to plan: give a Jira ticket or describe the task")
 	}
@@ -108,8 +120,14 @@ func (m Manager) Start(ctx context.Context, req StartRequest) (domain.Plan, erro
 		}
 		if plans, err := m.Store.ListPlans(ctx); err == nil {
 			for _, p := range plans {
-				if p.Key == key && (p.Status == domain.PlanDrafting || p.Status == domain.PlanProposed || p.Status == domain.PlanApproved) {
+				open := p.Status == domain.PlanDrafting || p.Status == domain.PlanProposed || p.Status == domain.PlanApproved
+				if open && p.Key == key {
 					return domain.Plan{}, fmt.Errorf("plan %s is already %s: open it instead of planning again", key, p.Status)
+				}
+				// Without a ticket key: the same task for the same repository,
+				// as a double click or a resent request would give.
+				if open && req.Key == "" && p.RepoPath == req.RepoPath && sameTask(p.Ticket, req.Ticket) {
+					return domain.Plan{}, fmt.Errorf("plan %s for this task is already %s: open it instead of planning again", p.Key, p.Status)
 				}
 			}
 		}

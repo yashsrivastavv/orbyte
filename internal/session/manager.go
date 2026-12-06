@@ -171,6 +171,9 @@ func (m Manager) Spawn(ctx context.Context, req SpawnRequest) (domain.Session, e
 			}
 		}
 	}
+	if a := strings.ToLower(strings.TrimSpace(req.Agent)); a != "" && a != domain.AgentClaude && a != domain.AgentCodex {
+		return domain.Session{}, fmt.Errorf("unknown coding agent %q: use claude or codex", req.Agent)
+	}
 	name := domain.NextName(role, all)
 	if strings.TrimSpace(req.Name) != "" {
 		if name, err = domain.ValidateName(req.Name); err != nil {
@@ -332,6 +335,10 @@ func (m Manager) SendLogged(ctx context.Context, ref, from, text, logged string)
 		_, _ = m.Lifecycle.SetMenu(ctx, s.ID, menu)
 		return s, fmt.Errorf("%w: %s is waiting for an answer to “%s”. Answer it first, then send your message", ErrMenuOpen, s.Name, menu.Question)
 	}
+	if draft := m.draftInTheWay(ctx, s); draft != "" {
+		// Pasting now would join the message onto what is already typed there.
+		return s, fmt.Errorf("%w: %s's message box already has text typed in it, not sent: “%s”. Send or clear it in the terminal first, so your message is not joined onto it", ErrDraft, s.Name, clip(draft, 80))
+	}
 	if err := m.Runtime.Send(ctx, s.Runtime, text); err != nil {
 		return s, err
 	}
@@ -340,6 +347,31 @@ func (m Manager) SendLogged(ctx context.Context, ref, from, text, logged string)
 	}
 	m.Lifecycle.AddEventSent(ctx, s.ID, "message", from, logged, text)
 	return m.Store.Get(ctx, s.ID)
+}
+
+// ErrDraft means the agent's message box holds text someone typed and has
+// not sent: a new message would be joined onto it.
+var ErrDraft = errors.New("unsent text in the message box")
+
+// draftInTheWay returns the text typed in the agent's message box, or "" when
+// the box is empty or only shows Claude's grey suggestion.
+func (m Manager) draftInTheWay(ctx context.Context, s domain.Session) string {
+	screen, err := m.Runtime.Screen(ctx, s.Runtime)
+	if err != nil {
+		return ""
+	}
+	box, ok := tmux.Composer(screen)
+	if !ok || strings.TrimSpace(box) == "" || m.SuggestedDraft(ctx, string(s.ID)) {
+		return ""
+	}
+	return box
+}
+
+func clip(s string, n int) string {
+	if r := []rune(s); len(r) > n {
+		return string(r[:n]) + "…"
+	}
+	return s
 }
 
 // ErrSameTicket means a Dev agent already works on the ticket.

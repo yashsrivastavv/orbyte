@@ -104,3 +104,16 @@ func TestComposer(t *testing.T) {
 		t.Error("no composer, nothing to retry")
 	}
 }
+
+func TestMenuOnScreen(t *testing.T) {
+	dialog := "│ Do you want to proceed?\n│ ❯ 1. Yes\n│   2. No\n"
+	if !MenuOnScreen(dialog) {
+		t.Fatal("permission dialog not seen")
+	}
+	if !MenuOnScreen("Which one?\n❯ 1. Postgres\n  2. SQLite\n") {
+		t.Fatal("question menu not seen")
+	}
+	if MenuOnScreen("Not fixed?\n1. Connect to the VPN\n2. Run setup\n────\n❯ \n────") {
+		t.Fatal("a numbered list without a highlight is not a menu")
+	}
+}

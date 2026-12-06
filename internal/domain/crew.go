@@ -52,6 +52,13 @@ func ValidateName(name string) (string, error) {
 		if r < 0x20 || r == 0x7f {
 			return "", fmt.Errorf("name contains control characters")
 		}
+		// Names are typed in commands (orbyte send <name>) and @mentions.
+		if strings.ContainsRune(`/\"'`+"`"+`$;|&<>*?`, r) {
+			return "", fmt.Errorf("name can't contain %q; use letters, digits, spaces, - _ or .", r)
+		}
+	}
+	if strings.HasPrefix(n, "-") || strings.HasPrefix(n, ".") {
+		return "", fmt.Errorf("name can't start with %q", n[:1])
 	}
 	return n, nil
 }

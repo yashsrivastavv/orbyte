@@ -2459,7 +2459,7 @@ $("d-msg").addEventListener("keydown", async (e) => {
 // last mode seen is kept instead of guessing.
 const modeSeen = {};
 function modeOf(screen, id) {
-  const tail = (screen || "").split("\n").slice(-8).join("\n");
+  const tail = (screen || "").replace(/\s+$/, "").split("\n").slice(-8).join("\n");
   const found = /auto mode on/i.test(tail) ? ["Auto", "auto"]
     : /plan mode on/i.test(tail) ? ["Plan", "plan"]
     : /accept edits on/i.test(tail) ? ["Accept edits", "edits"]

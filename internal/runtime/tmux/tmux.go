@@ -122,8 +122,11 @@ func (r Runtime) Send(ctx context.Context, name, text string) error {
 		if err := sleep(ctx, r.settle()+200*time.Millisecond); err != nil {
 			return err
 		}
-		screen, err := r.Capture(ctx, name)
-		if err != nil || !StillInComposer(screen, text) {
+		// Only the visible screen: scrollback can still hold an older frame
+		// with the text in the box. And never press Enter again once a menu
+		// is up: it would pick the highlighted option for the user.
+		screen, err := r.Screen(ctx, name)
+		if err != nil || MenuOnScreen(screen) || !StillInComposer(screen, text) {
 			return nil
 		}
 	}
@@ -185,6 +188,12 @@ func Composer(screen string) (string, bool) {
 	}
 	return strings.Join(out, " "), true
 }
+
+var menuCursor = regexp.MustCompile(`(?m)^[\s│|]*(❯|›|>)[\s\x{00a0}]*[1-9]\.\s`)
+
+// MenuOnScreen reports whether a numbered menu with a highlighted option is
+// showing, such as a permission dialog or a question.
+func MenuOnScreen(screen string) bool { return menuCursor.MatchString(screen) }
 
 // StillInComposer reports whether text that was just sent is still waiting
 // in the input box.

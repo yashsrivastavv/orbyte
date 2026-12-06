@@ -288,3 +288,31 @@ func TestPlanCancelledWhenYouStopItsAgents(t *testing.T) {
 		t.Fatalf("after stop: %s %+v", p.Status, p.Tasks)
 	}
 }
+
+// Asking twice for the same task (a double click, a resent request) does not
+// start a second planner.
+func TestPlanSameTaskTwiceRefused(t *testing.T) {
+	ctx := context.Background()
+	data := t.TempDir()
+	st, _ := store.OpenFile(filepath.Join(data, "s.json"))
+	log := slog.New(slog.NewTextHandler(io.Discard, nil))
+	srv := &daemon.Server{Log: log, Sessions: session.Manager{Store: st, Lifecycle: lifecycle.Manager{Store: st},
+		Worktrees: workspace.Manager{Root: filepath.Join(data, "wt")}, Runtime: tmux.Runtime{Socket: "orbyte-unused"},
+		Agent: claudecode.Adapter{Command: []string{"sh", "-c", "cat"}}, OrbyteBin: "/x/orbyte"}}
+	srv.Plans = &planner.Manager{Store: st, Sessions: srv.Sessions, Log: log, PlanDir: filepath.Join(data, "plans")}
+	ts := httptest.NewServer(srv.Handler())
+	defer ts.Close()
+	c := client.Client{Base: ts.URL, HTTP: ts.Client()}
+	repo := gitRepo(t)
+	top, _ := workspace.RepoTop(ctx, repo)
+	if err := st.CreatePlan(ctx, domain.Plan{Key: "P-1", RepoPath: top, Ticket: "Add a  health endpoint", Status: domain.PlanProposed}); err != nil {
+		t.Fatal(err)
+	}
+	_, err := c.StartPlan(ctx, repo, "", "add a health endpoint", nil, false)
+	if err == nil || !strings.Contains(err.Error(), "P-1") {
+		t.Fatalf("want a refusal naming P-1, got %v", err)
+	}
+	if plans, _ := c.Plans(ctx); len(plans) != 1 {
+		t.Fatalf("a second plan was stored: %d", len(plans))
+	}
+}
