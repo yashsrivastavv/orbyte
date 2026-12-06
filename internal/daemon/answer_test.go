@@ -46,7 +46,7 @@ dialog() {
     draw "$1"
     IFS= read -rsn1 k
     if [ "$k" = $'\e' ]; then
-      read -rsn2 -t 0.05 rest
+      read -rsn2 -t 1 rest  # whole seconds: macOS bash 3.2 rejects 0.05
       case "$rest" in
         '[A') [ $cur -gt 0 ] && cur=$((cur-1)); continue ;;
         '[B') [ $cur -lt 2 ] && cur=$((cur+1)); continue ;;
