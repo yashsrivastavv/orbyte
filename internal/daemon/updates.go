@@ -18,13 +18,19 @@ import (
 
 // In-app updates (Settings › Updates, and the sidebar's "Update available").
 //
-// The daemon looks for a newer release a minute after it starts and every six
-// hours (Settings › Updates › Check for updates, ORBYTE_UPDATE_CHECK=0 turns it
-// off). Installing downloads the release file for how Orbyte was installed,
+// The daemon looks for a newer release a few seconds after it starts and every
+// hour, and again when you open Settings if the last look is older than ten
+// minutes (Settings › Updates › Check for updates, ORBYTE_UPDATE_CHECK=0 turns
+// it off). One look is a single small GitHub request (well under a second). Installing downloads the release file for how Orbyte was installed,
 // checks it against the release's SHA256SUMS, puts it in place while this
 // daemon keeps running, then restarts in place into the new version.
 
-const updateEvery = 6 * time.Hour
+const (
+	updateEvery = time.Hour
+	updateFirst = 5 * time.Second
+	// updateStale: opening Settings looks again when the last look is older.
+	updateStale = 10 * time.Minute
+)
 
 type updates struct {
 	mu        sync.Mutex
@@ -93,7 +99,7 @@ func (s *Server) updateLoop(ctx context.Context) {
 		os.Remove(s.updateResultFile())
 		s.Log.Info("update result", "result", res, "version", Version)
 	}
-	first := time.NewTimer(time.Minute)
+	first := time.NewTimer(updateFirst)
 	defer first.Stop()
 	select {
 	case <-ctx.Done():
@@ -115,7 +121,9 @@ func (s *Server) updateLoop(ctx context.Context) {
 }
 
 func (s *Server) checkUpdate(ctx context.Context) {
-	ctx, cancel := context.WithTimeout(ctx, 30*time.Second)
+	// Short: GitHub answers in well under a second, so a blocked network
+	// should say so quickly instead of leaving "Checking…" up.
+	ctx, cancel := context.WithTimeout(ctx, 10*time.Second)
 	defer cancel()
 	r, err := update.Checker{API: s.UpdateAPI}.Latest(ctx)
 	s.upd.mu.Lock()
@@ -160,8 +168,17 @@ func (s *Server) updateView() UpdateView {
 
 func (s *Server) updateRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("GET /api/v1/update", func(w http.ResponseWriter, r *http.Request) {
-		if r.URL.Query().Get("refresh") == "1" {
+		switch r.URL.Query().Get("refresh") {
+		case "1":
 			s.checkUpdate(r.Context())
+		case "stale":
+			// Only when the last look is old; the app asks this when Settings opens.
+			s.upd.mu.Lock()
+			old := time.Since(s.upd.checkedAt) > updateStale
+			s.upd.mu.Unlock()
+			if old && s.updateCheckOn() {
+				s.checkUpdate(r.Context())
+			}
 		}
 		writeJSON(w, 200, s.updateView())
 	})

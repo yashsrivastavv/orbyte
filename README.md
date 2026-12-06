@@ -129,7 +129,7 @@ Command Line Tool…**.
 
 **Linux:** open Orbyte from your app menu, or run `orbyte app`. The package gives Orbyte its own window (GTK and WebKitGTK, installed with it). Without the package, `orbyte app` uses Chrome or Chromium's app mode if you have one, and otherwise opens a browser tab.
 
-**Updates:** Orbyte checks GitHub for a new release when it starts and every 6 hours (turn it off in
+**Updates:** Orbyte checks GitHub for a new release when it starts, every hour and when you open Settings (turn it off in
 Settings › Updates, or `ORBYTE_UPDATE_CHECK=0`). When one is out, the sidebar shows **Update to …**;
 **Update and restart** downloads it, checks it against the release's `SHA256SUMS`, puts it in place
 while Orbyte keeps running, then restarts into it. Running agents keep working, and if anything

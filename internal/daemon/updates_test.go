@@ -149,3 +149,38 @@ func TestFailedUpdateKeepsRunning(t *testing.T) {
 		t.Fatal("binary changed after a failed check")
 	}
 }
+
+// Opening Settings looks on GitHub only when the last look is old.
+func TestUpdateRefreshStale(t *testing.T) {
+	hits := 0
+	gh := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		hits++
+		w.Write([]byte(`{"tag_name":"v9.9.9","assets":[]}`))
+	}))
+	defer gh.Close()
+	t.Setenv("ORBYTE_UPDATE_CHECK", "1")
+	srv := &Server{Log: slog.New(slog.NewTextHandler(io.Discard, nil)), UpdateAPI: gh.URL}
+	ts := httptest.NewServer(srv.Handler())
+	defer ts.Close()
+	get := func(q string) UpdateView {
+		resp, err := http.Get(ts.URL + "/api/v1/update" + q)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer resp.Body.Close()
+		var v UpdateView
+		json.NewDecoder(resp.Body).Decode(&v)
+		return v
+	}
+	if v := get("?refresh=stale"); hits != 1 || v.Latest != "9.9.9" {
+		t.Fatalf("first stale look: hits=%d latest=%q", hits, v.Latest)
+	}
+	get("?refresh=stale")
+	if hits != 1 {
+		t.Fatalf("a fresh look was repeated: hits=%d", hits)
+	}
+	get("?refresh=1")
+	if hits != 2 {
+		t.Fatalf("Check now did not look: hits=%d", hits)
+	}
+}

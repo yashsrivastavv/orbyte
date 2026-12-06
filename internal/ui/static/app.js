@@ -1619,6 +1619,8 @@ async function openSettings(page) {
     try { phoneData = await api("GET", "/api/v1/phone"); } catch { phoneData = null; }
     try { updData = await api("GET", "/api/v1/update"); } catch { /* older daemon */ }
     renderSettings();
+    // Look for a release now if the last look is old, without holding up the page.
+    if (updData && updData.check) refreshUpdate("stale");
   } catch (e) {
     $("settings").replaceChildren(h("div", { class: "set-wrap" }, h("h1", {}, "Settings"), h("p", { class: "bad-tx" }, e.message)));
   }
@@ -1770,7 +1772,8 @@ function updatePill() {
   if (show) $("upd-pill-t").textContent = u.state === "downloading" || u.state === "installing" ? "Updating…" : "Update to " + u.latest;
 }
 async function refreshUpdate(force) {
-  try { updData = await api("GET", "/api/v1/update" + (force ? "?refresh=1" : "")); } catch { return; }
+  const q = force === "stale" ? "?refresh=stale" : force ? "?refresh=1" : "";
+  try { updData = await api("GET", "/api/v1/update" + q); } catch { return; }
   updatePill();
   const sec = $("s-upd");
   if (sec) sec.replaceWith(updatesSection(null));
@@ -1831,7 +1834,7 @@ function updatesSection(f, row, toggle) {
     notes,
   ];
   if (f && row && toggle) {
-    rows.push(row("s-upd-check", "Check for updates automatically", "Looks for a new release on GitHub when Orbyte starts and every 6 hours. Nothing is installed without you.",
+    rows.push(row("s-upd-check", "Check for updates automatically", "Looks for a new release on GitHub when Orbyte starts, every hour, and when you open Settings. Nothing is installed without you.",
       toggle("s-upd-check", f.updateCheck ?? u.check, (x) => { f.updateCheck = x; }), "updateCheck", true));
   }
   return h("section", { class: "set-sec", id: "s-upd", "aria-labelledby": "s-upd-h" },
@@ -2506,8 +2509,10 @@ showPage("board");
   } catch (e) { flash("Cannot reach the Orbyte daemon: " + e.message, true); }
   connect();
   prsCount();
-  refreshUpdate(false);
-  setInterval(() => refreshUpdate(false), 30 * 60 * 1000);
+  // At start, look on GitHub if the daemon's last look is old; after that
+  // just read the daemon's answer (a local call) every two minutes.
+  refreshUpdate("stale");
+  setInterval(() => refreshUpdate(false), 2 * 60 * 1000);
 })();
 
 $("upd-pill").addEventListener("click", async () => {
