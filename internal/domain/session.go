@@ -111,13 +111,16 @@ type FileChange struct {
 // Session is the durable record of one crew member working on one mission.
 // Only facts are stored here; display status is derived by Status().
 type Session struct {
-	ID         SessionID `json:"id"`
-	Name       string    `json:"name"`
-	Role       Role      `json:"role"`
-	Mission    string    `json:"mission,omitempty"` // e.g. Jira key PAY-142
-	Prompt     string    `json:"prompt"`
-	RepoPath   string    `json:"repoPath"`
-	Branch     string    `json:"branch"`
+	ID       SessionID `json:"id"`
+	Name     string    `json:"name"`
+	Role     Role      `json:"role"`
+	Mission  string    `json:"mission,omitempty"` // e.g. Jira key PAY-142
+	Prompt   string    `json:"prompt"`
+	RepoPath string    `json:"repoPath"`
+	Branch   string    `json:"branch"`
+	// PushTo is the branch on origin this agent's work goes to, when it is
+	// not Branch: an existing pull request's branch the agent continues.
+	PushTo     string    `json:"pushTo,omitempty"`
 	Worktree   string    `json:"worktree"`
 	Runtime    string    `json:"runtime"` // tmux session name
 	Activity   Activity  `json:"activity"`
@@ -388,4 +391,12 @@ func (s *Session) AddEvent(kind, from, text string) {
 	if len(s.Events) > MaxEvents {
 		s.Events = s.Events[len(s.Events)-MaxEvents:]
 	}
+}
+
+// RemoteBranch is the branch on origin that the agent pushes to.
+func (s Session) RemoteBranch() string {
+	if s.PushTo != "" {
+		return s.PushTo
+	}
+	return s.Branch
 }

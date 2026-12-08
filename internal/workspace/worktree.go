@@ -201,7 +201,11 @@ func related(ctx context.Context, top, ref string) bool {
 // fetch updates origin/<branch>, without ever asking for a password and
 // giving up after 15 seconds (offline, VPN down): the last fetched copy is
 // used then.
-func fetch(ctx context.Context, dir, branch string) {
+func fetch(ctx context.Context, dir, branch string) { _ = FetchBranch(ctx, dir, branch) }
+
+// FetchBranch updates origin/<branch> from origin (no password prompts,
+// 15 second limit).
+func FetchBranch(ctx context.Context, dir, branch string) error {
 	ctx, cancel := context.WithTimeout(ctx, 15*time.Second)
 	defer cancel()
 	cmd := exec.CommandContext(ctx, "git", "-C", dir, "fetch", "--quiet", "--no-tags", "origin",
@@ -210,7 +214,10 @@ func fetch(ctx context.Context, dir, branch string) {
 	if os.Getenv("GIT_SSH_COMMAND") == "" {
 		cmd.Env = append(cmd.Env, "GIT_SSH_COMMAND=ssh -o BatchMode=yes -o ConnectTimeout=10")
 	}
-	_ = cmd.Run()
+	if out, err := cmd.CombinedOutput(); err != nil {
+		return fmt.Errorf("git fetch origin %s: %s", branch, strings.TrimSpace(string(out)+" "+err.Error()))
+	}
+	return nil
 }
 
 // DefaultBranch returns origin's default branch name, falling back to main.

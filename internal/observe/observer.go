@@ -125,7 +125,7 @@ func (o *Observer) observe(ctx context.Context, s domain.Session) error {
 	}
 	var pr domain.PullRequest
 	if s.PR == nil {
-		pr, err = prov.FindPR(ctx, repo, s.Branch)
+		pr, err = prov.FindPR(ctx, repo, s.RemoteBranch())
 		if errors.Is(err, scm.ErrNoPR) {
 			return nil
 		}

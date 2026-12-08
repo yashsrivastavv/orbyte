@@ -7,6 +7,8 @@ import (
 	"errors"
 	"fmt"
 	"net/url"
+	"regexp"
+	"strconv"
 	"strings"
 
 	"github.com/yashsrivastavv/orbyte/internal/domain"
@@ -128,4 +130,36 @@ func Tail(s string, n int) string {
 		lines = lines[len(lines)-n:]
 	}
 	return strings.Join(lines, "\n")
+}
+
+// PRLink is a pull or merge request named by its web address.
+type PRLink struct {
+	Repo   Repo
+	Number int
+	URL    string
+}
+
+var prLinkRE = regexp.MustCompile(`https?://([A-Za-z0-9.-]+(?::\d+)?)/([^\s?#]+?)/(?:-/merge_requests|pull)/(\d+)`)
+
+// PRLinks finds pull request (GitHub: /owner/repo/pull/N) and merge request
+// (GitLab: /group/project/-/merge_requests/N) links in text, in order.
+func PRLinks(text string) []PRLink {
+	var out []PRLink
+	for _, m := range prLinkRE.FindAllStringSubmatch(text, -1) {
+		n, err := strconv.Atoi(m[3])
+		if err != nil || n <= 0 || !strings.Contains(m[2], "/") {
+			continue
+		}
+		host := strings.ToLower(m[1])
+		if h, _, ok := strings.Cut(host, ":"); ok {
+			host = h
+		}
+		out = append(out, PRLink{Repo: Repo{Host: host, Path: strings.TrimSuffix(m[2], ".git")}, Number: n, URL: m[0]})
+	}
+	return out
+}
+
+// SameRepo reports whether two repos are the same, ignoring case.
+func SameRepo(a, b Repo) bool {
+	return strings.EqualFold(a.Host, b.Host) && strings.EqualFold(strings.Trim(a.Path, "/"), strings.Trim(b.Path, "/"))
 }

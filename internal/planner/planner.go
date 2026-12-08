@@ -559,7 +559,7 @@ func (m Manager) startTask(ctx context.Context, p domain.Plan, t domain.PlanTask
 			}
 		}
 		prompt := fmt.Sprintf("Mission %s, task %s: %s\n\n%s\n\nContext from the ticket:\n%s", p.Key, t.ID, t.Title, t.Prompt, p.Ticket)
-		return m.Sessions.Spawn(ctx, session.SpawnRequest{RepoPath: p.RepoPath, Role: string(domain.RoleDev), Mission: p.Key, Prompt: prompt, BaseRef: base, By: "Plan " + p.Key})
+		return m.Sessions.Spawn(ctx, session.SpawnRequest{RepoPath: p.RepoPath, Role: string(domain.RoleDev), Mission: p.Key, Prompt: prompt, BaseRef: base, By: "Plan " + p.Key, ContinuePR: p.Ticket})
 	}
 	dep := p.Task(domain.DevDependency(p.Tasks, t))
 	if dep == nil || dep.Session == "" {

@@ -72,8 +72,17 @@ type ghPR struct {
 	// MergeableState "dirty" means merge conflicts with the base branch.
 	MergeableState string `json:"mergeable_state"`
 	Head           struct {
-		SHA string `json:"sha"`
+		SHA  string `json:"sha"`
+		Ref  string `json:"ref"`
+		Repo *struct {
+			FullName string `json:"full_name"`
+		} `json:"repo"`
 	} `json:"head"`
+	Base struct {
+		Repo *struct {
+			FullName string `json:"full_name"`
+		} `json:"repo"`
+	} `json:"base"`
 	User struct {
 		Login string `json:"login"`
 	} `json:"user"`
@@ -81,7 +90,9 @@ type ghPR struct {
 
 func (g ghPR) domain() domain.PullRequest {
 	pr := domain.PullRequest{Provider: "github", Author: g.User.Login, Number: g.Number, URL: g.HTMLURL, Title: g.Title, Draft: g.Draft, HeadSHA: g.Head.SHA, State: domain.PROpen, CI: domain.CINone,
-		Conflict: g.MergeableState == "dirty"}
+		Conflict: g.MergeableState == "dirty", HeadBranch: g.Head.Ref}
+	// A deleted fork has no head repo: treat it as a fork too.
+	pr.Fork = g.Head.Repo == nil || g.Base.Repo != nil && !strings.EqualFold(g.Head.Repo.FullName, g.Base.Repo.FullName)
 	switch {
 	case g.MergedAt != nil:
 		pr.State = domain.PRMerged

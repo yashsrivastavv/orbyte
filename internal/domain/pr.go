@@ -39,14 +39,18 @@ type Check struct {
 // PullRequest is the durable PR/MR fact a session owns. "PR" covers GitLab MRs too.
 type PullRequest struct {
 	// Author is who opened it; agents post with this account.
-	Author     string    `json:"author,omitempty"`
-	Provider   string    `json:"provider"` // github | gitlab
-	Number     int       `json:"number"`   // PR number or MR iid
-	URL        string    `json:"url"`
-	Title      string    `json:"title"`
-	State      PRState   `json:"state"`
-	Draft      bool      `json:"draft"`
-	HeadSHA    string    `json:"headSha"`
+	Author   string  `json:"author,omitempty"`
+	Provider string  `json:"provider"` // github | gitlab
+	Number   int     `json:"number"`   // PR number or MR iid
+	URL      string  `json:"url"`
+	Title    string  `json:"title"`
+	State    PRState `json:"state"`
+	Draft    bool    `json:"draft"`
+	HeadSHA  string  `json:"headSha"`
+	// HeadBranch is the PR's source branch; Fork means it lives in another
+	// repository (a fork), so pushing to it from here is not possible.
+	HeadBranch string    `json:"headBranch,omitempty"`
+	Fork       bool      `json:"fork,omitempty"`
 	CI         CIState   `json:"ci"`
 	Conflict   bool      `json:"conflict"` // cannot merge cleanly into the base branch
 	Checks     []Check   `json:"checks,omitempty"`

@@ -102,6 +102,9 @@ type SpawnRequest struct {
 	Agent string
 	// Again starts a Dev agent on a ticket another live Dev agent already has.
 	Again bool
+	// ContinuePR is text that may link an existing pull or merge request to
+	// continue (the plan's ticket, say). Links in Prompt count too.
+	ContinuePR string
 }
 
 // Resolve finds a session by id, or by name among sessions that are not terminated.
@@ -175,6 +178,19 @@ func (m Manager) Spawn(ctx context.Context, req SpawnRequest) (domain.Session, e
 	if a := strings.ToLower(strings.TrimSpace(req.Agent)); a != "" && a != domain.AgentClaude && a != domain.AgentCodex {
 		return domain.Session{}, fmt.Errorf("unknown coding agent %q: use claude or codex", req.Agent)
 	}
+	var cont *domain.PullRequest
+	if role == domain.RoleDev && req.BaseRef == "" {
+		pr, note, err := m.existingPR(ctx, top, req.Prompt+"\n"+req.ContinuePR, all)
+		if err != nil {
+			return domain.Session{}, err
+		}
+		if pr != nil {
+			cont = pr
+			req.Prompt = continuePrompt(*pr) + "\n\n" + req.Prompt
+		} else if note != "" {
+			req.Prompt = note + "\n\n" + req.Prompt
+		}
+	}
 	name := domain.NextName(role, all)
 	if strings.TrimSpace(req.Name) != "" {
 		if name, err = domain.ValidateName(req.Name); err != nil {
@@ -217,6 +233,9 @@ func (m Manager) Spawn(ctx context.Context, req SpawnRequest) (domain.Session, e
 	}
 
 	start := req.BaseRef
+	if cont != nil {
+		start = "origin/" + cont.HeadBranch
+	}
 	if start == "" {
 		base := ""
 		if m.Settings != nil {
@@ -255,6 +274,11 @@ func (m Manager) Spawn(ctx context.Context, req SpawnRequest) (domain.Session, e
 		return fail("start runtime", err)
 	}
 	go m.watchRemote(context.WithoutCancel(ctx), id, top, rec.RemoteURL)
+	if cont != nil {
+		if _, err := m.Store.Update(ctx, id, func(x *domain.Session) error { x.PushTo = cont.HeadBranch; return nil }); err == nil {
+			_, _ = m.Lifecycle.ApplyPR(ctx, id, *cont)
+		}
+	}
 	if !rec.IsCodex() {
 		go m.checkMode(context.WithoutCancel(ctx), id, m.mode(role))
 	}
@@ -607,7 +631,7 @@ func (m Manager) OpenPR(ctx context.Context, ref string, opt PROptions) (domain.
 	if s.Mission != "" && !strings.Contains(title, s.Mission) {
 		title = s.Mission + ": " + title
 	}
-	if err := workspace.Push(ctx, s.Worktree, s.Branch); err != nil {
+	if err := workspace.Push(ctx, s.Worktree, s.RemoteBranch()); err != nil {
 		return s, err
 	}
 	// The whole task: GitHub takes 65,536 characters, GitLab far more.
@@ -616,7 +640,7 @@ func (m Manager) OpenPR(ctx context.Context, ref string, opt PROptions) (domain.
 		task = string(r[:60000]) + "\n\n(The rest of the task is in Orbyte.)"
 	}
 	body := fmt.Sprintf("Opened by Orbyte · %s (%s agent)\n\n**Task**\n\n%s\n", s.Name, s.Role.Label(), task)
-	pr, err := prov.OpenPR(ctx, repo, scm.OpenRequest{Head: s.Branch, Base: base, Title: title, Body: body, Draft: opt.Draft})
+	pr, err := prov.OpenPR(ctx, repo, scm.OpenRequest{Head: s.RemoteBranch(), Base: base, Title: title, Body: body, Draft: opt.Draft})
 	if err != nil {
 		return s, err
 	}
@@ -918,6 +942,10 @@ Before you start work, check whether it was done or started before: run orbyte l
 ticket, branch, PR or task. If an agent has it, read its history (orbyte history <name>). If it is still running, send
 the request to that agent with orbyte send instead of starting another. If it has stopped, start a new agent and put
 what the old one did (from its history) in the new task. Tell the user which you did and why.
+Changes to a pull or merge request that is already raised: put its link in the task (orbyte spawn --repo <path>
+"<the changes> <PR/MR link>"). Orbyte then starts the Dev agent on that PR's branch with its earlier commits and the
+agent pushes to it, so the same PR updates. Never ask for a new branch or a new PR for it, and never start a fresh
+agent without the link. If the PR is merged or closed, Orbyte says so and the work goes on a new branch.
 
 Choosing the repository: every spawn and plan needs --repo with the absolute path of the repository the user means
 for that work. Never reuse another mission's repository, and never use your own folder. When the user names a repo or a
