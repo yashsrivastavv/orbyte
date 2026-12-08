@@ -1,0 +1,42 @@
+name: Beta feedback
+description: Tried Orbyte on a real ticket? Tell us how it went.
+title: "[Beta] "
+labels: ["beta", "feedback"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        This is for overall impressions after a real run. For a specific problem, a bug report is better.
+  - type: textarea
+    id: task
+    attributes:
+      label: What you ran
+      description: The kind of ticket or task, the language or stack, and the agents you used (Claude Code, Codex or both).
+    validations:
+      required: true
+  - type: dropdown
+    id: result
+    attributes:
+      label: How far it got
+      options:
+        - Merged the PR
+        - PR opened, but I didn't merge it
+        - Got stuck before a PR
+        - Couldn't get it set up
+    validations:
+      required: true
+  - type: textarea
+    id: good
+    attributes:
+      label: What worked
+  - type: textarea
+    id: bad
+    attributes:
+      label: What was confusing, slow or broken
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: Orbyte version and computer
+      placeholder: v0.3.6, macOS (Apple silicon)
