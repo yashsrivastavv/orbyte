@@ -127,8 +127,9 @@ func TestJiraSyncBothWays(t *testing.T) {
 	})
 	tick()
 	tick()
-	if len(tr.posted) != 2 || !strings.HasPrefix(tr.posted[0], "PAY-8: Orbyte: Plan approved: Refund legs") ||
-		!strings.Contains(tr.posted[0], "[Dev] Split legs") || !strings.Contains(tr.posted[1], "PAY-7: Orbyte: Pull request #9 merged") {
+	if len(tr.posted) != 2 || !strings.HasPrefix(tr.posted[0], "PAY-8: Orbyte · Planned") || !strings.Contains(tr.posted[0], "Plan: Refund legs") ||
+		!strings.Contains(tr.posted[0], "1. Dev: Split legs") || !strings.HasPrefix(tr.posted[1], "PAY-7: Orbyte · Merged") ||
+		!strings.Contains(tr.posted[1], "#9 Keys (https://github.com/a/b/pull/9)") {
 		t.Fatalf("posted %q", tr.posted)
 	}
 	if len(tr.transitions) != 0 {
@@ -142,8 +143,8 @@ func TestSignOffComment(t *testing.T) {
 	x := domain.Session{Name: "Pixel", Mission: "PAY-9"}
 	s.jiraOnSignOff(context.Background(), x, &domain.SignOff{Summary: "Done: keys", Commits: []string{"a", "b"},
 		Files: []domain.FileChange{{Path: "refunds/keys.go", Added: 40, Deleted: 2}}, Added: 40, Deleted: 2})
-	if len(tr.posted) != 1 || !strings.Contains(tr.posted[0], "approved: 2 commits, 1 files, +40 −2") ||
-		!strings.Contains(tr.posted[0], "Done: keys") || !strings.Contains(tr.posted[0], "- refunds/keys.go (+40 −2)") {
+	if len(tr.posted) != 1 || !strings.Contains(tr.posted[0], "Changes: 2 commits · 1 files · +40 −2") ||
+		!strings.Contains(tr.posted[0], "Done: keys") || strings.Contains(tr.posted[0], "refunds/keys.go") {
 		t.Fatalf("posted %q", tr.posted)
 	}
 	s.jiraOnSignOff(context.Background(), domain.Session{Mission: "P-1a2b3c"}, &domain.SignOff{})

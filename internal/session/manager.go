@@ -178,6 +178,7 @@ func (m Manager) Spawn(ctx context.Context, req SpawnRequest) (domain.Session, e
 	if a := strings.ToLower(strings.TrimSpace(req.Agent)); a != "" && a != domain.AgentClaude && a != domain.AgentCodex {
 		return domain.Session{}, fmt.Errorf("unknown coding agent %q: use claude or codex", req.Agent)
 	}
+	m.restoreRemote(ctx, top, all, marketplaceRemotes())
 	var cont *domain.PullRequest
 	if role == domain.RoleDev && req.BaseRef == "" {
 		pr, note, err := m.existingPR(ctx, top, req.Prompt+"\n"+req.ContinuePR, all)
@@ -306,6 +307,9 @@ func (m Manager) watchRemote(ctx context.Context, id domain.SessionID, top, befo
 		if now == before || now == "" {
 			continue
 		}
+		if all, err := m.Store.List(ctx); err == nil && m.restoreRemote(ctx, top, all, marketplaceRemotes()) {
+			return // put back, and reported
+		}
 		s, err := m.Store.Get(ctx, id)
 		if err != nil {
 			return
@@ -333,6 +337,13 @@ func (m Manager) noteRemoteChanged(ctx context.Context, id domain.SessionID, top
 	m.Lifecycle.AddEvent(ctx, id, "warning", "", fmt.Sprintf(
 		"%s's git remote is not what it was when %s started: origin was %s, now %s. If you did not change it, something rewrote it (Orbyte never does). To undo: git -C %s remote set-url origin %s",
 		filepath.Base(top), last.Name, last.RemoteURL, now, shellQuote(top), shellQuote(last.RemoteURL)))
+}
+
+func hostOf(remote string) string {
+	if r, err := scm.ParseRemote(remote); err == nil {
+		return r.Host
+	}
+	return "the code host"
 }
 
 func agentApp(s domain.Session) string {
@@ -631,7 +642,18 @@ func (m Manager) OpenPR(ctx context.Context, ref string, opt PROptions) (domain.
 	if s.Mission != "" && !strings.Contains(title, s.Mission) {
 		title = s.Mission + ": " + title
 	}
+	if markets := marketplaceRemotes(); isMarketplace(workspace.RemoteURL(ctx, s.Worktree), markets) {
+		all, _ := m.Store.List(ctx)
+		if !m.restoreRemote(ctx, s.RepoPath, all, markets) {
+			return s, fmt.Errorf("not pushing: origin of %s points at a Claude Code plugin marketplace (%s), not your repository. Set it back with: git -C %s remote set-url origin <your repository's URL>",
+				filepath.Base(s.RepoPath), workspace.RemoteURL(ctx, s.Worktree), shellQuote(s.RepoPath))
+		}
+	}
 	if err := workspace.Push(ctx, s.Worktree, s.RemoteBranch()); err != nil {
+		if e := err.Error(); strings.Contains(e, "403") || strings.Contains(e, "not allowed to push") || strings.Contains(e, "Permission denied") {
+			return s, fmt.Errorf("the code host refused the push (403) to %s. Either origin is not your repository (check: git -C %s remote -v), or your git login for %s can't push there (an expired token in your git credentials). Git said: %w",
+				workspace.RemoteURL(ctx, s.Worktree), shellQuote(s.RepoPath), hostOf(workspace.RemoteURL(ctx, s.Worktree)), err)
+		}
 		return s, err
 	}
 	// The whole task: GitHub takes 65,536 characters, GitLab far more.

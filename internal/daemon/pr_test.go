@@ -128,7 +128,8 @@ func TestOpenMergeRequestPushesBranch(t *testing.T) {
 	if got := run(t, bare, "log", "--format=%s", "-1", forge.Branch); got != "Round each refund leg half-even" {
 		t.Fatalf("branch not pushed to origin: %q", got)
 	}
-	if len(ft.comments) != 1 || !strings.Contains(ft.comments[0], "Merge request opened by Forge (Dev agent): https://gitlab.acme.io/pay/api/-/merge_requests/7") {
+	if n := len(ft.comments); n == 0 || !strings.Contains(ft.comments[n-1], "Orbyte · In review") ||
+		!strings.Contains(ft.comments[n-1], "Merge request: !7") || !strings.Contains(ft.comments[n-1], "https://gitlab.acme.io/pay/api/-/merge_requests/7") {
 		t.Fatalf("jira comments %v", ft.comments)
 	}
 

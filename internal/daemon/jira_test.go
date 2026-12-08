@@ -95,7 +95,8 @@ func TestSpawnFromJiraIssue(t *testing.T) {
 	if len(ft.transitions) != 1 || ft.transitions[0] != "PAY-142 -> In Progress" {
 		t.Fatalf("transitions %v", ft.transitions)
 	}
-	if len(ft.comments) != 1 || !strings.Contains(ft.comments[0], "Forge (Dev agent) started on branch orbyte/") {
+	if len(ft.comments) != 1 || !strings.Contains(ft.comments[0], "Orbyte · In progress") ||
+		!strings.Contains(ft.comments[0], "Agent: Forge (Dev agent)") || !strings.Contains(ft.comments[0], "Branch: orbyte/") {
 		t.Fatalf("comments %v", ft.comments)
 	}
 

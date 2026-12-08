@@ -19,13 +19,13 @@ import (
 
 // Two-way Jira sync (Settings › Jira › Keep Jira in sync, on by default).
 //
-// Orbyte → Jira, as comments that start with "Orbyte" (and status moves you
-// configured):
-//   - a plan you approved: its summary and tasks
-//   - a Dev agent starting: the branch (moves to "Move tickets to")
-//   - your sign-off: the agent's summary and the files it changed
+// Orbyte → Jira, as one comment per ticket that Orbyte edits as the work
+// moves on (jiracard.go), and status moves you configured:
+//   - a plan you approved: its tasks
+//   - a Dev agent starting: agent and branch (moves to "Move tickets to")
+//   - your sign-off: the agent's summary and the size of the change
 //   - a PR/MR opening: its link (moves to "When a PR opens")
-//   - a merge: its link (moves to "When merged")
+//   - a merge (moves to "When merged")
 //
 // Jira → Orbyte, for tickets an agent is working on:
 //   - a new comment from a person goes to the Dev agent on the ticket, as soon
@@ -119,7 +119,7 @@ func (s *Server) jiraSyncTick(ctx context.Context) {
 
 // syncOutbound comments approved plans and merges on their tickets.
 func (s *Server) syncOutbound(ctx context.Context, st *jiraSyncState, all []domain.Session, plans []domain.Plan, first bool) {
-	post := func(key, mark, text, status string) {
+	post := func(key, mark, event, status string, change func(c *cardState)) {
 		if _, done := st.Posted[mark]; done {
 			return
 		}
@@ -127,9 +127,7 @@ func (s *Server) syncOutbound(ctx context.Context, st *jiraSyncState, all []doma
 		if first {
 			return
 		}
-		if err := s.Tracker.Comment(ctx, key, text); err != nil {
-			s.Log.Warn("jira sync: comment", "issue", key, "err", err)
-		}
+		s.updateCard(ctx, key, event, change)
 		if status != "" {
 			if err := s.Tracker.Transition(ctx, key, status); err != nil {
 				s.Log.Warn("jira sync: transition", "issue", key, "to", status, "err", err)
@@ -143,18 +141,27 @@ func (s *Server) syncOutbound(ctx context.Context, st *jiraSyncState, all []doma
 		if p.Status != domain.PlanApproved && p.Status != domain.PlanDone {
 			continue
 		}
-		post(p.Key, "plan:"+p.Key, planComment(p), "")
+		p := p
+		post(p.Key, "plan:"+p.Key, "Plan approved", "", func(c *cardState) {
+			if c.Status == "" {
+				c.Status = "Planned"
+			}
+			c.Plan = nil
+			for _, t := range p.Tasks {
+				c.Plan = append(c.Plan, t.Role.Label()+": "+t.Title)
+			}
+			c.PlanSum = p.Summary
+		})
 	}
 	for _, x := range all {
 		if x.Role != domain.RoleDev || x.Mission == "" || x.PR == nil || x.PR.State != domain.PRMerged {
 			continue
 		}
-		kind := "Pull request"
-		if x.PR.Provider == "gitlab" {
-			kind = "Merge request"
-		}
-		text := fmt.Sprintf("Orbyte: %s #%d merged: %s\n%s", kind, x.PR.Number, x.PR.URL, x.PR.Title)
-		post(x.Mission, "merged:"+string(x.ID), text, s.jiraStatusFor("jira.doneStatus"))
+		pr := *x.PR
+		post(x.Mission, "merged:"+string(x.ID), "Merged", s.jiraStatusFor("jira.doneStatus"), func(c *cardState) {
+			c.Status = "Merged"
+			c.PRText, c.PRURL = prText(pr), pr.URL
+		})
 	}
 }
 
@@ -281,38 +288,15 @@ func (s *Server) jiraOnSignOff(ctx context.Context, x domain.Session, so *domain
 	if !s.jiraSyncOn() || x.Mission == "" || !isJiraKey(x.Mission) || so == nil {
 		return
 	}
-	var b strings.Builder
-	fmt.Fprintf(&b, "Orbyte: Changes by %s (Dev agent) approved: %d commits, %d files, +%d −%d.\n",
-		x.Name, len(so.Commits), len(so.Files), so.Added, so.Deleted)
-	if sum := strings.TrimSpace(so.Summary); sum != "" {
-		b.WriteString("\n" + clip(sum, 8000) + "\n")
-	}
-	if len(so.Files) > 0 {
-		b.WriteString("\nFiles:\n")
-		for i, f := range so.Files {
-			if i == 40 {
-				fmt.Fprintf(&b, "- and %d more\n", len(so.Files)-40)
-				break
-			}
-			fmt.Fprintf(&b, "- %s (+%d −%d)\n", f.Path, f.Added, f.Deleted)
+	s.updateCard(ctx, x.Mission, "You approved "+x.Name+"'s changes", func(c *cardState) {
+		c.Changes = fmt.Sprintf("%d commits · %d files · +%d −%d", len(so.Commits), len(so.Files), so.Added, so.Deleted)
+		if sum := strings.TrimSpace(so.Summary); sum != "" {
+			c.Summary = sum
 		}
-	}
-	if err := s.Tracker.Comment(ctx, x.Mission, strings.TrimRight(b.String(), "\n")); err != nil {
-		s.Log.Warn("jira sync: sign-off comment", "issue", x.Mission, "err", err)
-	}
-}
-
-func planComment(p domain.Plan) string {
-	var b strings.Builder
-	b.WriteString("Orbyte: Plan approved")
-	if sum := strings.TrimSpace(p.Summary); sum != "" {
-		b.WriteString(": " + sum)
-	}
-	b.WriteString("\n")
-	for i, t := range p.Tasks {
-		fmt.Fprintf(&b, "\n%d. [%s] %s", i+1, t.Role.Label(), t.Title)
-	}
-	return b.String()
+		if c.Agent == "" {
+			c.Agent = x.Name + " (Dev agent)"
+		}
+	})
 }
 
 // isJiraKey reports whether k looks like a Jira key (PAY-142), not a plan id

@@ -117,6 +117,7 @@ type Server struct {
 	JiraSyncPath  string
 	JiraSyncEvery time.Duration
 	jsync         jiraSync
+	cards         jiraCards
 	// In-app updates: UpdateDir holds downloads and the finishing script;
 	// UpdateAPI overrides the GitHub API (tests); Exe overrides the running
 	// binary's path (tests); DataDir is where the daemon log lives.
@@ -176,19 +177,21 @@ func (s *Server) OnNewPR(ctx context.Context, x domain.Session, pr domain.PullRe
 	s.Log.Info("auto review started", "reviewer", rv.Name, "of", x.Name)
 }
 
-// AnnouncePR comments the PR/MR link on the session's Jira ticket.
+// AnnouncePR puts the PR/MR link on the ticket's Orbyte card.
 func (s *Server) AnnouncePR(ctx context.Context, x domain.Session, pr domain.PullRequest) {
 	if s.Tracker == nil || x.Mission == "" {
 		return
 	}
-	kind := "Pull request"
-	if pr.Provider == "gitlab" {
-		kind = "Merge request"
-	}
-	msg := fmt.Sprintf("Orbyte: %s opened by %s (%s agent): %s", kind, x.Name, x.Role.Label(), pr.URL)
-	if err := s.Tracker.Comment(ctx, x.Mission, msg); err != nil {
-		s.Log.Warn("jira comment", "issue", x.Mission, "err", err)
-	}
+	s.updateCard(ctx, x.Mission, prRef(pr)+" ready for review", func(c *cardState) {
+		c.Status = "In review"
+		c.PRText, c.PRURL = prText(pr), pr.URL
+		if c.Agent == "" {
+			c.Agent = x.Name + " (" + x.Role.Label() + " agent)"
+		}
+		if c.Branch == "" {
+			c.Branch = x.RemoteBranch()
+		}
+	})
 	if to := s.jiraStatusFor("jira.reviewStatus"); to != "" && x.Role == domain.RoleDev && s.jiraSyncOn() {
 		if err := s.Tracker.Transition(ctx, x.Mission, to); err != nil {
 			s.Log.Warn("jira transition", "issue", x.Mission, "to", to, "err", err)
@@ -196,20 +199,26 @@ func (s *Server) AnnouncePR(ctx context.Context, x domain.Session, pr domain.Pul
 	}
 }
 
-// AnnounceStart moves the ticket and leaves a comment, if the user opted in.
-// Failures are logged, never fatal: the agent is already working.
+// AnnounceStart starts the ticket's Orbyte card and moves the ticket, if you
+// set a status for that. Failures are logged, never fatal.
 func (s *Server) AnnounceStart(ctx context.Context, x domain.Session) {
 	to := s.jiraStatusFor("jira.startStatus")
-	if s.Tracker == nil || to == "" || x.Mission == "" || x.Role != domain.RoleDev {
+	if s.Tracker == nil || x.Mission == "" || x.Role != domain.RoleDev || to == "" && !s.jiraSyncOn() {
 		return
 	}
-	if err := s.Tracker.Transition(ctx, x.Mission, to); err != nil {
-		s.Log.Warn("jira transition", "issue", x.Mission, "err", err)
+	if to != "" {
+		if err := s.Tracker.Transition(ctx, x.Mission, to); err != nil {
+			s.Log.Warn("jira transition", "issue", x.Mission, "err", err)
+		}
 	}
-	msg := fmt.Sprintf("Orbyte: %s (%s agent) started on branch %s.", x.Name, x.Role.Label(), x.Branch)
-	if err := s.Tracker.Comment(ctx, x.Mission, msg); err != nil {
-		s.Log.Warn("jira comment", "issue", x.Mission, "err", err)
-	}
+	s.updateCard(ctx, x.Mission, x.Name+" started", func(c *cardState) {
+		c.Status = "In progress"
+		c.Agent = x.Name + " (" + x.Role.Label() + " agent)"
+		c.Branch = x.RemoteBranch()
+		if x.PR != nil {
+			c.PRText, c.PRURL = prText(*x.PR), x.PR.URL
+		}
+	})
 }
 
 // coreLive reports whether crew updates go into Core's chat as they happen.
@@ -802,6 +811,7 @@ func (s *Server) Run(ctx context.Context, addr string) error {
 			case <-t.C:
 				s.intakeTick(ctx)
 				s.jiraSyncTick(ctx)
+				s.Sessions.GuardRemotes(ctx)
 			}
 		}
 	}()
