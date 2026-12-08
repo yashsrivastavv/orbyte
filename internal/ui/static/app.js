@@ -2161,7 +2161,9 @@ function renderSettings(savedNote) {
       desc: "How many agents run, and Core.", groups: [group("Crew", "Applies to agents started from now on.", pick(ag.rows, ["s-max"])), group("Core", null, pick(ag.rows, ["s-core", "s-core-live"]))] },
     { id: "agents", title: "Agents and models", icon: "M4 7h16M4 12h16M4 17h10",
       desc: "Which coding agent and model each role uses, and how much it may do without asking.",
-      groups: [group("Permissions", null, pick(ag.rows, ["s-perm"])), group("Models", "Passed to Claude Code as --model; your own Claude Code default is unchanged.", pick(ag.rows, modelIds)),
+      groups: [group("Permissions", null, pick(ag.rows, ["s-perm"])),
+        group("Allowed without asking", "Orbyte's own commands, and what you chose Allow always for, kept per repository and given to every new agent there. Your organisation's Claude Code rules can still make an agent ask.", [approvalsRows()]),
+        group("Models", "Passed to Claude Code as --model; your own Claude Code default is unchanged.", pick(ag.rows, modelIds)),
         group("Coding agent", "Dev, QA and Review can run on Claude Code or Codex.", pick(ag.rows, ["s-agent-dev", "s-agent-qa", "s-agent-review", "s-codex-model"]))] },
     { id: "workflow", title: "Workflow", icon: "M5 6h4v4H5zM15 14h4v4h-4zM9 8h6v8",
       desc: "What happens between a Dev agent finishing and a merge.",
@@ -2228,6 +2230,31 @@ function renderSettings(savedNote) {
     }));
   drawPane();
   $("settings").replaceChildren(h("div", { class: "sp" }, nav, pane));
+}
+
+// Settings › Agents › Allowed without asking.
+function approvalsRows() {
+  const box = h("div", { class: "appr" }, h("p", { class: "meta" }, "Loading…"));
+  const chip = (t) => h("code", { class: "appr-rule", title: t }, t.replace(/^Bash\((.*)\)$/, "$1").replace(/\{worktree\}/g, "<agent's folder>"));
+  api("GET", "/api/v1/approvals").then((a) => {
+    const items = [h("div", { class: "appr-repo" }, h("strong", {}, "Every agent · Orbyte's own commands"), h("div", { class: "appr-list" }, ...(a.orbyte || []).map(chip)))];
+    const repos = (a.repos || []).sort((x, y) => x.name.localeCompare(y.name));
+    if (!repos.length) items.push(h("p", { class: "meta" }, "Nothing approved yet. When you choose Allow always, it is remembered here for every agent on that repository."));
+    for (const r of repos) {
+      items.push(h("div", { class: "appr-repo" }, h("strong", { title: r.repo }, r.name),
+        h("div", { class: "appr-list" }, ...r.rules.map((rule) => {
+          const item = h("span", { class: "appr-item" }, chip(rule));
+          item.append(h("button", { class: "appr-x", type: "button", title: "Forget this: agents on " + r.name + " ask again", "aria-label": "Remove " + rule,
+            onclick: async () => {
+              try { await api("POST", "/api/v1/approvals/remove", { repo: r.repo, rule }); item.remove(); flash("Removed. Agents on " + r.name + " will ask again."); }
+              catch (err) { flash(err.message, true); }
+            } }, "×"));
+          return item;
+        }))));
+    }
+    box.replaceChildren(...items);
+  }).catch(() => box.replaceChildren(h("p", { class: "meta" }, "Restart Orbyte to see this list.")));
+  return box;
 }
 
 // What Jira still needs, in plain words, with a button to try the details

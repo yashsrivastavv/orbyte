@@ -623,6 +623,7 @@ func (s *Server) Handler() http.Handler {
 	s.imageRoutes(mux)
 	s.pickerRoutes(mux)
 	s.editorRoutes(mux)
+	s.approvalRoutes(mux)
 	// Every PR/MR the crew opened, for the app's Pull requests page.
 	mux.HandleFunc("GET /api/v1/prs", s.phonePRs)
 	s.phoneRoutes(mux)
@@ -812,6 +813,7 @@ func (s *Server) Run(ctx context.Context, addr string) error {
 				s.intakeTick(ctx)
 				s.jiraSyncTick(ctx)
 				s.Sessions.GuardRemotes(ctx)
+				s.Sessions.HarvestApprovals(ctx)
 			}
 		}
 	}()

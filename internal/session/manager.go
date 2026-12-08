@@ -267,6 +267,8 @@ func (m Manager) Spawn(ctx context.Context, req SpawnRequest) (domain.Session, e
 		if err := claudecode.InstallHooks(wt.Path, m.OrbyteBin); err != nil {
 			return fail("install hooks", err)
 		}
+		// Not fatal: without it the agent only asks more often.
+		_ = m.seedApprovals(wt.Path, top)
 		argv = m.Agent.LaunchCommand(claudecode.LaunchConfig{Name: name, Role: role, Prompt: req.Prompt, Model: rec.Model, Mode: m.mode(role)})
 		m.trust(ctx, id, wt.Path)
 	}
@@ -855,6 +857,7 @@ func (m Manager) StartCoreWith(ctx context.Context, fresh bool) (domain.Session,
 	if err := claudecode.InstallHooks(dir, m.OrbyteBin); err != nil {
 		return domain.Session{}, err
 	}
+	_ = m.seedApprovals(dir, "") // Core: Orbyte's own commands
 	all, err := m.Store.List(ctx)
 	if err != nil {
 		return domain.Session{}, err
