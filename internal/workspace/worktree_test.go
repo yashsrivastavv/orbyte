@@ -96,3 +96,53 @@ func TestRepoTopFromLinkedWorktree(t *testing.T) {
 		t.Fatalf("RepoTop(worktree) = %s, want the main checkout %s", got, want)
 	}
 }
+
+// A new agent starts from the base branch as origin has it, not from the
+// branch the user's checkout is on (which can hold the user's own commits).
+func TestStartPointIgnoresTheCheckoutBranch(t *testing.T) {
+	ctx := context.Background()
+	run := func(dir string, args ...string) string {
+		t.Helper()
+		cmd := exec.Command("git", append([]string{"-c", "user.email=t@x", "-c", "user.name=t"}, args...)...)
+		cmd.Dir = dir
+		out, err := cmd.CombinedOutput()
+		if err != nil {
+			t.Fatalf("git %v: %v\n%s", args, err, out)
+		}
+		return strings.TrimSpace(string(out))
+	}
+	origin := t.TempDir()
+	run(origin, "init", "-q", "-b", "main")
+	os.WriteFile(filepath.Join(origin, "a.txt"), []byte("a"), 0o600)
+	run(origin, "add", ".")
+	run(origin, "commit", "-qm", "base")
+	clone := filepath.Join(t.TempDir(), "clone")
+	run(origin, "clone", "-q", origin, clone)
+	// Upstream moves on; the user works on their own branch with local commits.
+	os.WriteFile(filepath.Join(origin, "b.txt"), []byte("b"), 0o600)
+	run(origin, "add", ".")
+	run(origin, "commit", "-qm", "upstream")
+	run(clone, "checkout", "-q", "-b", "my-feature")
+	os.WriteFile(filepath.Join(clone, "mine.txt"), []byte("mine"), 0o600)
+	run(clone, "add", ".")
+	run(clone, "commit", "-qm", "my own work")
+
+	start := StartPoint(ctx, clone, "")
+	if start != "origin/main" {
+		t.Fatalf("start point %q, want origin/main", start)
+	}
+	m := Manager{Root: t.TempDir()}
+	wt, err := m.CreateFrom(ctx, clone, "s1", start)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(filepath.Join(wt.Path, "mine.txt")); err == nil {
+		t.Fatal("the user's own commit is in the agent's worktree")
+	}
+	if _, err := os.Stat(filepath.Join(wt.Path, "b.txt")); err != nil {
+		t.Fatal("the worktree does not have origin's latest commit")
+	}
+	if out, err := exec.Command("git", "-C", wt.Path, "config", "--get", "branch."+wt.Branch+".merge").Output(); err == nil {
+		t.Fatalf("agent branch tracks %q", out)
+	}
+}

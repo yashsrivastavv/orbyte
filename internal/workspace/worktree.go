@@ -10,6 +10,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"strings"
+	"time"
 )
 
 // ErrDirty means a worktree has uncommitted changes and was left in place.
@@ -83,7 +84,9 @@ func (m Manager) CreateFrom(ctx context.Context, repoPath, id, startPoint string
 		return Worktree{}, err
 	}
 	branch := "orbyte/" + id
-	if _, err := git(ctx, top, "worktree", "add", "-b", branch, path, startPoint); err != nil {
+	// --no-track: a branch made from origin/main must not track main, or a
+	// bare `git push` could try to send work there.
+	if _, err := git(ctx, top, "worktree", "add", "--no-track", "-b", branch, path, startPoint); err != nil {
 		return Worktree{}, err
 	}
 	return Worktree{RepoTop: top, Path: path, Branch: branch}, nil
@@ -165,6 +168,41 @@ func RemoteURL(ctx context.Context, dir string) string {
 		return ""
 	}
 	return out
+}
+
+// StartPoint is where a new agent's branch starts: the repository's base
+// branch as origin has it (fetched first, so it is current), else the local
+// base branch, else HEAD. Not the branch your checkout is on: that can hold
+// your own commits, which would then show up in the agent's pull request.
+func StartPoint(ctx context.Context, top, base string) string {
+	if base == "" {
+		base = DefaultBranch(ctx, top)
+	}
+	if RemoteURL(ctx, top) != "" {
+		fetch(ctx, top, base)
+		if _, err := git(ctx, top, "rev-parse", "--verify", "--quiet", "refs/remotes/origin/"+base+"^{commit}"); err == nil {
+			return "origin/" + base
+		}
+	}
+	if _, err := git(ctx, top, "rev-parse", "--verify", "--quiet", "refs/heads/"+base+"^{commit}"); err == nil {
+		return base
+	}
+	return "HEAD"
+}
+
+// fetch updates origin/<branch>, without ever asking for a password and
+// giving up after 15 seconds (offline, VPN down): the last fetched copy is
+// used then.
+func fetch(ctx context.Context, dir, branch string) {
+	ctx, cancel := context.WithTimeout(ctx, 15*time.Second)
+	defer cancel()
+	cmd := exec.CommandContext(ctx, "git", "-C", dir, "fetch", "--quiet", "--no-tags", "origin",
+		"+refs/heads/"+branch+":refs/remotes/origin/"+branch)
+	cmd.Env = append(os.Environ(), "GIT_TERMINAL_PROMPT=0")
+	if os.Getenv("GIT_SSH_COMMAND") == "" {
+		cmd.Env = append(cmd.Env, "GIT_SSH_COMMAND=ssh -o BatchMode=yes -o ConnectTimeout=10")
+	}
+	_ = cmd.Run()
 }
 
 // DefaultBranch returns origin's default branch name, falling back to main.

@@ -89,7 +89,8 @@ type SpawnRequest struct {
 	Role     string
 	Name     string
 	Mission  string
-	// BaseRef starts the worktree from this branch instead of HEAD.
+	// BaseRef starts the worktree from this branch instead of the repo's
+	// base branch.
 	BaseRef string
 	// ReviewOf marks a Review agent reviewing another session.
 	ReviewOf domain.SessionID
@@ -215,7 +216,15 @@ func (m Manager) Spawn(ctx context.Context, req SpawnRequest) (domain.Session, e
 		return domain.Session{}, fmt.Errorf("spawn %s: %s: %w", name, step, cause)
 	}
 
-	wt, err := m.Worktrees.CreateFrom(ctx, top, string(id), req.BaseRef)
+	start := req.BaseRef
+	if start == "" {
+		base := ""
+		if m.Settings != nil {
+			base = m.Settings.Repo(top).BaseBranch
+		}
+		start = workspace.StartPoint(ctx, top, base)
+	}
+	wt, err := m.Worktrees.CreateFrom(ctx, top, string(id), start)
 	if err != nil {
 		return fail("worktree", err)
 	}

@@ -1021,6 +1021,7 @@ function fillDrawer() {
   if (!(s.resident && !s.terminated)) acts.push(h("button", { class: "btn-danger", type: "button", onclick: () => deleteDialog(s) }, "Delete…"));
   for (const a of acts) a.addEventListener("click", () => { $("d-more").open = false; });
   $("d-actions").replaceChildren(...acts);
+  drawEditors(s);
 
   $("d-hist-h").textContent = s.resident ? "Crew updates" : "Hand-offs";
   const hist = $("d-hist");
@@ -1771,6 +1772,32 @@ function updatePill() {
   pill.hidden = !show;
   if (show) $("upd-pill-t").textContent = u.state === "downloading" || u.state === "installing" ? "Updating…" : "Update to " + u.latest;
 }
+// ---- Open an agent's folder in an editor (VS Code, Cursor, IntelliJ, Files).
+let editorList = null;
+function lastEditor() { try { return localStorage.getItem("orbyte.editor") || ""; } catch { return ""; } }
+async function loadEditors() {
+  try { editorList = await api("GET", "/api/v1/editors"); } catch { editorList = []; }
+}
+function drawEditors(s) {
+  const box = $("d-open");
+  if (!editorList) { loadEditors().then(() => { if (openId === s.id) drawEditors(s); }); return; }
+  box.hidden = !editorList.length || !s.worktree;
+  if (box.hidden) return;
+  const last = editorList.find((e) => e.id === lastEditor()) || editorList[0];
+  box.querySelector("summary").textContent = "Open in " + last.label;
+  const items = [last, ...editorList.filter((e) => e !== last)].map((e) =>
+    h("button", { type: "button", onclick: async () => {
+      box.open = false;
+      try { localStorage.setItem("orbyte.editor", e.id); } catch { /* private mode */ }
+      try {
+        await api("POST", `/api/v1/sessions/${s.id}/open`, { editor: e.id });
+        flash("Opened " + s.name + "'s folder in " + e.label);
+      } catch (err) { flash(err.message, true); }
+      drawEditors(s);
+    } }, e.label));
+  $("d-editors").replaceChildren(...items);
+}
+
 async function refreshUpdate(force) {
   const q = force === "stale" ? "?refresh=stale" : force ? "?refresh=1" : "";
   try { updData = await api("GET", "/api/v1/update" + q); } catch { return; }

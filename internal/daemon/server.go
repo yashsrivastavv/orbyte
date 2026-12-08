@@ -613,6 +613,7 @@ func (s *Server) Handler() http.Handler {
 	s.usageRoutes(mux)
 	s.imageRoutes(mux)
 	s.pickerRoutes(mux)
+	s.editorRoutes(mux)
 	// Every PR/MR the crew opened, for the app's Pull requests page.
 	mux.HandleFunc("GET /api/v1/prs", s.phonePRs)
 	s.phoneRoutes(mux)
