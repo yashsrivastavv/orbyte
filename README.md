@@ -7,8 +7,8 @@
 <p align="center"><b>Hand off the ticket. Merge the tested PR.</b></p>
 
 <p align="center">
-  A crew of named Claude Code agents (Dev, QA, Review) that takes a Jira ticket to a tested pull request,<br>
-  each in its own worktree, while you approve from your laptop or phone.
+  A local crew of named Claude Code and Codex agents (Dev, QA, Review) that takes a Jira ticket<br>
+  to a tested GitHub or GitLab pull request, each in its own git worktree, while you approve from your laptop or phone.
 </p>
 
 <p align="center"><a href="https://getorbyte.dev"><b>getorbyte.dev</b></a></p>
@@ -17,9 +17,10 @@
   <a href="LICENSE"><img alt="license" src="https://img.shields.io/badge/license-Apache--2.0-8B7CFF"></a>
   <img alt="Go" src="https://img.shields.io/badge/Go-1.24%2B-4EA8FF">
   <img alt="platforms" src="https://img.shields.io/badge/platform-macOS%20%7C%20Linux-3DDC97">
-  <img alt="agent" src="https://img.shields.io/badge/agent-Claude%20Code-FFB547">
+  <img alt="agents" src="https://img.shields.io/badge/agents-Claude%20Code%20%7C%20Codex-FFB547">
   <img alt="code hosts" src="https://img.shields.io/badge/code%20host-GitHub%20%7C%20GitLab-8A93A6">
-  <img alt="status" src="https://img.shields.io/badge/status-Phases%200%E2%80%933%20done-C9A2FF">
+  <a href="https://github.com/yashsrivastavv/orbyte/releases/latest"><img alt="latest release" src="https://img.shields.io/github/v/release/yashsrivastavv/orbyte?color=C9A2FF"></a>
+  <a href="https://github.com/yashsrivastavv/orbyte/stargazers"><img alt="GitHub stars" src="https://img.shields.io/github/stars/yashsrivastavv/orbyte?style=social"></a>
 </p>
 
 <p align="center">
