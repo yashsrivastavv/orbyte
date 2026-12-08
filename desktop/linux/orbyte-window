@@ -4,7 +4,8 @@
 `orbyte app` starts the daemon, then runs this with the board's URL. It is a
 single-instance app: opening Orbyte again brings the open window to the front.
 Links to other sites open in your browser. Shortcuts: Ctrl+R reload,
-Ctrl+Q quit, Ctrl+= / Ctrl+- / Ctrl+0 zoom.
+Ctrl+Q quit, Ctrl+= / Ctrl+- / Ctrl+0 zoom. ORBYTE_DEVTOOLS=1 turns the web
+inspector on, for debugging.
 
 Needs python3-gi, gir1.2-gtk-3.0 and gir1.2-webkit2-4.1 (or 4.0); the .deb
 package depends on them.
@@ -58,13 +59,16 @@ class Window(Gtk.ApplicationWindow):
         ctx = WebKit2.WebContext.new_with_website_data_manager(manager)
         self.view = WebKit2.WebView.new_with_context(ctx)
         s = self.view.get_settings()
-        s.set_enable_developer_extras(True)
+        # Web inspector only when asked for (ORBYTE_DEVTOOLS=1): it is an app
+        # window, not a browser.
+        s.set_enable_developer_extras(os.environ.get("ORBYTE_DEVTOOLS") == "1")
         s.set_javascript_can_access_clipboard(True)
         s.set_enable_back_forward_navigation_gestures(True)
         self.view.connect("decide-policy", self.on_policy)
         self.view.connect("create", self.on_create)
         self.view.connect("permission-request", self.on_permission)
         self.view.connect("load-failed", self.on_load_failed)
+        self.view.connect("context-menu", self.on_context_menu)
         self.view.connect("notify::title", self.on_title)
         self.add(self.view)
         self.connect("key-press-event", self.on_key)
@@ -101,6 +105,30 @@ class Window(Gtk.ApplicationWindow):
             return True
         request.deny()
         return True
+
+    # Right-click keeps what an app's text needs (copy, cut, paste, select
+    # all, spelling) and drops browser items (back, reload, open link,
+    # download, inspect).
+    KEEP = {"COPY", "CUT", "PASTE", "PASTE_AS_PLAIN_TEXT", "DELETE", "SELECT_ALL", "COPY_LINK_TO_CLIPBOARD",
+            "COPY_IMAGE_TO_CLIPBOARD", "SPELLING_GUESS", "NO_GUESSES_FOUND", "IGNORE_SPELLING", "LEARN_SPELLING",
+            "IGNORE_GRAMMAR", "INPUT_METHODS", "UNICODE", "INSERT_EMOJI", "UNDO", "REDO"}
+
+    def on_context_menu(self, view, menu, *_):
+        if os.environ.get("ORBYTE_DEVTOOLS") == "1":
+            return False
+        for item in list(menu.get_items()):
+            action = item.get_stock_action()
+            name = getattr(action, "value_name", "") or getattr(action, "value_nick", "")
+            name = name.replace("WEBKIT_CONTEXT_MENU_ACTION_", "").upper().replace("-", "_")
+            if item.is_separator() or name not in self.KEEP:
+                menu.remove(item)
+        # Drop separators left at the ends or doubled.
+        items = list(menu.get_items())
+        while items and items[0].is_separator():
+            menu.remove(items.pop(0))
+        while items and items[-1].is_separator():
+            menu.remove(items.pop())
+        return menu.get_n_items() == 0  # True: show no menu at all
 
     def on_load_failed(self, view, event, uri, error):
         # The daemon may still be starting; try again for a while.

@@ -198,6 +198,14 @@ func TestMenuKeyMatchesWording(t *testing.T) {
 			t.Errorf("%s: %q %v", choice, k, err)
 		}
 	}
+	// Current Claude Code: curly apostrophe, and two kinds of "always".
+	curly := &domain.Asking{Options: []string{"Yes", "Yes, and don’t ask again for orbyte send commands in /home/x/communication-services",
+		"Yes, allow reading from claude/ during this session", "No, and tell Claude what to do differently (esc)"}}
+	for choice, want := range map[string]string{"allow": "1", "always": "2", "deny": "4"} {
+		if k, _, err := session.MenuKey(curly, choice); err != nil || k != want {
+			t.Errorf("curly %s: %q %v", choice, k, err)
+		}
+	}
 	two := &domain.Asking{Options: []string{"Yes, proceed", "No, exit"}}
 	if _, _, err := session.MenuKey(two, "always"); err == nil {
 		t.Error("always on a yes/no menu")

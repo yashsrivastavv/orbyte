@@ -75,7 +75,7 @@ var composerLine = regexp.MustCompile(`^(>|❯)([\s\x{00a0}]|$)`)
 var cursorOption = regexp.MustCompile(`^(❯|›|>)[\s\x{00a0}]*[1-9]\.\s`)
 
 var (
-	alwaysOption = regexp.MustCompile(`(?i)don'?t ask again|always|allow all|for this session|for the (rest of the )?session|remember`)
+	alwaysOption = regexp.MustCompile(`(?i)don['’]?t ask again|always|allow all|(for|during) (this|the (rest of the )?) ?session|auto-accept|from now on|remember`)
 	yesOption    = regexp.MustCompile(`(?i)^(yes|allow|approve|proceed|continue|ok)\b`)
 	noOption     = regexp.MustCompile(`(?i)^(no|deny|reject|decline|cancel)\b`)
 )

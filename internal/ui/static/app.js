@@ -349,10 +349,15 @@ function askingBtns(s, options) {
 function permissionBtns(s) {
   if (s.menu && s.menu.options && s.menu.options.length) {
     // Short names for Claude Code's long options; the full text is the tooltip.
-    const short = (o) => /don'?t ask again|always|allow all|for this session/i.test(o) ? "Allow always"
+    // Claude Code writes "don’t" with a curly apostrophe.
+    const short = (o) => /don['’]?t ask again|always|allow all|(for|during) (this|the) session|auto-accept|from now on/i.test(o) ? "Allow always"
       : /^(yes|allow|approve|proceed)\b/i.test(o) ? "Allow once" : /^(no|deny|reject)\b/i.test(o) ? "Deny" : optionLabel(o);
+    const labels = s.menu.options.map(short);
+    // Two buttons never say the same thing: those that would show their own words.
+    const clipped = (o) => { let t = optionLabel(o).replace(/^yes,\s*(and\s*)?/i, ""); t = t.charAt(0).toUpperCase() + t.slice(1); return t.length > 38 ? t.slice(0, 37) + "…" : t; };
+    labels.forEach((l, i) => { if (labels.indexOf(l) !== labels.lastIndexOf(l) && labels.indexOf(l) !== i) labels[i] = clipped(s.menu.options[i]); });
     return s.menu.options.map((o, i) => {
-      const b = answerBtn(s, String(i + 1), short(o), i === 0 ? "btn-p" : "");
+      const b = answerBtn(s, String(i + 1), labels[i], i === 0 ? "btn-p" : "");
       b.title = optionLabel(o);
       return b;
     }).reverse();
@@ -956,6 +961,7 @@ function fillDrawer() {
   meta.push(h("span", {}, statusLabel(s) + (s.activityAt ? " · " + ago(s.activityAt) : "")));
   if (s.createdAt) meta.push(h("span", {}, "Started " + clock(s.createdAt)));
   $("d-meta").replaceChildren(...meta);
+  $("d-stop").hidden = s.terminated || s.activity !== "active";
 
   const nb = $("d-needs");
   nb.hidden = !need;
@@ -2437,7 +2443,9 @@ $("d-send").addEventListener("submit", async (e) => {
   const pending = showPending(msg);
   chatFastUntil = Date.now() + 30000;
   try {
-    const x = await api("POST", `/api/v1/sessions/${openId}/send`, { message: msg });
+    const to = openId;
+    const x = await api("POST", `/api/v1/sessions/${to}/send`, { message: msg });
+    if (text) remember(to, text);
     upsertSession(x);
     fillDrawer();
     pollScreen();
@@ -2478,11 +2486,65 @@ $("d-msg").addEventListener("keydown", async (e) => {
     const key = map[e.key] || (/^[1-9]$/.test(e.key) ? e.key : null);
     if (key) { e.preventDefault(); e.stopPropagation(); pressKey(key); return; }
   }
+  const plain = !e.metaKey && !e.ctrlKey && !e.altKey && !e.shiftKey;
+  if (e.key === "Escape" && plain) {
+    const s = sessions.find((x) => x.id === openId);
+    if (!empty) { e.stopPropagation(); return; } // never lose a draft to Esc
+    if (s && s.activity === "active") { e.preventDefault(); e.stopPropagation(); interrupt(); return; }
+    return; // idle: Esc closes the panel as before
+  }
+  if ((e.key === "ArrowUp" || e.key === "ArrowDown") && plain && recall(e.key === "ArrowUp" ? -1 : 1, e.target)) {
+    e.preventDefault();
+    return;
+  }
   if (e.key === "Enter" && !e.shiftKey && !e.altKey) {
     e.preventDefault();
     $("d-send").requestSubmit();
   }
 });
+
+// Esc, as in Claude Code: stops what the agent is doing; it keeps the
+// conversation and waits for you.
+function interrupt() {
+  pressKey("Escape");
+  flash("Interrupted " + ((sessions.find((x) => x.id === openId) || {}).name || "the agent"));
+}
+$("d-stop").addEventListener("click", interrupt);
+
+// ↑ / ↓ bring back what you sent to this agent before, like a shell or
+// Claude Code: ↑ on the first line goes back, ↓ on the last line forward,
+// past the newest to what you had typed.
+const HIST_MAX = 50;
+const histPos = {}; // agent id -> { i, draft }
+function history(id) {
+  try { return JSON.parse(localStorage.getItem("orbyte.hist." + id) || "[]"); } catch { return []; }
+}
+function remember(id, text) {
+  if (!text.trim()) return;
+  const h = history(id).filter((t) => t !== text);
+  h.push(text);
+  try { localStorage.setItem("orbyte.hist." + id, JSON.stringify(h.slice(-HIST_MAX))); } catch { /* private mode */ }
+  delete histPos[id];
+}
+function recall(dir, box) {
+  const h = history(openId);
+  if (!h.length || box.selectionStart !== box.selectionEnd) return false;
+  const before = box.value.slice(0, box.selectionStart);
+  const after = box.value.slice(box.selectionEnd);
+  if (dir < 0 && before.includes("\n")) return false; // not on the first line
+  if (dir > 0 && after.includes("\n")) return false; // not on the last line
+  const pos = histPos[openId] || { i: h.length, draft: box.value };
+  if (dir > 0 && pos.i >= h.length) return false;
+  if (dir < 0 && pos.i === 0) return true; // oldest: stay
+  if (pos.i === h.length) pos.draft = box.value;
+  pos.i += dir;
+  histPos[openId] = pos;
+  box.value = pos.i >= h.length ? pos.draft : h[pos.i];
+  growMsg();
+  const end = box.value.length;
+  box.setSelectionRange(end, end);
+  return true;
+}
 
 // Claude Code's permission mode, read from its status bar ("⏵⏵ auto mode
 // on", "⏸ manual mode on"). A permission dialog hides the status bar, so the

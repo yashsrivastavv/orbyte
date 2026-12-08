@@ -145,9 +145,10 @@
               <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="2"/><circle cx="9" cy="10" r="1.8"/><path d="m21 16-5-5-9 9"/></svg>
             </button>
             <button type="button" class="mode-chip" id="d-mode" hidden title="Claude Code's permission mode. Click (or Shift+Tab in an empty box) to switch."></button>
+            <button type="button" class="btn small" id="d-stop" hidden title="Interrupt what the agent is doing, like Esc in Claude Code (Esc in an empty box does the same)">Stop</button>
             <button type="submit" class="btn btn-p small" id="d-go">Send</button>
           </div>
-          <div class="prompt-hint" id="d-hint">Enter to send · Shift+Enter for a new line · paste or drop a picture · Tab and Shift+Tab go to the agent when the box is empty</div>
+          <div class="prompt-hint" id="d-hint">Enter to send · Shift+Enter for a new line · ↑ ↓ your earlier messages · Esc interrupts the agent · paste or drop a picture · Tab and Shift+Tab go to the agent when the box is empty</div>
         </form>
       </section>
       <section class="panel hist-panel" aria-labelledby="d-hist-h">
