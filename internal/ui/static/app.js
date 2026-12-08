@@ -565,7 +565,43 @@ function repoPicker(id, issueInput) {
     browse.disabled = false;
   });
   const pathRow = h("div", { class: "path-row" }, path, browse);
-  const sync = () => { pathRow.hidden = sel.value !== OTHER && known.length > 0; };
+  // Clone a repository that isn't on this computer yet; agents then get
+  // worktrees from the clone like any other repository.
+  const CLONE = "__clone__";
+  const cloneUrl = h("input", { id: id + "-clone", placeholder: "https://github.com/acme/api  ·  git@gitlab.example.com:team/api.git", "aria-label": "Repository address to clone", autocomplete: "off", spellcheck: "false" });
+  const cloneBtn = h("button", { class: "btn small", type: "button" }, "Clone");
+  const cloneRow = h("div", { class: "path-row" }, cloneUrl, cloneBtn);
+  const cloneIt = async (address) => {
+    address = (address || "").trim();
+    if (!address) { cloneUrl.focus(); return; }
+    cloneBtn.disabled = true; cloneUrl.disabled = true;
+    cloneBtn.textContent = "Cloning…";
+    note.classList.remove("warn-tx");
+    note.textContent = "Cloning " + address + "… a big repository can take a few minutes.";
+    try {
+      const res = await api("POST", "/api/v1/repos/clone", { url: address });
+      asked = null;
+      await load();
+      if (known.some((r) => r.path === res.repo.path)) sel.value = res.repo.path;
+      store.set("orbyte.repo", res.repo.path);
+      cloneUrl.value = "";
+      sync();
+      note.textContent = res.cloned ? "Cloned " + res.repo.name + " into " + res.repo.path + "."
+        : res.repo.name + " is already on this computer: using " + res.repo.path + ".";
+    } catch (e) {
+      note.textContent = e.message; note.classList.add("warn-tx");
+    }
+    cloneBtn.disabled = false; cloneUrl.disabled = false; cloneBtn.textContent = "Clone";
+  };
+  cloneBtn.addEventListener("click", () => cloneIt(cloneUrl.value));
+  cloneUrl.addEventListener("keydown", (e) => { if (e.key === "Enter") { e.preventDefault(); cloneIt(cloneUrl.value); } });
+  const wantedBtn = h("button", { class: "btn small", type: "button", hidden: true }, "Clone it");
+  let wantedRepo = "";
+  wantedBtn.addEventListener("click", () => { wantedBtn.hidden = true; cloneIt(wantedRepo); });
+  const sync = () => {
+    pathRow.hidden = sel.value !== OTHER && known.length > 0;
+    cloneRow.hidden = sel.value !== CLONE;
+  };
   const fill = (res, issue) => {
     known = res.repos || [];
     const last = store.get("orbyte.repo", "");
@@ -573,6 +609,7 @@ function repoPicker(id, issueInput) {
     const prev = sel.value && sel.value !== OTHER ? sel.value : "";
     sel.replaceChildren(...known.map((r) => h("option", { value: r.path, title: r.path },
       r.name + (r.remote ? "  ·  " + r.remote : "  ·  " + r.path) + (r.match ? "  ← " + issue : ""))),
+      h("option", { value: CLONE }, "Clone a repository…"),
       h("option", { value: OTHER }, "Other folder…"));
     const wanted = res.wanted || [];
     if (match) sel.value = match.path;
@@ -583,8 +620,11 @@ function repoPicker(id, issueInput) {
     else { sel.value = OTHER; path.value = last; }
     note.textContent = !issue || !wanted.length ? (known.length ? "" : "A git repository on this computer")
       : match ? issue + " links to " + wanted[0] + "."
-      : issue + " links to " + wanted.join(", ") + ", which is not on this computer yet. Clone it, then enter its folder.";
+      : issue + " links to " + wanted.join(", ") + ", which is not on this computer yet.";
     note.classList.toggle("warn-tx", !!(issue && wanted.length && !match));
+    wantedRepo = issue && wanted.length && !match ? wanted[0] : "";
+    wantedBtn.hidden = !wantedRepo;
+    wantedBtn.textContent = "Clone " + (wantedRepo.split("/").pop() || "it");
     forceRow.hidden = true; force.checked = false;
     sync();
   };
@@ -599,8 +639,8 @@ function repoPicker(id, issueInput) {
   if (issueInput) issueInput.addEventListener("change", load);
   load();
   return {
-    el: h("div", { class: "repo-pick" }, sel, pathRow, note, forceRow),
-    value: () => (sel.value === OTHER || !known.length ? path.value : sel.value).trim(),
+    el: h("div", { class: "repo-pick" }, sel, pathRow, cloneRow, h("div", { class: "repo-note-row" }, note, wantedBtn), forceRow),
+    value: () => (sel.value === CLONE ? "" : sel.value === OTHER || !known.length ? path.value : sel.value).trim(),
     force: () => force.checked,
     // A refusal because the ticket links to another repository: switch to the
     // checkout Orbyte found, or offer to go ahead here.

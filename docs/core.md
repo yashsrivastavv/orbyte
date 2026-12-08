@@ -70,5 +70,13 @@ Repository picker in the app, which lists the checkouts Orbyte has used and the 
 If the Jira ticket links to a GitHub or GitLab repository, the picker preselects your checkout of
 it, and Orbyte refuses to plan the ticket in a checkout of a different repository: it names the
 right checkout, or tells you to clone it first. `orbyte repos --issue KAN-1` shows the same from
-the CLI; `--force` (or "Use this repository anyway") overrides it. Core always passes `--repo`,
+the CLI; `--force` (or "Use this repository anyway") overrides it.
+
+**A repository you don't have yet.** Choose **Clone a repository…** in the picker and paste its
+address (`https://github.com/acme/api`, `git@gitlab.example.com:team/api.git` or just
+`github.com/acme/api`), or press **Clone it** when a ticket links a repository that isn't on this
+computer. Orbyte clones it once into `~/.orbyte/repos/<host>/<owner>/<name>` with your own git login
+(it never asks for a password: sign in once in a terminal, or use the SSH address), and every agent
+then gets its own worktree from that clone. If you already have a checkout of that repository,
+Orbyte uses it instead. From the CLI: `orbyte repos clone <address>`. Core always passes `--repo`,
 and a path inside an agent's worktree resolves to the main checkout it belongs to.

@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"io"
+	"os"
 	"log/slog"
 	"net/http/httptest"
 	"os/exec"
@@ -314,5 +315,52 @@ func TestPlanSameTaskTwiceRefused(t *testing.T) {
 	}
 	if plans, _ := c.Plans(ctx); len(plans) != 1 {
 		t.Fatalf("a second plan was stored: %d", len(plans))
+	}
+}
+
+// Cloning a repository from its address: it lands under <data>/repos, shows
+// in the repository list, and asking again does not clone a second time.
+func TestCloneRepositoryFromItsAddress(t *testing.T) {
+	ctx := context.Background()
+	data := t.TempDir()
+	// https://example.test/acme/api.git is served from a local repository.
+	src := gitRepo(t)
+	gitcfg := filepath.Join(t.TempDir(), "gitconfig")
+	os.WriteFile(gitcfg, []byte("[url \""+src+"\"]\n\tinsteadOf = https://example.test/acme/api.git\n"), 0o600)
+	t.Setenv("GIT_CONFIG_GLOBAL", gitcfg)
+
+	st, _ := store.OpenFile(filepath.Join(data, "s.json"))
+	log := slog.New(slog.NewTextHandler(io.Discard, nil))
+	srv := &daemon.Server{Log: log, Sessions: session.Manager{Store: st, Lifecycle: lifecycle.Manager{Store: st},
+		Worktrees: workspace.Manager{Root: filepath.Join(data, "worktrees")}}}
+	srv.Plans = &planner.Manager{Store: st, Sessions: srv.Sessions, Log: log, PlanDir: filepath.Join(data, "plans")}
+	ts := httptest.NewServer(srv.Handler())
+	defer ts.Close()
+	c := client.Client{Base: ts.URL, HTTP: ts.Client()}
+
+	l, cloned, err := c.CloneRepo(ctx, "example.test/acme/api")
+	want := filepath.Join(data, "repos", "example.test", "acme", "api")
+	if err != nil || !cloned || l.Path != want {
+		t.Fatalf("clone: %+v %v %v", l, cloned, err)
+	}
+	if _, err := os.Stat(filepath.Join(want, ".git")); err != nil {
+		t.Fatal("not cloned")
+	}
+	res, err := c.Repos(ctx, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	found := false
+	for _, r := range res.Repos {
+		found = found || r.Path == want
+	}
+	if !found {
+		t.Fatalf("the clone is not in the repository list: %+v", res.Repos)
+	}
+	if _, cloned, err := c.CloneRepo(ctx, "https://example.test/acme/api.git"); err != nil || cloned {
+		t.Fatalf("second clone: cloned=%v err=%v", cloned, err)
+	}
+	if _, _, err := c.CloneRepo(ctx, "file:///etc"); err == nil {
+		t.Fatal("a local path was cloned")
 	}
 }

@@ -10,6 +10,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io/fs"
 	"log/slog"
 	"net/url"
 	"os"
@@ -194,7 +195,34 @@ func (m Manager) KnownRepos(ctx context.Context) []repos.Local {
 			paths = append(paths, p)
 		}
 	}
+	paths = append(paths, m.ClonedRepos()...)
 	return repos.Known(ctx, paths)
+}
+
+// CloneRoot is where repositories Orbyte cloned for you live:
+// <data>/repos/<host>/<owner>/<name>.
+func (m Manager) CloneRoot() string {
+	return filepath.Join(filepath.Dir(m.Sessions.Worktrees.Root), "repos")
+}
+
+// ClonedRepos lists the clones under CloneRoot.
+func (m Manager) ClonedRepos() []string {
+	var out []string
+	root := m.CloneRoot()
+	_ = filepath.WalkDir(root, func(p string, d fs.DirEntry, err error) error {
+		if err != nil || !d.IsDir() {
+			return nil
+		}
+		if d.Name() == ".git" {
+			out = append(out, filepath.Dir(p))
+			return filepath.SkipDir
+		}
+		if strings.Count(strings.TrimPrefix(p, root), string(filepath.Separator)) > 6 {
+			return filepath.SkipDir
+		}
+		return nil
+	})
+	return out
 }
 
 // CodeHosts are the self-hosted GitLab / GitHub Enterprise hosts in use.

@@ -967,6 +967,8 @@ Before you start work, check whether it was done or started before: run orbyte l
 ticket, branch, PR or task. If an agent has it, read its history (orbyte history <name>). If it is still running, send
 the request to that agent with orbyte send instead of starting another. If it has stopped, start a new agent and put
 what the old one did (from its history) in the new task. Tell the user which you did and why.
+A ticket that links a repository not on this computer: run orbyte repos clone <its address> (it reuses an
+existing checkout of it), then use the path it prints as --repo.
 Changes to a pull or merge request that is already raised: put its link in the task (orbyte spawn --repo <path>
 "<the changes> <PR/MR link>"). Orbyte then starts the Dev agent on that PR's branch with its earlier commits and the
 agent pushes to it, so the same PR updates. Never ask for a new branch or a new PR for it, and never start a fresh

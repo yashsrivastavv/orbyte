@@ -676,3 +676,5 @@ html.desktop .sp-content { padding-top: 28px; }
 .appr-item { display: inline-flex; align-items: center; gap: 2px; }
 .appr-x { border: 0; background: none; color: var(--muted, #888); cursor: pointer; font-size: 14px; line-height: 1; padding: 0 4px; }
 .appr-x:hover { color: var(--danger, #c33); }
+
+.repo-note-row { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }

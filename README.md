@@ -113,8 +113,9 @@ orbyte setup                 # once: checks your tools and signs in to Claude Co
 orbyte app                   # opens the board (starts Orbyte if it isn't running)
 ```
 
-On the board, **Plan with Core** takes a Jira ticket or a sentence and a repository, and shows you
-the plan before anything runs. Or from a terminal inside any git repository:
+On the board, **Plan with Core** takes a Jira ticket or a sentence and a repository (one on your
+computer, or paste its GitHub or GitLab address and Orbyte clones it), and shows you the plan before
+anything runs. Or from a terminal inside any git repository:
 
 ```sh
 orbyte spawn "Fix currency rounding on multi-leg refunds"   # a Dev agent, Forge

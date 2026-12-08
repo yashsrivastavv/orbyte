@@ -582,6 +582,23 @@ func runHistory(ctx context.Context, c client.Client, args []string) error {
 }
 
 func runRepos(ctx context.Context, c client.Client, args []string) error {
+	if len(args) > 0 && args[0] == "clone" {
+		if len(args) != 2 {
+			return usageError{"usage: orbyte repos clone <https://host/owner/repo | git@host:owner/repo | host/owner/repo>"}
+		}
+		fmt.Printf("Cloning %s…\n", args[1])
+		l, cloned, err := c.CloneRepo(ctx, args[1])
+		if err != nil {
+			return err
+		}
+		if cloned {
+			fmt.Printf("Cloned into %s\n", l.Path)
+		} else {
+			fmt.Printf("Already on this computer: %s\n", l.Path)
+		}
+		fmt.Printf("Use it with --repo %s\n", l.Path)
+		return nil
+	}
 	fs := flag.NewFlagSet("repos", flag.ContinueOnError)
 	issue := fs.String("issue", "", "Jira issue key: show which repository it links to")
 	if _, err := parseInterspersed(fs, args); err != nil {

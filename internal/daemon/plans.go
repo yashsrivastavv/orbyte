@@ -3,6 +3,9 @@ package daemon
 import (
 	"errors"
 	"net/http"
+	neturl "net/url"
+	"os"
+	"path/filepath"
 	"strings"
 
 	"github.com/yashsrivastavv/orbyte/internal/domain"
@@ -10,6 +13,7 @@ import (
 	"github.com/yashsrivastavv/orbyte/internal/repos"
 	"github.com/yashsrivastavv/orbyte/internal/scm"
 	"github.com/yashsrivastavv/orbyte/internal/store"
+	"github.com/yashsrivastavv/orbyte/internal/workspace"
 )
 
 // RepoDTO is a known checkout; Match marks a checkout of the asked ticket's repository.
@@ -98,6 +102,39 @@ func (s *Server) planRoutes(mux *http.ServeMux) {
 	// The checkouts Orbyte knows, for the repository picker. With ?issue=KEY
 	// it also lists the repositories that ticket links to and marks the
 	// checkouts of them.
+	// Clone a repository you don't have yet. An existing checkout of the same
+	// repository (yours or an earlier clone) is used instead of a new one.
+	mux.HandleFunc("POST /api/v1/repos/clone", func(w http.ResponseWriter, r *http.Request) {
+		if !need(w) {
+			return
+		}
+		var req struct {
+			URL string `json:"url"`
+		}
+		if err := decode(r, &req); err != nil {
+			writeErr(w, err)
+			return
+		}
+		url, dir, err := workspace.CloneTarget(req.URL, s.Plans.CloneRoot(), s.cloneScheme(req.URL))
+		if err != nil {
+			writeErr(w, err)
+			return
+		}
+		if want, err := scm.ParseRemote(url); err == nil {
+			for _, l := range s.Plans.KnownRepos(r.Context()) {
+				if got, err := scm.ParseRemote(workspace.RemoteURL(r.Context(), l.Path)); err == nil && repos.Same(got, want) {
+					writeJSON(w, 200, map[string]any{"repo": l, "cloned": false})
+					return
+				}
+			}
+		}
+		_, statErr := os.Stat(filepath.Join(dir, ".git"))
+		if err := workspace.Clone(r.Context(), url, dir); err != nil {
+			writeErr(w, err)
+			return
+		}
+		writeJSON(w, 200, map[string]any{"repo": repos.Identify(r.Context(), dir), "cloned": statErr != nil})
+	})
 	mux.HandleFunc("GET /api/v1/repos", func(w http.ResponseWriter, r *http.Request) {
 		if !need(w) {
 			return
@@ -171,4 +208,18 @@ func (s *Server) planRoutes(mux *http.ServeMux) {
 		}
 		return s.Plans.Revise(r.Context(), key, req.Feedback)
 	})
+}
+
+// cloneScheme is http for your GitLab when its address is http (as some
+// company GitLabs are), else https: used when the address has no scheme.
+func (s *Server) cloneScheme(raw string) string {
+	gl := os.Getenv("ORBYTE_GITLAB_URL")
+	if gl == "" && s.Sessions.Settings != nil {
+		gl = s.Sessions.Settings.File().GitLabURL
+	}
+	if u, err := neturl.Parse(gl); err == nil && u.Scheme == "http" && u.Host != "" &&
+		strings.HasPrefix(strings.ToLower(strings.TrimSpace(raw)), strings.ToLower(u.Host)+"/") {
+		return "http"
+	}
+	return "https"
 }

@@ -15,6 +15,7 @@ import (
 
 	"github.com/yashsrivastavv/orbyte/internal/daemon"
 	"github.com/yashsrivastavv/orbyte/internal/domain"
+	"github.com/yashsrivastavv/orbyte/internal/repos"
 	"github.com/yashsrivastavv/orbyte/internal/session"
 )
 
@@ -279,6 +280,18 @@ func (c Client) StartPlan(ctx context.Context, repo, issue, prompt string, skip 
 
 // Repos lists the checkouts Orbyte knows; with issue, which of them that
 // ticket links to.
+// CloneRepo clones a repository for Orbyte (or finds your existing checkout of it).
+func (c Client) CloneRepo(ctx context.Context, url string) (repos.Local, bool, error) {
+	var out struct {
+		Repo   repos.Local `json:"repo"`
+		Cloned bool        `json:"cloned"`
+	}
+	long := c // a big repository takes minutes; the daemon gives up at 15
+	long.HTTP = &http.Client{Timeout: 16 * time.Minute}
+	err := long.do(ctx, "POST", "/api/v1/repos/clone", map[string]string{"url": url}, &out)
+	return out.Repo, out.Cloned, err
+}
+
 func (c Client) Repos(ctx context.Context, issue string) (daemon.ReposResponse, error) {
 	var out daemon.ReposResponse
 	return out, c.do(ctx, "GET", "/api/v1/repos?issue="+url.QueryEscape(issue), nil, &out)
