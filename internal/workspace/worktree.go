@@ -180,14 +180,22 @@ func StartPoint(ctx context.Context, top, base string) string {
 	}
 	if RemoteURL(ctx, top) != "" {
 		fetch(ctx, top, base)
-		if _, err := git(ctx, top, "rev-parse", "--verify", "--quiet", "refs/remotes/origin/"+base+"^{commit}"); err == nil {
+		if _, err := git(ctx, top, "rev-parse", "--verify", "--quiet", "refs/remotes/origin/"+base+"^{commit}"); err == nil && related(ctx, top, "origin/"+base) {
 			return "origin/" + base
 		}
 	}
-	if _, err := git(ctx, top, "rev-parse", "--verify", "--quiet", "refs/heads/"+base+"^{commit}"); err == nil {
+	if _, err := git(ctx, top, "rev-parse", "--verify", "--quiet", "refs/heads/"+base+"^{commit}"); err == nil && related(ctx, top, base) {
 		return base
 	}
 	return "HEAD"
+}
+
+// related reports whether ref shares history with HEAD. If origin was
+// pointed at another repository, its branch has nothing in common with
+// yours, and an agent must not start from it.
+func related(ctx context.Context, top, ref string) bool {
+	_, err := git(ctx, top, "merge-base", "HEAD", ref)
+	return err == nil
 }
 
 // fetch updates origin/<branch>, without ever asking for a password and

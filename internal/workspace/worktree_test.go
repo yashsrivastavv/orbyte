@@ -146,3 +146,28 @@ func TestStartPointIgnoresTheCheckoutBranch(t *testing.T) {
 		t.Fatalf("agent branch tracks %q", out)
 	}
 }
+
+// If origin was pointed at a different repository, its branch shares no
+// history with yours: the agent starts from your local base branch instead.
+func TestStartPointRefusesAnUnrelatedOrigin(t *testing.T) {
+	ctx := context.Background()
+	run := func(dir string, args ...string) {
+		t.Helper()
+		cmd := exec.Command("git", append([]string{"-c", "user.email=t@x", "-c", "user.name=t"}, args...)...)
+		cmd.Dir = dir
+		if out, err := cmd.CombinedOutput(); err != nil {
+			t.Fatalf("git %v: %v\n%s", args, err, out)
+		}
+	}
+	mine, other := t.TempDir(), t.TempDir()
+	for _, d := range []string{mine, other} {
+		run(d, "init", "-q", "-b", "main")
+		os.WriteFile(filepath.Join(d, filepath.Base(d)+".txt"), []byte("x"), 0o600)
+		run(d, "add", ".")
+		run(d, "commit", "-qm", "first")
+	}
+	run(mine, "remote", "add", "origin", other)
+	if got := StartPoint(ctx, mine, "main"); got != "main" {
+		t.Fatalf("start point %q: an unrelated origin was used", got)
+	}
+}

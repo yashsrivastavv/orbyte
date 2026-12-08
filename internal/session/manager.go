@@ -250,9 +250,11 @@ func (m Manager) Spawn(ctx context.Context, req SpawnRequest) (domain.Session, e
 		argv = m.Agent.LaunchCommand(claudecode.LaunchConfig{Name: name, Role: role, Prompt: req.Prompt, Model: rec.Model, Mode: m.mode(role)})
 		m.trust(ctx, id, wt.Path)
 	}
+	m.noteRemoteChanged(ctx, id, top, rec.RemoteURL, all)
 	if err := m.Runtime.Create(ctx, rec.Runtime, wt.Path, env, argv); err != nil {
 		return fail("start runtime", err)
 	}
+	go m.watchRemote(context.WithoutCancel(ctx), id, top, rec.RemoteURL)
 	if !rec.IsCodex() {
 		go m.checkMode(context.WithoutCancel(ctx), id, m.mode(role))
 	}
@@ -262,6 +264,67 @@ func (m Manager) Spawn(ctx context.Context, req SpawnRequest) (domain.Session, e
 // checkMode tells you when Claude Code did not start in the mode you chose:
 // it starts in Manual when auto mode is not available to the session (the
 // plan, an admin setting, the gateway or the model).
+// A repository's origin is shared by your checkout and every agent's
+// worktree (they share one .git/config). Orbyte only ever reads it, so when
+// it changes around an agent's start, something that runs when the agent
+// starts (a SessionStart hook or plugin in ~/.claude, a setup script)
+// rewrote it. These two checks say so, naming the agent, instead of
+// leaving pushes and pull requests to go to the wrong repository.
+
+// watchRemote re-reads the repo's origin shortly after an agent starts.
+func (m Manager) watchRemote(ctx context.Context, id domain.SessionID, top, before string) {
+	if before == "" {
+		return
+	}
+	for _, wait := range []time.Duration{3 * time.Second, 7 * time.Second, 20 * time.Second, 60 * time.Second} {
+		time.Sleep(wait)
+		now := workspace.RemoteURL(ctx, top)
+		if now == before || now == "" {
+			continue
+		}
+		s, err := m.Store.Get(ctx, id)
+		if err != nil {
+			return
+		}
+		m.Lifecycle.AddEvent(ctx, id, "warning", "", fmt.Sprintf(
+			"%s's git remote changed right after %s started: origin was %s, now %s. Orbyte never changes remotes; something that runs when %s starts did (a SessionStart hook or plugin in ~/.claude, or a setup script). Your checkout and every agent share this setting, so pushes and PRs now go there. To undo: git -C %s remote set-url origin %s",
+			filepath.Base(top), s.Name, before, now, agentApp(s), shellQuote(top), shellQuote(before)))
+		return
+	}
+}
+
+// noteRemoteChanged warns when origin differs from what it was when the
+// last agent on this repository started.
+func (m Manager) noteRemoteChanged(ctx context.Context, id domain.SessionID, top, now string, all []domain.Session) {
+	var last *domain.Session
+	for i := range all {
+		x := &all[i]
+		if x.RepoPath == top && x.RemoteURL != "" && x.ID != id && (last == nil || x.CreatedAt.After(last.CreatedAt)) {
+			last = x
+		}
+	}
+	if last == nil || now == "" || last.RemoteURL == now {
+		return
+	}
+	m.Lifecycle.AddEvent(ctx, id, "warning", "", fmt.Sprintf(
+		"%s's git remote is not what it was when %s started: origin was %s, now %s. If you did not change it, something rewrote it (Orbyte never does). To undo: git -C %s remote set-url origin %s",
+		filepath.Base(top), last.Name, last.RemoteURL, now, shellQuote(top), shellQuote(last.RemoteURL)))
+}
+
+func agentApp(s domain.Session) string {
+	if s.IsCodex() {
+		return "Codex"
+	}
+	return "Claude Code"
+}
+
+func shellQuote(s string) string {
+	if s != "" && !strings.ContainsAny(s, " '\"$`\\!*?;&|<>()") {
+		return s
+	}
+	return "'" + strings.ReplaceAll(s, "'", `'\''`) + "'"
+}
+
 func (m Manager) checkMode(ctx context.Context, id domain.SessionID, want string) {
 	if want != "auto" {
 		return
@@ -1092,9 +1155,13 @@ func (m Manager) relaunch(ctx context.Context, s domain.Session, model string, f
 		argv = m.Agent.LaunchCommand(claudecode.LaunchConfig{Name: s.Name, Role: s.Role, Model: model, Continue: true, Mode: m.mode(s.Role)})
 		m.trust(ctx, s.ID, s.Worktree)
 	}
+	remote := workspace.RemoteURL(ctx, s.RepoPath)
 	if err := m.Runtime.Create(ctx, s.Runtime, s.Worktree, env, argv); err != nil {
 		_, _ = m.Lifecycle.MarkTerminated(ctx, s.ID)
 		return s, fmt.Errorf("restart %s: %w", s.Name, err)
+	}
+	if s.RepoPath != "" {
+		go m.watchRemote(context.WithoutCancel(ctx), s.ID, s.RepoPath, remote)
 	}
 	if !s.IsCodex() {
 		go m.checkMode(context.WithoutCancel(ctx), s.ID, m.mode(s.Role))
