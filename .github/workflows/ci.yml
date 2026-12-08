@@ -5,8 +5,51 @@ on:
   pull_request:
 permissions:
   contents: read
+# A newer push to a PR replaces its run still going (each run checks the
+# whole PR). Every push to main runs on its own, so each one's changes are
+# built even when pushes come quickly.
+concurrency:
+  group: ci-${{ github.event_name == 'pull_request' && format('pr-{0}', github.event.pull_request.number) || github.run_id }}
+  cancel-in-progress: true
 jobs:
+  # Which parts a push or PR touched, so macOS minutes (scarce, shared with
+  # Release) go only to builds that can change: a docs-only commit runs
+  # nothing, and the iPhone app builds only when ios/ changes.
+  changes:
+    runs-on: ubuntu-latest
+    outputs:
+      go: ${{ steps.f.outputs.go }}
+      mac: ${{ steps.f.outputs.mac }}
+      ios: ${{ steps.f.outputs.ios }}
+      android: ${{ steps.f.outputs.android }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - id: f
+        env:
+          BASE: ${{ github.event_name == 'pull_request' && github.event.pull_request.base.sha || github.event.before }}
+        run: |
+          # No usable base (a new branch, a force push): build everything.
+          if [ -z "$BASE" ] || ! git cat-file -e "$BASE^{commit}" 2>/dev/null; then
+            files="ALL"
+          else
+            files=$(git diff --name-only "$BASE" "$GITHUB_SHA")
+          fi
+          echo "Changed:"; echo "$files"
+          has() { [ "$files" = ALL ] || printf '%s\n' "$files" | grep -Eq "$1"; }
+          ci='^\.github/workflows/ci\.yml$'
+          go='^(cmd/|internal/|go\.mod$|go\.sum$)'
+          out() { if has "$2"; then echo "$1=true"; else echo "$1=false"; fi >> "$GITHUB_OUTPUT"; }
+          out go "$go|^scripts/fake-agent\.sh$|$ci"
+          out mac "$go|^desktop/macos/|^assets/dmg/|^assets/icon-macos\.png$|^scripts/(package-macos|install)\.sh$|$ci"
+          out ios "^ios/|$ci"
+          out android "$go|^android/|^scripts/(android-screens|fake-agent)\.sh$|$ci"
+          cat "$GITHUB_OUTPUT"
+
   test:
+    needs: changes
+    if: needs.changes.outputs.go == 'true'
     strategy:
       matrix:
         os: [ubuntu-latest, macos-latest]
@@ -31,6 +74,8 @@ jobs:
   mac-app:
     # Builds Orbyte.dmg as a release would, including the designed install
     # window, and shows a picture of it.
+    needs: changes
+    if: needs.changes.outputs.mac == 'true'
     runs-on: macos-latest
     steps:
       - uses: actions/checkout@v4
@@ -62,6 +107,8 @@ jobs:
           ! xattr -p com.apple.quarantine /Applications/Orbyte.app 2>/dev/null
 
   android:
+    needs: changes
+    if: needs.changes.outputs.android == 'true'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -127,6 +174,8 @@ jobs:
           path: shots
 
   ios:
+    needs: changes
+    if: needs.changes.outputs.ios == 'true'
     runs-on: macos-latest
     steps:
       - uses: actions/checkout@v4
