@@ -1,0 +1,51 @@
+name: Bug report
+description: Something in Orbyte doesn't work as it should
+labels: [bug]
+body:
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened?
+      description: What you did, what you expected, and what happened instead. Screenshots help.
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: How can we reproduce it?
+      placeholder: |
+        1. Plan a Jira ticket with Core
+        2. Approve the plan
+        3. ...
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: Orbyte version
+      description: Run `orbyte version`, or see Settings › Updates.
+    validations:
+      required: true
+  - type: dropdown
+    id: platform
+    attributes:
+      label: Platform
+      options: [macOS app, Linux app (.deb), Linux (other), Browser board, iPhone app, Android app]
+    validations:
+      required: true
+  - type: dropdown
+    id: agent
+    attributes:
+      label: Coding agent
+      options: [Claude Code, Codex, Both, Not relevant]
+  - type: input
+    id: agent-version
+    attributes:
+      label: Claude Code or Codex version
+      description: "`claude --version` or `codex --version`"
+  - type: textarea
+    id: log
+    attributes:
+      label: Daemon log
+      description: The last lines of `~/.orbyte/daemon.log` around the problem. Remove anything private first.
+      render: text

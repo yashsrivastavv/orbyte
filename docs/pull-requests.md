@@ -1,0 +1,94 @@
+# Pull requests, reviews and CI
+
+How agents open PRs and MRs, and how CI failures and review comments get back to them. Back to the [README](../README.md).
+
+## Review agent and review feedback
+
+```sh
+orbyte review Forge "focus on retry limits"   # Lens reviews Forge's branch and messages Forge
+```
+
+Review findings live on the PR or MR, like a person's review: the Review agent posts each one with
+`orbyte pr comment <dev> --file <path> --line <n> "..."` (an inline comment on that line of the
+diff) and closes with `orbyte pr comment <dev> --summary "..."`. Before the Dev agent has opened its
+PR, the same commands deliver to its terminal.
+
+Comments reach the agent that owns the branch the way agent-orchestrator does it: as soon as Orbyte
+sees one (it checks every 30s), one message per comment, including mid-step (Claude Code queues it
+for the next turn). Only an agent that is waiting on you, or still starting, has comments held until
+it is free. Orbyte reads unresolved review threads and change requests on GitHub, and unresolved
+threads and plain comments on GitLab; comments in GitHub's Conversation tab are not read.
+
+Each message carries the `gh` or `glab` commands for that comment's thread. The agent makes the
+change, pushes, replies inside the thread and resolves it; a question gets an answer and stays open
+for you. A resolved thread is done. Agents post with your account, so replies by the PR's author
+inside a thread are taken as the agent's and are not forwarded (your own follow-up replies in a
+thread included; start a new comment for new feedback). Agents need `gh` and, for GitLab, `glab`
+installed and logged in (`glab auth login --hostname gitlab.yourco.com` for self-hosted GitLab).
+If the PR or MR has merge conflicts, the agent is asked to rebase.
+
+## Changes to a PR that is already open
+
+Ask for changes and include the PR or MR link (in a message to Core, `orbyte spawn`, or the ticket
+you plan), and the Dev agent continues that PR instead of starting a new one: it starts on the PR's
+branch with its earlier commits, pushes back to the same branch, and the PR updates. A second Dev
+agent on the same PR is refused (message the first one instead). A merged or closed PR, or one from
+a fork, is not continued: the agent is told why and works on a new branch.
+
+New agents otherwise start from the repository's base branch as `origin` has it (fetched first), not
+from whatever branch your checkout is on, so your own unpushed commits never end up in an agent's PR.
+
+## Pull requests, merge requests and CI
+
+Give Orbyte a token for your code host (add these to `~/.zshrc` on macOS, `~/.bashrc` on Linux):
+
+```sh
+# GitLab, self-hosted or gitlab.com (token scope: api)
+export ORBYTE_GITLAB_URL=https://gitlab.your-company.com
+export ORBYTE_GITLAB_TOKEN=glpat-...
+
+# GitHub (fine-grained token: Contents, Pull requests: read/write; Checks, Actions: read)
+export ORBYTE_GITHUB_TOKEN=github_pat_...
+```
+
+The repo's `origin` remote decides which one is used. Dev agents are told to run `orbyte pr open`
+when their tests pass; you can also run it yourself:
+
+```sh
+orbyte pr open Forge            # push orbyte/<id> and open a PR or MR, titled "PAY-142: <first commit>"
+orbyte pr open Forge --draft --base develop
+orbyte ls                       # STATUS shows ci_pending, ci_failed, pr_ready or merged; PR shows #482 or !7
+```
+
+When CI fails, the agent that owns the branch receives a message like this, once per failing commit:
+
+```
+CI is failing on your MR #7 (https://gitlab.your-company.com/pay/api/-/merge_requests/7).
+
+Failed: test:unit
+Log tail:
+--- FAIL: TestRefund (0.00s)
+    refund_test.go:42: got 33.33 want 33.34
+
+Find the cause from the log above, fix it, run the tests locally, then commit and push.
+```
+
+It is never sent to an agent that is waiting on you (a permission prompt, a question), and jobs
+marked `allow_failure` or cancelled checks do not count as failures.
+
+**Pushes refused with 403.** A Claude Code bug can make its plugin-marketplace update point your
+repository's `origin` at a marketplace repository, and every worktree shares that setting, so pushes
+go there and are refused. Orbyte checks `origin` before and after each agent starts, every 15
+seconds and before each push; when it points at one of your Claude Code marketplaces, Orbyte puts
+the last correct URL back and says so on the agent. It never changes `origin` to anything else.
+
+A repo with no pipeline at all is ready to merge once you have signed off on the Dev's work and
+nothing was pushed after your approval; with sign-off off, an open PR without CI stays "in review"
+until you merge it yourself. The PR/MR description carries the full task the agent was given.
+
+**Pull requests** in the desktop sidebar lists every PR and MR the crew opened, grouped as Ready to
+merge, Needs fixing (failing CI or conflicts), In review, Merged and Closed, with a project filter
+and a button to open it on GitHub or GitLab. The number beside it counts what is ready to merge.
+The phone app has the same list in its PRs tab.
+
+<p align="center"><img src="../assets/ui-prs.png" alt="Pull requests page grouped by Ready to merge, Needs fixing and In review" width="900"></p>

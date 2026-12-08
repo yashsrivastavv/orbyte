@@ -1,0 +1,121 @@
+# The desktop app
+
+The board, each agent's terminal and chat, and the Mac and Linux apps. Back to the [README](../README.md).
+
+## Desktop UI
+
+```sh
+orbyte ui          # opens http://127.0.0.1:7733 in your browser
+```
+
+<p align="center">
+  <img src="../assets/ui-board.png" alt="Orbyte missions board in dark theme: a Needs you list with a merge, a permission request and a plan review, then columns for Planning, Dev, QA, Review and CI, and Ready to merge" width="100%">
+</p>
+<p align="center"><sub>Screenshots use stand-in agents and a sample Jira project. <a href="../assets/ui-board-light.png">Light theme</a>.</sub></p>
+
+Everything waiting on you sits in one **Needs you** list at the top: permission requests you can allow or deny
+in place, plans to review, and PRs ready to merge. The **Light / Dark** switch at the bottom of the sidebar
+changes the theme; Orbyte follows your system setting until you pick one.
+
+Drag a Dev card onto **QA** to hand its work to a QA agent, or onto **Review & CI** to start a review
+(the same as Hand to QA and Start review in the mission's menu). If a QA or Review agent is already on
+that work, it is asked to look again rather than a second one starting (`orbyte qa Forge --new` starts
+another on purpose), and letting go of a card in its own column does nothing. QA and Review cards say
+whose work they check ("Testing Forge's work"). Finished agents can be archived, one
+at a time from the mission's menu or all at once with **Archive all** on the Done column; **Archived**
+in the sidebar lists them to restore or delete. Deleting removes an agent's history from Orbyte for
+good; its git branch stays. From the CLI: `orbyte archive`, `orbyte unarchive`, `orbyte rm
+[--rm-worktree]` and `orbyte ls --archived`.
+
+Click a card to open its mission: whose hands it is in, the pipeline from plan to merge, every hand-off and message (and who sent it), and the agent's terminal with Claude Code's chrome stripped out. When an agent needs you, the page says exactly what for, such as `Wants to use Bash: make migrate-up`, with buttons that answer Claude's permission menu. Claude finishing a turn and sitting at its prompt does not count as needing you.
+
+<p align="center">
+  <img src="../assets/ui-mission.png" alt="Mission PAY-147: Anvil's live terminal fixing a failing CI run, the pipeline and the hand-offs" width="100%">
+</p>
+
+### Terminal and Chat views
+
+Each agent's panel has two views of the same running Claude Code session. **Terminal** is the live
+screen, as in Claude Code. **Chat** reads the session's transcript and shows it like the Claude app:
+the task, every message (labelled You, Orbyte or the agent that sent it), Claude's replies, and
+each tool call as one line you can open for its output. Switching is instant and changes nothing in
+the agent; the app remembers which view you use. Pickers such as `/model` and permission menus are
+answered with the buttons under either view.
+
+<p align="center">
+  <img src="../assets/ui-chat.png" alt="Anvil's mission in the Chat view, light theme: Anvil's replies, an Orbyte message with the failing CI log, and Ran and Edited tool lines" width="100%">
+</p>
+
+### Typing to an agent
+
+The prompt under each agent's live terminal works like Claude Code's own: type a message, or a
+`/` command such as `/model` or `/compact`. While Claude has a menu open, your arrow keys, Enter,
+Esc, Tab, digits and `s` go straight to it. In Claude Code's `/model` picker, Enter also saves the
+model as your default for every new Claude Code session; press `s` to change only that agent.
+
+Enter sends, Shift+Enter starts a new line. **Esc** in an empty box interrupts a working agent, as
+in Claude Code's terminal, and a **Stop** button shows while it works; with text in the box Esc does
+nothing, so a draft is never lost. **↑** on the first line brings back what you sent that agent
+before, **↓** goes forward again to what you had typed. Paste or drop a picture to attach it.
+Tab and Shift+Tab in an empty box go to the agent (Shift+Tab switches Claude Code's permission mode;
+the Mode chip does the same).
+
+From the CLI, `orbyte spawn --model sonnet "..."` picks a model at start (`ORBYTE_MODEL` and
+`ORBYTE_MODEL_<ROLE>` set defaults), and `orbyte model Forge haiku` restarts an agent on another
+model with its conversation kept. Both use `--model`, so your own default is untouched.
+
+### Open in your editor
+
+**Open in VS Code ▾** at the top of an agent opens its worktree as a project in VS Code, Cursor,
+IntelliJ IDEA or your file manager, whichever are installed (Toolbox, snap and Homebrew installs
+included). It remembers your choice and only ever opens that agent's own folder.
+
+### Permission requests
+
+Claude Code's permission dialog appears as buttons: **Allow once**, **Allow always**, **Deny**, and
+any other option Claude Code offers under its own words. **Allow always** is remembered for the whole
+repository: every new agent there gets it, so it doesn't ask again. Settings › Agents › Allowed
+without asking lists those rules (remove one and agents ask again). Every agent may also run
+Orbyte's own read and message commands (`orbyte ls`, `send`, `history`, `peek`, `plan show`, …)
+without asking; starting, stopping or deleting agents, pushing and posting still ask. Rules your
+organisation sets in Claude Code's managed settings always win.
+
+### macOS app
+
+```sh
+desktop/macos/build.sh      # needs Xcode or its Command Line Tools
+```
+
+The script builds the app, quits it if it is open, removes any older copy (including one named
+`ORBYTE.app`), installs it in `/Applications` and opens it, so there is only ever one Orbyte in
+Spotlight and the Dock. Run it again after `git pull` to update. Add `--no-open` to install
+without opening.
+
+Orbyte.app is a native window around the board. If the daemon is not running, it starts it through
+a login shell, so your `~/.zshrc` settings (tokens, Jira, GitLab URL) apply; the daemon's log goes
+to `~/.orbyte/app-daemon.log`. Closing the window leaves the daemon and the agents running.
+The window is translucent, with macOS's sidebar material behind the sidebar, and follows the
+Light / Dark switch. With Reduce transparency on (System Settings › Accessibility › Display) it is
+solid. Drag the window by its top edge.
+
+### Linux app
+
+```sh
+orbyte install-app                # adds Orbyte to your app menu and dock (--autostart: open at login)
+orbyte app                        # or open it from the terminal
+```
+
+`orbyte app` opens the board in a window of its own, using Chrome, Chromium, Brave, Edge or Vivaldi
+in app mode with a separate profile, so it has no tabs or address bar and groups under Orbyte's icon
+(`--browser` picks one; without any of them it opens your default browser). Like the Mac app, it
+starts the daemon through your login shell when it is not running, so tokens exported in `~/.bashrc`
+or `~/.zshrc` apply; the log goes to `~/.orbyte/app-daemon.log`. `orbyte install-app --remove` takes
+it out of the menu.
+
+**Restart** in Settings restarts the daemon in place on every platform: same binary and environment,
+settings read again, agents untouched.
+
+The board updates live. Columns follow the work: Planning, Dev, QA, Review & CI, Ready to merge, Done.
+Click a card to see the agent's live terminal, message it, rename it, open its PR or MR, start a
+review, or stop it. The UI is served by the daemon on loopback only and refuses requests from other
+websites.

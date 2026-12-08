@@ -1,0 +1,74 @@
+# Core and planning
+
+Core, the agent you talk to, and how it plans tickets into Dev, QA and Review tasks. Back to the [README](../README.md).
+
+## Talking to Core
+
+<p align="center">
+  <img src="../assets/ui-core.png" alt="Core's page in the Chat view: the user asks Core to plan PAY-151, Core checks the crew with orbyte ls, starts the plan, and reports the plan, a permission request and a PR ready to merge" width="100%">
+</p>
+
+```sh
+orbyte core start                                       # or: Talk to Core in the app
+orbyte core "Plan PAY-151 in ~/code/payments-api, skip QA, start when the plan has one dev task"
+orbyte core "What is Anvil stuck on?"
+orbyte peek Core                                        # Core's latest replies
+```
+
+Core is a Claude Code agent that never writes code. It runs the crew with the same `orbyte`
+commands you have. Its chat stays a conversation with you: what changed in the crew since your
+last message (a worker needs input, fails CI, gets review comments or conflicts, finishes a turn,
+has a green PR, merges or exits, a plan is proposed or done) goes to Core along with your next
+message, and the chat shows it as one collapsed line above your words. Meanwhile Orbyte handles
+the routine reactions itself, as Agent Orchestrator does: CI failures and review comments go
+straight to the Dev agent, and once the Dev pushes fixes and finishes its turn (and you sign off on
+them), the PR goes back to its Review agent for another look. Anything that needs you reaches you as an alert and in Needs you.
+To have Core told about every change as it happens and react on its own (more tokens), turn on
+Settings › Agents › Live crew updates in Core's chat (`ORBYTE_CORE_LIVE=1`). Core does not count
+toward `ORBYTE_MAX_AGENTS`; `ORBYTE_CORE=1` starts it with the daemon.
+
+**Core remembers.** When Core restarts it resumes its last conversation, so it still knows what you
+asked and decided (`orbyte core start --fresh` starts it with none). Before starting work it checks
+whether an agent already has that ticket, branch or PR: a running one gets your request with
+`orbyte send`; for a stopped one, Core reads its conversation with `orbyte history <name>` and passes
+what it did on to the new agent. You can read any agent's conversation the same way:
+
+```sh
+orbyte history Anvil --last 20     # its task, messages, replies and the tools it ran
+```
+
+## Planning with Core
+
+<table>
+  <tr>
+    <td width="50%"><img src="../assets/ui-repo.png" alt="Plan with Core dialog: Jira ticket PAY-151, the repository picker preselecting payments-api because the ticket links to github.com/acme/payments-api"></td>
+    <td width="50%"><img src="../assets/ui-plan.png" alt="Core's plan for PAY-151: a Dev task, a QA task and a Review task, with buttons to send feedback, skip QA or review, cancel, or approve and start"></td>
+  </tr>
+  <tr>
+    <td align="center"><sub>Start a plan: the repository the ticket links to is picked for you</sub></td>
+    <td align="center"><sub>Review it: nothing starts until you approve</sub></td>
+  </tr>
+</table>
+
+```sh
+orbyte plan start --issue PAY-142            # or: orbyte plan start "describe the work"
+orbyte plan show PAY-142                     # Core's proposal: tasks, roles, order
+orbyte plan revise PAY-142 "split the migration into its own task"
+orbyte plan skip PAY-142 qa                  # leave QA out (or start with --skip qa,review)
+orbyte plan approve PAY-142                  # Core stops; Dev starts; QA and Review follow
+```
+
+A planner (a Claude Code agent told not to write code) reads the ticket and the repository, then
+submits a plan of up to 8 tasks. QA and Review are optional per mission: skip them when you start
+the plan or before you approve it. Each QA or Review task must follow a Dev task, and it checks that
+Dev task's branch. You can approve it, ask for changes, or cancel it from the CLI or from the
+Planning column in `orbyte ui`. A Dev task is done when its PR or MR is green; QA and Review tasks
+are done when they have reported to the Dev agent.
+
+**Which repository.** Every plan and agent runs in the repository you pick (`--repo`, or the
+Repository picker in the app, which lists the checkouts Orbyte has used and the ones in Settings).
+If the Jira ticket links to a GitHub or GitLab repository, the picker preselects your checkout of
+it, and Orbyte refuses to plan the ticket in a checkout of a different repository: it names the
+right checkout, or tells you to clone it first. `orbyte repos --issue KAN-1` shows the same from
+the CLI; `--force` (or "Use this repository anyway") overrides it. Core always passes `--repo`,
+and a path inside an agent's worktree resolves to the main checkout it belongs to.
