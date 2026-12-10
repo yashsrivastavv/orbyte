@@ -36,7 +36,47 @@ cleanup() {
 }
 trap cleanup EXIT
 
-fetch() { curl -fSL --retry 3 --progress-bar -o "$TMP/$1" "$BASE/$1" || die "could not download $1"; }
+# size N: bytes as "12.3 MB" or "640 KB".
+size() { awk -v b="$1" 'BEGIN { if (b >= 1048576) printf "%.1f MB", b / 1048576; else printf "%d KB", b / 1024 }'; }
+
+# remote_size URL: the file's size from the server, or nothing if it doesn't say.
+remote_size() {
+  curl -fsSLI --retry 2 --max-time 15 "$1" 2>/dev/null | tr -d '\r' |
+    awk 'tolower($1) == "content-length:" { n = $2 } END { if (n > 0) print n }'
+}
+
+# fetch NAME: download a release file. In a terminal it shows one line that
+# updates in place ("orbyte_amd64.deb  12.3 MB of 45.6 MB  27%"), instead of
+# curl's own progress bar, which breaks into many lines in some terminals.
+fetch() {
+  url="$BASE/$1" out="$TMP/$1"
+  if [ ! -t 2 ]; then
+    curl -fsSL --retry 3 -o "$out" "$url" || die "could not download $1"
+    return
+  fi
+  total=$(remote_size "$url" || true)
+  rm -f "$out.rc"
+  # The exit code goes to a file: a finished download is seen without
+  # relying on how this shell reaps background jobs. set +e: a failed curl
+  # must still write its code, or the loop below would wait forever.
+  ( set +e; curl -fsSL --retry 3 -o "$out" "$url" 2> "$out.err"; echo $? > "$out.rc" ) &
+  while [ ! -s "$out.rc" ]; do
+    have=0
+    [ -f "$out" ] && have=$(wc -c < "$out" | tr -d ' ')
+    if [ -n "$total" ]; then
+      printf '\r  %s  %s of %s  %d%%\033[K' "$1" "$(size "$have")" "$(size "$total")" $((have * 100 / total)) >&2
+    else
+      printf '\r  %s  %s\033[K' "$1" "$(size "$have")" >&2
+    fi
+    sleep 0.2
+  done
+  wait 2>/dev/null || true
+  if [ "$(cat "$out.rc")" != 0 ]; then
+    printf '\r\033[K' >&2
+    die "could not download $1: $(sed 's/^curl: ([0-9]*) //' "$out.err" | tail -1)"
+  fi
+  printf '\r  %s  %s\033[K\n' "$1" "$(size "$(wc -c < "$out" | tr -d ' ')")" >&2
+}
 
 # check NAME: compare a downloaded file with the release's SHA256SUMS.
 check() {
