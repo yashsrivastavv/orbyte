@@ -53,7 +53,9 @@ type Plan struct {
 	Summary  string `json:"summary"`
 	// Changes: what the code will do differently once the plan is done, in a
 	// few short lines (what you approve, rather than the steps).
-	Changes     []string   `json:"changes,omitempty"`
+	Changes []string `json:"changes,omitempty"`
+	// Target is the branch the plan\'s work merges into, when not the default.
+	Target      string     `json:"target,omitempty"`
 	Tasks       []PlanTask `json:"tasks"`
 	Status      PlanStatus `json:"status"`
 	Core        SessionID  `json:"core,omitempty"`

@@ -49,8 +49,10 @@ type PullRequest struct {
 	HeadSHA  string  `json:"headSha"`
 	// HeadBranch is the PR's source branch; Fork means it lives in another
 	// repository (a fork), so pushing to it from here is not possible.
-	HeadBranch string    `json:"headBranch,omitempty"`
-	Fork       bool      `json:"fork,omitempty"`
+	HeadBranch string `json:"headBranch,omitempty"`
+	Fork       bool   `json:"fork,omitempty"`
+	// BaseBranch is the branch the PR merges into (GitLab: target branch).
+	BaseBranch string    `json:"baseBranch,omitempty"`
 	CI         CIState   `json:"ci"`
 	Conflict   bool      `json:"conflict"` // cannot merge cleanly into the base branch
 	Checks     []Check   `json:"checks,omitempty"`

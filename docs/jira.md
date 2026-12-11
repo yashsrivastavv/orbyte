@@ -44,7 +44,7 @@ turns it off), the ticket and the crew stay in step:
 
 | Where | What happens |
 | --- | --- |
-| Jira gets | One Orbyte comment per ticket, edited as the work moves on instead of a new comment for each step: the status (In progress, In review, Merged), the agent and branch, a link to the PR/MR, the size of the change, the agent's summary, the approved plan and a short history. If someone deletes it, the next step posts a new one |
+| Jira gets | One short Orbyte comment per ticket, edited as the work moves on instead of a new comment for each step: the status (In progress, In review, Merged), a link to the PR/MR, the size of the change (commits, files, lines, measured against the branch the PR merges into and kept current as the agent pushes), the agent, and the first few sentences of the agent's summary with when it was written. The plan and the full history stay in Orbyte. If someone deletes the comment, the next step posts a new one |
 | Jira moves | To the status you set for each step: **When a Dev starts** (`ORBYTE_JIRA_START_STATUS`), **When a PR opens** (`ORBYTE_JIRA_REVIEW_STATUS`), **When merged** (`ORBYTE_JIRA_DONE_STATUS`). Empty leaves the status alone |
 | The agent gets | Every comment a person adds to its ticket, and the new description when the ticket is edited, typed in as a message from "Jira" as soon as it is not waiting on you |
 | You get | A notification when someone moves a ticket to a done status while an agent is still on it |

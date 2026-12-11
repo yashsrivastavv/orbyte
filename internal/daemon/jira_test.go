@@ -96,7 +96,7 @@ func TestSpawnFromJiraIssue(t *testing.T) {
 		t.Fatalf("transitions %v", ft.transitions)
 	}
 	if len(ft.comments) != 1 || !strings.Contains(ft.comments[0], "Orbyte · In progress") ||
-		!strings.Contains(ft.comments[0], "Agent: Forge (Dev agent)") || !strings.Contains(ft.comments[0], "Branch: orbyte/") {
+		!strings.Contains(ft.comments[0], "Agent: Forge (Dev agent)") || strings.Contains(ft.comments[0], "Branch:") {
 		t.Fatalf("comments %v", ft.comments)
 	}
 

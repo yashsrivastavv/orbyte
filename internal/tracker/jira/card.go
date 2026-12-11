@@ -11,12 +11,14 @@ import (
 // Card is Orbyte's single comment on a ticket, edited as the work moves on
 // instead of a new comment for every step.
 type Card struct {
-	Status  string    // "In progress", "In review", "Merged"
-	Rows    []CardRow // Agent, Branch, Merge request, Changes
-	Summary string    // what the agent changed, in its words
-	Plan    []string  // approved plan tasks
-	PlanSum string    // the plan in one line
-	History []string  // newest last: "8 Dec 13:05 · Forge started"
+	Status      string    // "In progress", "In review", "Merged"
+	Rows        []CardRow // Agent, Branch, Merge request, Changes
+	Summary     string    // what the agent changed, in its words
+	Plan        []string  // approved plan tasks
+	PlanSum     string    // the plan in one line
+	SummaryNote string    // who wrote the summary and when, shown under it
+	Updated     string    // when Orbyte last changed the card
+	History     []string  // newest last: "8 Dec 13:05 · Forge started"
 }
 
 // CardRow is one "Label: value" line; URL makes the value a link.
@@ -91,7 +93,10 @@ func (c Card) adf(expand bool) map[string]any {
 		doc = append(doc, list("bulletList", items))
 	}
 	if s := strings.TrimSpace(c.Summary); s != "" {
-		doc = append(doc, para(txt("What changed", strong)), para(lines(s)...))
+		doc = append(doc, para(txt("Summary", strong)), para(lines(s)...))
+		if c.SummaryNote != "" {
+			doc = append(doc, para(txt(c.SummaryNote, map[string]any{"type": "em"})))
+		}
 	}
 	if len(c.Plan) > 0 {
 		var items []any
@@ -103,6 +108,9 @@ func (c Card) adf(expand bool) map[string]any {
 			head = append(head, txt(": "+c.PlanSum))
 		}
 		doc = append(doc, para(head...), list("orderedList", items))
+	}
+	if c.Updated != "" {
+		doc = append(doc, para(txt("Updated by Orbyte, "+c.Updated, map[string]any{"type": "em"})))
 	}
 	if len(c.History) > 0 {
 		h := c.History
@@ -133,7 +141,7 @@ func (c Card) Text() string {
 		}
 	}
 	if s := strings.TrimSpace(c.Summary); s != "" {
-		b.WriteString("\n\nWhat changed:\n" + s)
+		b.WriteString("\n\nSummary:\n" + s)
 	}
 	for i, p := range c.Plan {
 		if i == 0 {

@@ -378,6 +378,7 @@ func runSpawn(ctx context.Context, c client.Client, args []string) error {
 	model := fs.String("model", "", "Claude model for this agent (opus, sonnet, haiku, fable or an id)")
 	force := fs.Bool("force", false, "start even if the ticket links to another repository")
 	agentCLI := fs.String("agent", "", "coding agent: claude or codex (default: the role's setting)")
+	target := fs.String("target", "", "branch the work merges into, e.g. release (default: the repository's base branch)")
 	pos, err := parseInterspersed(fs, args)
 	if err != nil {
 		return err
@@ -390,7 +391,7 @@ func runSpawn(ctx context.Context, c client.Client, args []string) error {
 	if err != nil {
 		return err
 	}
-	s, err := c.Spawn(ctx, client.SpawnRequest{Repo: abs, Prompt: prompt, Role: *role, Name: *name, Mission: *mission, Issue: *issue, Model: *model, Force: *force, Agent: *agentCLI})
+	s, err := c.Spawn(ctx, client.SpawnRequest{Repo: abs, Prompt: prompt, Role: *role, Name: *name, Mission: *mission, Issue: *issue, Model: *model, Force: *force, Agent: *agentCLI, Target: *target})
 	if err != nil {
 		return err
 	}

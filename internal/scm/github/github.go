@@ -79,6 +79,7 @@ type ghPR struct {
 		} `json:"repo"`
 	} `json:"head"`
 	Base struct {
+		Ref  string `json:"ref"`
 		Repo *struct {
 			FullName string `json:"full_name"`
 		} `json:"repo"`
@@ -90,7 +91,7 @@ type ghPR struct {
 
 func (g ghPR) domain() domain.PullRequest {
 	pr := domain.PullRequest{Provider: "github", Author: g.User.Login, Number: g.Number, URL: g.HTMLURL, Title: g.Title, Draft: g.Draft, HeadSHA: g.Head.SHA, State: domain.PROpen, CI: domain.CINone,
-		Conflict: g.MergeableState == "dirty", HeadBranch: g.Head.Ref}
+		Conflict: g.MergeableState == "dirty", HeadBranch: g.Head.Ref, BaseBranch: g.Base.Ref}
 	// A deleted fork has no head repo: treat it as a fork too.
 	pr.Fork = g.Head.Repo == nil || g.Base.Repo != nil && !strings.EqualFold(g.Head.Repo.FullName, g.Base.Repo.FullName)
 	switch {

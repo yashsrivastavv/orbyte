@@ -105,6 +105,9 @@ type SpawnRequest struct {
 	// ContinuePR is text that may link an existing pull or merge request to
 	// continue (the plan's ticket, say). Links in Prompt count too.
 	ContinuePR string
+	// Target is the branch the work merges into (default: the repository\'s
+	// base branch). New agents start from it.
+	Target string
 }
 
 // Resolve finds a session by id, or by name among sessions that are not terminated.
@@ -233,16 +236,19 @@ func (m Manager) Spawn(ctx context.Context, req SpawnRequest) (domain.Session, e
 		return domain.Session{}, fmt.Errorf("spawn %s: %s: %w", name, step, cause)
 	}
 
+	target := strings.TrimSpace(req.Target)
+	if cont != nil && cont.BaseBranch != "" {
+		target = cont.BaseBranch
+	}
+	if target == "" {
+		target = m.repoTarget(ctx, top)
+	}
 	start := req.BaseRef
 	if cont != nil {
 		start = "origin/" + cont.HeadBranch
 	}
 	if start == "" {
-		base := ""
-		if m.Settings != nil {
-			base = m.Settings.Repo(top).BaseBranch
-		}
-		start = workspace.StartPoint(ctx, top, base)
+		start = workspace.StartPoint(ctx, top, target)
 	}
 	wt, err := m.Worktrees.CreateFrom(ctx, top, string(id), start)
 	if err != nil {
@@ -250,7 +256,7 @@ func (m Manager) Spawn(ctx context.Context, req SpawnRequest) (domain.Session, e
 	}
 	base, _ := workspace.HeadCommit(ctx, wt.Path) // what its changes are measured against
 	rec, err = m.Store.Update(ctx, id, func(s *domain.Session) error {
-		s.Worktree, s.Branch, s.BaseCommit = wt.Path, wt.Branch, base
+		s.Worktree, s.Branch, s.BaseCommit, s.Target = wt.Path, wt.Branch, base, target
 		return nil
 	})
 	if err != nil {
@@ -339,6 +345,35 @@ func (m Manager) noteRemoteChanged(ctx context.Context, id domain.SessionID, top
 	m.Lifecycle.AddEvent(ctx, id, "warning", "", fmt.Sprintf(
 		"%s's git remote is not what it was when %s started: origin was %s, now %s. If you did not change it, something rewrote it (Orbyte never does). To undo: git -C %s remote set-url origin %s",
 		filepath.Base(top), last.Name, last.RemoteURL, now, shellQuote(top), shellQuote(last.RemoteURL)))
+}
+
+// TargetBranch is the branch s's work merges into: its PR's target once it
+// has one, else what it was started for, else the repository's base branch.
+// Every comparison (sign-off, PR, Review and QA) measures against this, never
+// simply the default branch: a team merging into release would otherwise
+// see every commit release has and master doesn't.
+func (m Manager) TargetBranch(ctx context.Context, s domain.Session) string {
+	switch {
+	case s.PR != nil && s.PR.BaseBranch != "":
+		return s.PR.BaseBranch
+	case s.Target != "":
+		return s.Target
+	}
+	dir := s.RepoPath
+	if dir == "" {
+		dir = s.Worktree
+	}
+	return m.repoTarget(ctx, dir)
+}
+
+// repoTarget is the repository's base branch setting, else origin's default.
+func (m Manager) repoTarget(ctx context.Context, top string) string {
+	if m.Settings != nil {
+		if b := m.Settings.Repo(top).BaseBranch; b != "" {
+			return b
+		}
+	}
+	return workspace.DefaultBranch(ctx, top)
 }
 
 func hostOf(remote string) string {
@@ -624,11 +659,8 @@ func (m Manager) OpenPR(ctx context.Context, ref string, opt PROptions) (domain.
 		return s, fmt.Errorf("%s has uncommitted changes in %s; commit them first", s.Name, s.Worktree)
 	}
 	base := strings.TrimSpace(opt.Base)
-	if base == "" && m.Settings != nil {
-		base = m.Settings.Repo(s.RepoPath).BaseBranch
-	}
 	if base == "" {
-		base = workspace.DefaultBranch(ctx, s.Worktree)
+		base = m.TargetBranch(ctx, s)
 	}
 	title := strings.TrimSpace(opt.Title)
 	if title == "" {
@@ -748,7 +780,7 @@ func (m Manager) Handoff(ctx context.Context, devRef string, role domain.Role, n
 	if role != domain.RoleQA && role != domain.RoleReview {
 		return domain.Session{}, fmt.Errorf("hand-off goes to QA or Review, not %s", role.Label())
 	}
-	base := workspace.DefaultBranch(ctx, dev.Worktree)
+	base := m.TargetBranch(ctx, dev)
 	var b strings.Builder
 	if role == domain.RoleQA {
 		fmt.Fprintf(&b, "Test the work of %s (%s agent) on branch %s.\n", dev.Name, dev.Role.Label(), dev.Branch)
@@ -967,6 +999,8 @@ Before you start work, check whether it was done or started before: run orbyte l
 ticket, branch, PR or task. If an agent has it, read its history (orbyte history <name>). If it is still running, send
 the request to that agent with orbyte send instead of starting another. If it has stopped, start a new agent and put
 what the old one did (from its history) in the new task. Tell the user which you did and why.
+Work that must merge into a branch other than the repository's default (release, a hotfix branch): add
+--target <branch> to orbyte spawn, so the agent starts from that branch and its PR goes there.
 A ticket that links a repository not on this computer: run orbyte repos clone <its address> (it reuses an
 existing checkout of it), then use the path it prints as --repo.
 Changes to a pull or merge request that is already raised: put its link in the task (orbyte spawn --repo <path>

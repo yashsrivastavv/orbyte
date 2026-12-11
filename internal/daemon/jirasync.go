@@ -15,6 +15,7 @@ import (
 
 	"github.com/yashsrivastavv/orbyte/internal/domain"
 	"github.com/yashsrivastavv/orbyte/internal/notify"
+	"github.com/yashsrivastavv/orbyte/internal/workspace"
 )
 
 // Two-way Jira sync (Settings › Jira › Keep Jira in sync, on by default).
@@ -112,9 +113,52 @@ func (s *Server) jiraSyncTick(ctx context.Context) {
 
 	s.syncOutbound(ctx, &st, all, plans, first)
 	s.syncInbound(ctx, &st, all, first)
+	s.refreshCardChanges(ctx, all)
 
 	st.Baseline = true
 	s.saveJiraSync(st)
+}
+
+// changesText is "2 commits · 4 files · +361 −2".
+func changesText(commits, files, added, deleted int) string {
+	return fmt.Sprintf("%d commit%s · %d file%s · +%d −%d", commits, plural(commits), files, plural(files), added, deleted)
+}
+
+func plural(n int) string {
+	if n == 1 {
+		return ""
+	}
+	return "s"
+}
+
+// refreshCardChanges keeps each ticket card's numbers right as the agent
+// pushes more: measured from the agent's branch against the branch its PR
+// merges into. Only cards that already exist are edited, and only when the
+// numbers changed.
+func (s *Server) refreshCardChanges(ctx context.Context, all []domain.Session) {
+	for _, x := range all {
+		if x.Role != domain.RoleDev || x.Mission == "" || x.Worktree == "" || x.Terminated || x.PR == nil || x.PR.State != domain.PROpen {
+			continue
+		}
+		ch, err := workspace.ChangesTo(ctx, x.Worktree, s.Sessions.TargetBranch(ctx, x), "")
+		if err != nil || len(ch.Commits) == 0 {
+			continue
+		}
+		files := len(ch.Files)
+		if files == 60 { // the list is capped; count them all
+			if n, err := workspace.ChangedFileCount(ctx, x.Worktree, s.Sessions.TargetBranch(ctx, x)); err == nil {
+				files = n
+			}
+		}
+		text := changesText(len(ch.Commits)+ch.More, files, ch.Added, ch.Deleted)
+		s.cards.mu.Lock()
+		c := s.loadCards()[x.Mission]
+		stale := c != nil && c.CommentID != "" && c.Changes != text
+		s.cards.mu.Unlock()
+		if stale {
+			s.updateCard(ctx, x.Mission, "", func(c *cardState) { c.Changes = text })
+		}
+	}
 }
 
 // syncOutbound comments approved plans and merges on their tickets.
@@ -289,9 +333,9 @@ func (s *Server) jiraOnSignOff(ctx context.Context, x domain.Session, so *domain
 		return
 	}
 	s.updateCard(ctx, x.Mission, "You approved "+x.Name+"'s changes", func(c *cardState) {
-		c.Changes = fmt.Sprintf("%d commits · %d files · +%d −%d", len(so.Commits), len(so.Files), so.Added, so.Deleted)
+		c.Changes = changesText(len(so.Commits)+so.More, len(so.Files), so.Added, so.Deleted)
 		if sum := strings.TrimSpace(so.Summary); sum != "" {
-			c.Summary = sum
+			c.Summary, c.SummaryAt = sum, time.Now().Format("2 Jan 15:04")
 		}
 		if c.Agent == "" {
 			c.Agent = x.Name + " (Dev agent)"

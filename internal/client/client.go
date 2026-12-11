@@ -103,6 +103,7 @@ type SpawnRequest struct {
 	Mission string `json:"mission,omitempty"`
 	From    string `json:"from,omitempty"`
 	Force   bool   `json:"force,omitempty"`
+	Target  string `json:"target,omitempty"`
 	Model   string `json:"model,omitempty"` // who started it; set from ORBYTE_AGENT_NAME inside a crew session
 	Issue   string `json:"issue,omitempty"` // Jira key; the daemon builds the prompt
 	Agent   string `json:"agent,omitempty"` // claude or codex; empty uses Settings

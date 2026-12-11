@@ -323,8 +323,8 @@ func (s *Server) Handler() http.Handler {
 	})
 	mux.HandleFunc("POST /api/v1/sessions", func(w http.ResponseWriter, r *http.Request) {
 		var req struct {
-			Repo, Prompt, Role, Name, Mission, Issue, From, Model, Agent string
-			Force                                                        bool
+			Repo, Prompt, Role, Name, Mission, Issue, From, Model, Agent, Target string
+			Force                                                                bool
 		}
 		if err := decode(r, &req); err != nil {
 			writeErr(w, err)
@@ -355,7 +355,7 @@ func (s *Server) Handler() http.Handler {
 			writeErr(w, errors.New("a task or a Jira issue is required"))
 			return
 		}
-		x, err := s.Sessions.Spawn(r.Context(), session.SpawnRequest{RepoPath: req.Repo, Prompt: req.Prompt, Role: req.Role, Name: req.Name, Mission: req.Mission, By: sender(req.From), Model: req.Model, Agent: req.Agent, Again: req.Force})
+		x, err := s.Sessions.Spawn(r.Context(), session.SpawnRequest{RepoPath: req.Repo, Prompt: req.Prompt, Role: req.Role, Name: req.Name, Mission: req.Mission, By: sender(req.From), Model: req.Model, Agent: req.Agent, Again: req.Force, Target: req.Target})
 		if err != nil {
 			writeErr(w, err)
 			return

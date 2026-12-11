@@ -120,7 +120,10 @@ type Session struct {
 	Branch   string    `json:"branch"`
 	// PushTo is the branch on origin this agent's work goes to, when it is
 	// not Branch: an existing pull request's branch the agent continues.
-	PushTo     string    `json:"pushTo,omitempty"`
+	PushTo string `json:"pushTo,omitempty"`
+	// Target is the branch this work merges into (release, main, …), set
+	// when the agent starts. Its PR\'s own target wins once it has a PR.
+	Target     string    `json:"target,omitempty"`
 	Worktree   string    `json:"worktree"`
 	Runtime    string    `json:"runtime"` // tmux session name
 	Activity   Activity  `json:"activity"`

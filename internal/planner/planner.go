@@ -289,6 +289,7 @@ Write the plan as JSON to %s, exactly in this shape:
 {
   "summary": "one or two sentences: what will change and why",
   "changes": ["what the code will do differently, one short line each, at most 6, e.g. 'Payout webhooks ignore a delivery id they have seen'"],
+  "target": "the branch this work merges into, only if the ticket or the team says so (e.g. release); otherwise leave it out",
   "tasks": [
     {"id": "t1", "role": "dev", "title": "short title", "prompt": "full instructions", "dependsOn": []},
     {"id": "t2", "role": "qa", "title": "short title", "prompt": "what to test", "dependsOn": ["t1"]}
@@ -305,6 +306,7 @@ approve it, or send you feedback to revise the plan and submit again.`, key, tic
 type submission struct {
 	Summary string            `json:"summary"`
 	Changes []string          `json:"changes"`
+	Target  string            `json:"target"`
 	Tasks   []domain.PlanTask `json:"tasks"`
 }
 
@@ -340,6 +342,9 @@ func (m Manager) Submit(ctx context.Context, coreID domain.SessionID, raw []byte
 		}
 		now := time.Now()
 		p.Summary, p.Tasks, p.Status, p.ProposedAt, p.UpdatedAt = strings.TrimSpace(sub.Summary), sub.Tasks, domain.PlanProposed, &now, now
+		if t := strings.TrimSpace(sub.Target); t != "" && !strings.ContainsAny(t, " \t\n~^:?*[\\") && !strings.HasPrefix(t, "-") {
+			p.Target = t
+		}
 		p.Changes = nil
 		for _, c := range sub.Changes {
 			if c = strings.TrimSpace(c); c != "" && len(p.Changes) < 8 {
@@ -587,7 +592,7 @@ func (m Manager) startTask(ctx context.Context, p domain.Plan, t domain.PlanTask
 			}
 		}
 		prompt := fmt.Sprintf("Mission %s, task %s: %s\n\n%s\n\nContext from the ticket:\n%s", p.Key, t.ID, t.Title, t.Prompt, p.Ticket)
-		return m.Sessions.Spawn(ctx, session.SpawnRequest{RepoPath: p.RepoPath, Role: string(domain.RoleDev), Mission: p.Key, Prompt: prompt, BaseRef: base, By: "Plan " + p.Key, ContinuePR: p.Ticket})
+		return m.Sessions.Spawn(ctx, session.SpawnRequest{RepoPath: p.RepoPath, Role: string(domain.RoleDev), Mission: p.Key, Prompt: prompt, BaseRef: base, By: "Plan " + p.Key, ContinuePR: p.Ticket, Target: p.Target})
 	}
 	dep := p.Task(domain.DevDependency(p.Tasks, t))
 	if dep == nil || dep.Session == "" {

@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"regexp"
 	"strings"
 	"sync"
 	"time"
@@ -29,6 +30,8 @@ type cardState struct {
 	PRURL     string   `json:"prUrl,omitempty"`
 	Changes   string   `json:"changes,omitempty"`
 	Summary   string   `json:"summary,omitempty"`
+	SummaryAt string   `json:"summaryAt,omitempty"`
+	Updated   string   `json:"updated,omitempty"`
 	Plan      []string `json:"plan,omitempty"`
 	PlanSum   string   `json:"planSum,omitempty"`
 	History   []string `json:"history,omitempty"`
@@ -45,22 +48,80 @@ type cardPoster interface {
 	EditCard(ctx context.Context, key, id string, c jira.Card) error
 }
 
+// card is what Jira shows: a short summary of the change, nothing more.
+// The plan, branch and history stay in Orbyte, where they are complete.
 func (c *cardState) card() jira.Card {
-	out := jira.Card{Status: c.Status, Summary: clip(c.Summary, 700), Plan: c.Plan, PlanSum: clip(c.PlanSum, 200), History: c.History}
+	out := jira.Card{Status: c.Status, Summary: shortSummary(c.Summary), Updated: c.Updated}
+	if out.Summary != "" && c.SummaryAt != "" {
+		out.SummaryNote = "written by " + firstWord(c.Agent) + " at sign-off, " + c.SummaryAt
+	}
 	add := func(label, text, url string) {
 		if text != "" {
 			out.Rows = append(out.Rows, jira.CardRow{Label: label, Text: text, URL: url})
 		}
 	}
-	add("Agent", c.Agent, "")
-	add("Branch", c.Branch, "")
 	label := "Pull request"
 	if len(c.PRText) > 0 && c.PRText[0] == '!' {
 		label = "Merge request"
 	}
 	add(label, c.PRText, c.PRURL)
 	add("Changes", c.Changes, "")
+	add("Agent", c.Agent, "")
 	return out
+}
+
+func firstWord(s string) string {
+	if f := strings.Fields(s); len(f) > 0 {
+		return f[0]
+	}
+	return "the agent"
+}
+
+var listItem = regexp.MustCompile(`^(?:[-*•]|\d+[.)])\s+(.*)$`)
+
+// shortSummary is the first few sentences of the agent's summary, at most
+// about 320 characters and always ending at a sentence, without markdown
+// lists, headings or code: Jira gets the gist, never a cut-off wall of text.
+func shortSummary(s string) string {
+	// First paragraph of prose; if the summary is only a list, its first items.
+	var prose, items []string
+	for _, line := range strings.Split(s, "\n") {
+		line = strings.TrimSpace(line)
+		if line == "" {
+			if len(prose) > 0 {
+				break
+			}
+			continue
+		}
+		if strings.HasPrefix(line, "```") || strings.HasPrefix(line, "#") || strings.HasPrefix(line, "|") {
+			continue
+		}
+		md := strings.NewReplacer("**", "", "`", "")
+		if m := listItem.FindStringSubmatch(line); m != nil {
+			if len(items) < 4 {
+				items = append(items, strings.TrimRight(md.Replace(m[1]), ".;"))
+			}
+			continue
+		}
+		prose = append(prose, md.Replace(strings.TrimLeft(line, "> ")))
+	}
+	text := strings.Join(prose, " ")
+	if text == "" && len(items) > 0 {
+		text = strings.Join(items, "; ") + "."
+	}
+	const max = 320
+	if len([]rune(text)) <= max {
+		return text
+	}
+	r := []rune(text)[:max]
+	cut := string(r)
+	if i := strings.LastIndexAny(cut, ".!?"); i > 80 {
+		return cut[:i+1]
+	}
+	if i := strings.LastIndex(cut, " "); i > 0 {
+		cut = cut[:i]
+	}
+	return cut + "…"
 }
 
 func (s *Server) cardsPath() string {
@@ -118,6 +179,7 @@ func (s *Server) updateCard(ctx context.Context, key, event string, change func(
 		all[key] = c
 	}
 	change(c)
+	c.Updated = time.Now().Format("2 Jan 15:04")
 	if event != "" {
 		c.History = append(c.History, time.Now().Format("2 Jan 15:04")+" · "+event)
 		if len(c.History) > 20 {

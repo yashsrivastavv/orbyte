@@ -36,7 +36,11 @@ func (s *Server) signOffs(ctx context.Context, all []domain.Session) {
 		if (head == x.ApprovedHead && !dirty) || (x.SignOff != nil && x.SignOff.Head == head) {
 			continue
 		}
-		ch, err := workspace.BranchChanges(ctx, x.Worktree, x.BaseCommit)
+		since := ""
+		if x.PushTo != "" {
+			since = x.BaseCommit // continuing an existing PR: what this agent added
+		}
+		ch, err := workspace.ChangesTo(ctx, x.Worktree, s.Sessions.TargetBranch(ctx, x), since)
 		if err != nil || (len(ch.Commits) == 0 && len(ch.Files) == 0) {
 			continue // nothing done yet
 		}

@@ -27,6 +27,15 @@ thread included; start a new comment for new feedback). Agents need `gh` and, fo
 installed and logged in (`glab auth login --hostname gitlab.yourco.com` for self-hosted GitLab).
 If the PR or MR has merge conflicts, the agent is asked to rebase.
 
+## Which branch the work merges into
+
+Every agent knows the branch its work merges into: the target of its PR or MR once it has one;
+before that, `--target <branch>` on `orbyte spawn` (or a plan's target), the repository's base branch
+in Settings, or the default branch. New agents start from it, PRs open against it, and every
+comparison (the sign-off, the Jira card, the diff QA and Review are told to read) measures the work
+against where the branch left it. A team that merges into `release` while `master` lags behind sees
+only the agent's own commits, not everything `release` has that `master` doesn't.
+
 ## Changes to a PR that is already open
 
 Ask for changes and include the PR or MR link (in a message to Core, `orbyte spawn`, or the ticket

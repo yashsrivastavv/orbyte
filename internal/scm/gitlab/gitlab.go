@@ -67,6 +67,7 @@ type glMR struct {
 	HasConflicts bool   `json:"has_conflicts"`
 	SHA          string `json:"sha"`
 	SourceBranch string `json:"source_branch"`
+	TargetBranch string `json:"target_branch"`
 	SourceProj   int64  `json:"source_project_id"`
 	TargetProj   int64  `json:"target_project_id"`
 	Author       struct {
@@ -123,7 +124,7 @@ func (p *Provider) Observe(ctx context.Context, r scm.Repo, iid int) (domain.Pul
 	}
 	pr := domain.PullRequest{Provider: "gitlab", Author: mr.Author.Username, Number: mr.IID, URL: mr.WebURL, Title: mr.Title,
 		Draft: mr.Draft || mr.WIP, HeadSHA: mr.SHA, State: domain.PROpen, CI: domain.CINone, ObservedAt: time.Now(),
-		Conflict: mr.HasConflicts, HeadBranch: mr.SourceBranch, Fork: mr.SourceProj != mr.TargetProj}
+		Conflict: mr.HasConflicts, HeadBranch: mr.SourceBranch, BaseBranch: mr.TargetBranch, Fork: mr.SourceProj != mr.TargetProj}
 	switch mr.State {
 	case "merged":
 		pr.State = domain.PRMerged

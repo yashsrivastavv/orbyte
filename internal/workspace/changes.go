@@ -2,6 +2,7 @@ package workspace
 
 import (
 	"context"
+	"fmt"
 	"strconv"
 	"strings"
 )
@@ -26,6 +27,49 @@ type Changes struct {
 }
 
 const maxCommits, maxFiles = 30, 60
+
+// ChangesTo summarises the work on HEAD in dir that target (a branch name)
+// does not have: everything since HEAD left origin/<target> (or the local
+// <target>), so a branch rebased onto another one is still measured right.
+// since, when set and on HEAD's history after that point, narrows it to the
+// work since that commit (an agent continuing an existing PR).
+func ChangesTo(ctx context.Context, dir, target, since string) (Changes, error) {
+	base := ""
+	for _, ref := range []string{"origin/" + target, target} {
+		if target == "" {
+			break
+		}
+		if mb, err := git(ctx, dir, "merge-base", "HEAD", ref); err == nil {
+			base = mb
+			break
+		}
+	}
+	if since != "" && base != "" {
+		if _, err := git(ctx, dir, "merge-base", "--is-ancestor", base, since); err == nil {
+			if _, err := git(ctx, dir, "merge-base", "--is-ancestor", since, "HEAD"); err == nil {
+				base = since
+			}
+		}
+	}
+	if base == "" {
+		base = since
+	}
+	return BranchChanges(ctx, dir, base)
+}
+
+// ChangedFileCount is how many files differ between HEAD and where it left
+// target (no cap).
+func ChangedFileCount(ctx context.Context, dir, target string) (int, error) {
+	for _, ref := range []string{"origin/" + target, target} {
+		if out, err := git(ctx, dir, "diff", "--name-only", ref+"...HEAD"); err == nil {
+			if out == "" {
+				return 0, nil
+			}
+			return len(strings.Split(out, "\n")), nil
+		}
+	}
+	return 0, fmt.Errorf("no %s branch", target)
+}
 
 // BranchChanges summarises HEAD in dir against base (a commit or ref). With
 // no base it uses where HEAD left origin's default branch.
