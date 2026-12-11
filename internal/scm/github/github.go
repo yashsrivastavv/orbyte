@@ -302,3 +302,20 @@ func (p *Provider) Comment(ctx context.Context, r scm.Repo, pr domain.PullReques
 	}
 	return p.c.JSON(ctx, "POST", p.repoURL(r, fmt.Sprintf("/issues/%d/comments", pr.Number)), map[string]string{"body": body}, nil)
 }
+
+// ResolveThread marks a pull request review thread resolved.
+func (p *Provider) ResolveThread(ctx context.Context, _ scm.Repo, _ domain.PullRequest, thread string) error {
+	var res struct {
+		Errors []struct {
+			Message string `json:"message"`
+		} `json:"errors"`
+	}
+	const q = `mutation($id: ID!) { resolveReviewThread(input: {threadId: $id}) { thread { isResolved } } }`
+	if err := p.graphql(ctx, q, map[string]any{"id": thread}, &res); err != nil {
+		return err
+	}
+	if len(res.Errors) > 0 {
+		return fmt.Errorf("github graphql: %s", res.Errors[0].Message)
+	}
+	return nil
+}

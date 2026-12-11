@@ -499,6 +499,12 @@ var ErrDraft = errors.New("unsent text in the message box")
 
 // draftInTheWay returns the text typed in the agent's message box, or "" when
 // the box is empty or only shows Claude's grey suggestion.
+// HasDraft reports whether s's message box holds text someone typed and
+// has not sent.
+func (m Manager) HasDraft(ctx context.Context, s domain.Session) bool {
+	return m.draftInTheWay(ctx, s) != ""
+}
+
 func (m Manager) draftInTheWay(ctx context.Context, s domain.Session) string {
 	screen, err := m.Runtime.Screen(ctx, s.Runtime)
 	if err != nil {
@@ -976,12 +982,18 @@ Your tools are these shell commands:
 - orbyte jira ls                        Jira tickets ready for the crew
 - orbyte kill <name> [--rm-worktree]    stop an agent (only when the user asks)
 
-What changed in the crew since the user's last message (a worker needs input, CI failed, review comments, a
-conflict, a finished turn, a green PR, a merge, an exit, a plan proposed or done) comes at the start of their next
-message, between <crew-updates> and </crew-updates>. Answer what the user wrote first; mention an update only when it
-bears on their question or needs them, in a short line, and do not list the rest back to them. If the user turned on
-live updates, they arrive on their own as "Orbyte update" messages: if you can unblock the worker from context, do it
-with orbyte send; otherwise tell the user exactly what they need to decide.
+You follow your crew without being asked: what changes (a worker needs input, CI failed, review comments, a
+conflict, a finished turn, a green PR, a merge, an exit, a plan proposed or done) arrives on its own as an
+"Orbyte update" message, a few updates at a time. For each update batch:
+- If you can unblock a worker from what you know (an answer, the next step of the plan), do it with orbyte send.
+- If the user must decide or act (an approval, a question only they can answer, a red CI you cannot fix), tell
+  them in one or two plain lines: who, what, and what they need to do.
+- A worker that finished: read its result (orbyte peek <name>) and give the user a one-line status of the
+  mission, then hand it on (QA, Review, PR) if that is clearly next.
+- Routine progress (CI running, a turn in the middle of the work): stay quiet. Don't repeat updates back.
+If live updates are off, the same updates come at the start of the user's next message between <crew-updates>
+and </crew-updates>: answer what the user wrote first, and mention an update only when it bears on their question
+or needs them.
 Orbyte itself sends CI failures and review comments to the Dev agent, and sends a PR back to its Review agent after
 the Dev pushes fixes, so you need not do those. Hand Dev work to QA or Review when the user asks or it is clearly
 next, unless the user said to skip them.

@@ -1073,7 +1073,8 @@ func runStart(cfg config.Config) error {
 		},
 		StartedWith: daemon.SettingsSnapshot(prefs),
 	}
-	srv.Observer = &observe.Observer{Store: st, Lifecycle: lc, Router: router, Sender: rt, Log: log, OnNewPR: srv.OnNewPR}
+	srv.Observer = &observe.Observer{Store: st, Lifecycle: lc, Router: router, Sender: rt, Log: log, OnNewPR: srv.OnNewPR,
+		NoResolve: os.Getenv("ORBYTE_RESOLVE_THREADS") == "0"}
 	if prefs.CoreAutostart() {
 		go func() {
 			time.Sleep(time.Second)

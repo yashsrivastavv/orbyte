@@ -16,15 +16,21 @@ orbyte peek Core                                        # Core's latest replies
 ```
 
 Core is a Claude Code agent that never writes code. It runs the crew with the same `orbyte`
-commands you have. Its chat stays a conversation with you: what changed in the crew since your
-last message (a worker needs input, fails CI, gets review comments or conflicts, finishes a turn,
-has a green PR, merges or exits, a plan is proposed or done) goes to Core along with your next
-message, and the chat shows it as one collapsed line above your words. Meanwhile Orbyte handles
-the routine reactions itself, as Agent Orchestrator does: CI failures and review comments go
-straight to the Dev agent, and once the Dev pushes fixes and finishes its turn (and you sign off on
-them), the PR goes back to its Review agent for another look. Anything that needs you reaches you as an alert and in Needs you.
-To have Core told about every change as it happens and react on its own (more tokens), turn on
-Settings › Agents › Live crew updates in Core's chat (`ORBYTE_CORE_LIVE=1`). Core does not count
+commands you have.
+
+**Core follows its crew.** You don't have to ask Core how the workers are doing. Every change
+(a worker needs input, fails CI, gets review comments or conflicts, finishes a turn, has a green
+PR, merges or exits, a plan is proposed or done) is typed into Core's chat on its own. Routine
+changes are gathered for about 20 seconds and arrive as one batch. A worker that is blocked on a
+question goes through at once. Nothing is typed while you have unsent text in Core's box. Core
+unblocks what it can, tells you in a line or two what needs your decision, and stays quiet about
+routine progress.
+Meanwhile Orbyte handles the routine reactions itself, as Agent Orchestrator does: CI failures and
+review comments go straight to the Dev agent, and once the Dev pushes fixes and finishes its turn
+(and you sign off on them), the PR goes back to its Review agent for another look. Anything that
+needs you reaches you as an alert and in Needs you.
+To save tokens, turn off Settings › Agents › Core follows the crew (`ORBYTE_CORE_LIVE=0`): changes
+then go to Core along with your next message, shown as one collapsed line above your words. Core does not count
 toward `ORBYTE_MAX_AGENTS`; `ORBYTE_CORE=1` starts it with the daemon.
 
 **Core remembers.** When Core restarts it resumes its last conversation, so it still knows what you

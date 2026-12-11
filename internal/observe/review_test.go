@@ -17,10 +17,23 @@ import (
 type reviewHost struct {
 	fakeHost
 	comments []domain.ReviewComment
+	resolved []string
 }
 
 func (f *reviewHost) ReviewComments(context.Context, scm.Repo, int) ([]domain.ReviewComment, error) {
 	return f.comments, nil
+}
+
+func (f *reviewHost) ResolveThread(_ context.Context, _ scm.Repo, _ domain.PullRequest, thread string) error {
+	f.resolved = append(f.resolved, thread)
+	var open []domain.ReviewComment
+	for _, c := range f.comments {
+		if c.Thread != thread {
+			open = append(open, c)
+		}
+	}
+	f.comments = open
+	return nil
 }
 
 func TestReviewCommentsAndConflicts(t *testing.T) {
@@ -124,11 +137,58 @@ func TestAuthorRepliesDroppedAndDelivery(t *testing.T) {
 	_, _ = lc.ApplyHook(ctx, "m-1", domain.ActivityActive, "")
 	o.Tick(ctx)
 	if len(sender.sent) != 1 || !strings.Contains(sender.sent[0], "what is this file?") || strings.Contains(sender.sent[0], "renders") ||
-		!strings.Contains(sender.sent[0], `threadId: "T1"`) {
+		!strings.Contains(sender.sent[0], "Orbyte resolves the thread") {
 		t.Fatalf("want only the root comment, with its thread: %v", sender.sent)
 	}
 	o.Tick(ctx)
 	if len(sender.sent) != 1 {
 		t.Fatal("sent twice")
+	}
+}
+
+func TestAnsweredThreadsResolved(t *testing.T) {
+	ctx := context.Background()
+	st, _ := store.OpenFile(filepath.Join(t.TempDir(), "s.json"))
+	lc := lifecycle.Manager{Store: st}
+	pr := domain.PullRequest{Provider: "gitlab", Author: "bot", Number: 4, State: domain.PROpen, HeadSHA: "a1", CI: domain.CIPassing}
+	_ = st.Create(ctx, domain.Session{ID: "m-2", Name: "Forge", Branch: "orbyte/m-2", Runtime: "orbyte-m-2",
+		RemoteURL: "git@gitlab.acme.io:acme/api.git", Activity: domain.ActivityActive, PR: &pr})
+	host := &reviewHost{comments: []domain.ReviewComment{
+		{ID: "n1", Author: "rev", Body: "rename this", Thread: "D1"},
+		{ID: "n2", Author: "rev", Body: "add a test", Thread: "D2"},
+		{ID: "n3", Author: "someone", Body: "drive-by", Thread: "D3"},
+	}}
+	host.pr = &pr
+	sender := &fakeSender{}
+	o := &Observer{Store: st, Lifecycle: lc, Router: scm.Router{Providers: []scm.Provider{host}}, Sender: sender,
+		Log: slog.New(slog.NewTextHandler(io.Discard, nil))}
+	o.Tick(ctx)
+	if len(sender.sent) != 3 || len(host.resolved) != 0 {
+		t.Fatalf("sent %d, resolved %v", len(sender.sent), host.resolved)
+	}
+	// The agent answers D1 only; a reviewer answers D3 (not the agent's reply).
+	host.comments = append(host.comments,
+		domain.ReviewComment{ID: "n4", Author: "bot", Body: "Renamed.", Thread: "D1", InReply: true},
+		domain.ReviewComment{ID: "n5", Author: "rev", Body: "+1", Thread: "D3", InReply: true})
+	o.Tick(ctx)
+	if len(host.resolved) != 1 || host.resolved[0] != "D1" {
+		t.Fatalf("resolved %v, want [D1]", host.resolved)
+	}
+	if len(sender.sent) != 4 || !strings.Contains(sender.sent[3], "+1") {
+		t.Fatalf("the reviewer's new reply should still reach the agent: %v", sender.sent)
+	}
+	// A thread answered by the agent and then reopened by the reviewer stays open.
+	host.comments = append(host.comments,
+		domain.ReviewComment{ID: "n6", Author: "bot", Body: "Added.", Thread: "D2", InReply: true},
+		domain.ReviewComment{ID: "n7", Author: "rev", Body: "not quite", Thread: "D2", InReply: true})
+	o.Tick(ctx)
+	if len(host.resolved) != 1 {
+		t.Fatalf("a thread with the reviewer's last word must stay open: %v", host.resolved)
+	}
+	o.NoResolve = true
+	host.comments = append(host.comments, domain.ReviewComment{ID: "n8", Author: "bot", Body: "Fixed now.", Thread: "D2", InReply: true})
+	o.Tick(ctx)
+	if len(host.resolved) != 1 {
+		t.Fatal("NoResolve must leave threads open")
 	}
 }

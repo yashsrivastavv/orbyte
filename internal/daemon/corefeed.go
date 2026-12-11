@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"strings"
 	"sync"
+	"time"
 
 	"github.com/yashsrivastavv/orbyte/internal/domain"
 )
@@ -17,7 +18,13 @@ type coreFeed struct {
 	workers map[domain.SessionID]workerSnap
 	plans   map[string]domain.PlanStatus
 	pending []string
+	since   time.Time // when the oldest pending update arrived
+	urgent  bool      // a pending update needs the user or Core now
 }
+
+// coreBatch is how long updates gather before Core hears them together, so
+// a burst of changes is one message (and one Core turn), not one each.
+const coreBatch = 20 * time.Second
 
 type workerSnap struct {
 	status domain.Status
@@ -59,7 +66,7 @@ func (f *coreFeed) events(sessions []domain.Session, plans []domain.Plan) []stri
 		if now.status != prev.status {
 			switch now.status {
 			case domain.StatusNeedsInput:
-				out = append(out, who+" is waiting for input. Read it with: orbyte peek "+s.Name)
+				out = append(out, urgentMark+who+" is waiting for input. Read it with: orbyte peek "+s.Name)
 			case domain.StatusCIFailed:
 				out = append(out, who+": CI failed on "+pr+"; the failing log was sent to "+s.Name+".")
 			case domain.StatusConflict:
@@ -103,6 +110,10 @@ func (f *coreFeed) events(sessions []domain.Session, plans []domain.Plan) []stri
 	return out
 }
 
+// urgentMark starts an update that should reach Core without waiting for
+// the batch (removed before Core sees it).
+const urgentMark = "!"
+
 func mission(s domain.Session) string {
 	if s.Mission == "" {
 		return ""
@@ -119,18 +130,35 @@ func (s *Server) feedCore(ctx context.Context) {
 	plans, _ := s.Sessions.Store.ListPlans(ctx)
 	ev := s.feed.events(all, plans)
 	s.feed.mu.Lock()
+	if len(s.feed.pending) == 0 && len(ev) > 0 {
+		s.feed.since = time.Now()
+	}
+	for i, e := range ev {
+		if strings.HasPrefix(e, urgentMark) {
+			s.feed.urgent = true
+			ev[i] = strings.TrimPrefix(e, urgentMark)
+		}
+	}
 	s.feed.pending = append(s.feed.pending, ev...)
 	if n := len(s.feed.pending); n > maxPending {
 		s.feed.pending = append([]string{fmt.Sprintf("(%d older updates dropped)", n-maxPending)}, s.feed.pending[n-maxPending:]...)
 	}
 	pending := s.feed.pending
+	batch := s.CoreBatch
+	if batch <= 0 {
+		batch = coreBatch
+	}
+	due := s.feed.urgent || time.Since(s.feed.since) >= batch
 	s.feed.mu.Unlock()
-	if len(pending) == 0 || !s.coreLive() {
-		return // held for your next message to Core (withCrewUpdates)
+	if len(pending) == 0 || !s.coreLive() || !due {
+		return // held for the batch, or for your next message to Core (withCrewUpdates)
 	}
 	core, ok := s.Sessions.ResidentCore(ctx)
 	if !ok || core.Activity.NeedsInput() || core.Activity == domain.ActivityStarting {
 		return // keep them until Core can read them
+	}
+	if s.Sessions.HasDraft(ctx, core) {
+		return // you are typing to Core: never join an update onto your words
 	}
 	msg := "Orbyte update:\n- " + strings.Join(pending, "\n- ")
 	if err := s.Sessions.Runtime.Send(ctx, core.Runtime, msg); err != nil {
@@ -140,6 +168,8 @@ func (s *Server) feedCore(ctx context.Context) {
 	s.Sessions.Lifecycle.AddEvent(ctx, core.ID, "message", "Orbyte", strings.Join(pending, " · "))
 	s.feed.mu.Lock()
 	s.feed.pending = s.feed.pending[len(pending):]
+	s.feed.urgent = false
+	s.feed.since = time.Now()
 	s.feed.mu.Unlock()
 }
 

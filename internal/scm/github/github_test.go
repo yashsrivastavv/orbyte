@@ -146,3 +146,20 @@ func TestThreadRepliesAreMarked(t *testing.T) {
 		t.Fatalf("the author's reply in the thread should be dropped: %+v", kept)
 	}
 }
+
+func TestResolveThread(t *testing.T) {
+	var body string
+	ts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		b, _ := io.ReadAll(r.Body)
+		body = r.URL.Path + " " + string(b)
+		_, _ = w.Write([]byte(`{"data":{}}`))
+	}))
+	defer ts.Close()
+	p, _ := New(Config{APIURL: ts.URL, Token: "x"}, ts.Client())
+	if err := p.ResolveThread(context.Background(), scm.Repo{}, domain.PullRequest{}, "PRRT_1"); err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(body, "resolveReviewThread") || !strings.Contains(body, `"id":"PRRT_1"`) {
+		t.Fatal(body)
+	}
+}

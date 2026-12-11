@@ -35,7 +35,7 @@ func TestResidentCoreWatchesTheCrew(t *testing.T) {
 	rt := tmux.Runtime{Socket: fmt.Sprintf("orbyte-core-%d", time.Now().UnixNano())}
 	t.Cleanup(func() { exec.Command("tmux", "-L", rt.Socket, "kill-server").Run() })
 	lc := lifecycle.Manager{Store: st}
-	srv := &daemon.Server{Log: slog.New(slog.NewTextHandler(io.Discard, nil)), CoreLive: true, Sessions: session.Manager{Store: st, Lifecycle: lc,
+	srv := &daemon.Server{Log: slog.New(slog.NewTextHandler(io.Discard, nil)), CoreLive: true, CoreBatch: time.Nanosecond, Sessions: session.Manager{Store: st, Lifecycle: lc,
 		Worktrees: workspace.Manager{Root: filepath.Join(data, "wt")}, Runtime: rt, MaxLive: 1,
 		Agent: claudecode.Adapter{Command: []string{"sh", "-c", "cat"}}, OrbyteBin: "/x/orbyte"}}
 	ts := httptest.NewServer(srv.Handler())
@@ -85,6 +85,23 @@ func TestResidentCoreWatchesTheCrew(t *testing.T) {
 	lc.ApplyActivity(ctx, core.ID, domain.ActivityIdle)
 	srv.Reap(ctx)
 	waitScreen(t, rt, core.Runtime, "Forge (Dev, PAY-9) finished its turn")
+
+	// Routine updates gather for the batch; one that needs someone goes at
+	// once, and takes the gathered ones with it.
+	srv.CoreBatch = time.Hour
+	before, _ := rt.Capture(ctx, core.Runtime)
+	lc.ApplyActivity(ctx, forge.ID, domain.ActivityActive)
+	lc.ApplyActivity(ctx, forge.ID, domain.ActivityIdle) // routine: a finished turn
+	srv.Reap(ctx)
+	time.Sleep(300 * time.Millisecond)
+	if after, _ := rt.Capture(ctx, core.Runtime); strings.Count(after, "Orbyte update:") != strings.Count(before, "Orbyte update:") {
+		t.Fatal("a routine update did not wait for the batch")
+	}
+	lc.ApplyActivity(ctx, forge.ID, domain.ActivityActive)
+	lc.ApplyActivity(ctx, forge.ID, domain.ActivityBlocked) // needs someone
+	srv.Reap(ctx)
+	screen = waitScreen(t, rt, core.Runtime, "finished its turn and is idle. Check with: orbyte peek Forge\n- Forge (Dev, PAY-9) is waiting")
+	_ = screen
 }
 
 func waitScreen(t *testing.T, rt tmux.Runtime, name, want string) string {

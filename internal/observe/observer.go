@@ -36,6 +36,8 @@ type Observer struct {
 	MaxChecks int
 	// OnNewPR runs once when a session's PR is first seen (e.g. comment on Jira).
 	OnNewPR func(ctx context.Context, s domain.Session, pr domain.PullRequest)
+	// NoResolve leaves answered review threads open (ORBYTE_RESOLVE_THREADS=0).
+	NoResolve bool
 
 	mu    sync.Mutex
 	watch map[domain.SessionID]Watch
@@ -185,11 +187,34 @@ func (o *Observer) reactReviews(ctx context.Context, s domain.Session, prov scm.
 	if err != nil {
 		return err
 	}
-	comments = domain.WithoutAuthorReplies(comments, pr.Author)
 	seen := map[string]bool{}
 	for _, id := range s.SeenComments {
 		seen[id] = true
 	}
+	// A thread Orbyte sent the agent, now answered in its thread by the
+	// agent: resolve it, so the PR shows what is still open.
+	if res, ok := prov.(scm.Resolver); ok && !o.NoResolve {
+		resolved := map[string]bool{}
+		for _, t := range domain.AnsweredThreads(comments, pr.Author, seen) {
+			if err := res.ResolveThread(ctx, repo, pr, t); err != nil {
+				o.Log.Warn("resolve review thread", "session", s.ID, "pr", pr.URL, "thread", t, "err", err)
+				continue
+			}
+			resolved[t] = true
+			o.Log.Info("resolved review thread", "session", s.ID, "name", s.Name, "pr", pr.URL, "thread", t)
+		}
+		if len(resolved) > 0 {
+			var open []domain.ReviewComment
+			for _, c := range comments {
+				if !resolved[c.Thread] {
+					open = append(open, c)
+				}
+			}
+			comments = open
+			o.Lifecycle.AddEvent(ctx, s.ID, "review", "", fmt.Sprintf("Resolved %d answered review thread(s) on %s #%d", len(resolved), kindOf(pr), pr.Number))
+		}
+	}
+	comments = domain.WithoutAuthorReplies(comments, pr.Author)
 	var fresh []domain.ReviewComment
 	for _, c := range comments {
 		if !seen[c.ID] {
@@ -317,11 +342,11 @@ func FormatReview(pr domain.PullRequest, repo scm.Repo, c domain.ReviewComment) 
 	case pr.Provider == "gitlab" && c.Thread != "":
 		project := url.PathEscape(repo.Path)
 		fmt.Fprintf(&b, ":\n  glab api --method POST \"projects/%s/merge_requests/%d/discussions/%s/notes\" -f body='<what you changed, or your answer>'\n", project, pr.Number, c.Thread)
-		fmt.Fprintf(&b, "and, once it is fixed, resolve the thread:\n  glab api --method PUT \"projects/%s/merge_requests/%d/discussions/%s?resolved=true\"\n", project, pr.Number, c.Thread)
+		b.WriteString("Orbyte resolves the thread once you have answered in it.\n")
 	case strings.HasPrefix(c.ID, "comment-"):
 		fmt.Fprintf(&b, ":\n  gh api repos/%s/pulls/%d/comments/%s/replies -f body='<what you changed, or your answer>'\n", repo.Path, pr.Number, strings.TrimPrefix(c.ID, "comment-"))
 		if c.Thread != "" {
-			fmt.Fprintf(&b, "and, once it is fixed, resolve the thread:\n  gh api graphql -f query='mutation { resolveReviewThread(input: {threadId: \"%s\"}) { thread { isResolved } } }'\n", c.Thread)
+			b.WriteString("Orbyte resolves the thread once you have answered in it.\n")
 		}
 	default:
 		fmt.Fprintf(&b, " with a comment on the %s:\n  gh pr comment %d --body '<what you changed>'\n", kindOf(pr), pr.Number)

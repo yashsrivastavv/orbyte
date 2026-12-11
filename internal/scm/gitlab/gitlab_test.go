@@ -112,3 +112,17 @@ func TestReviewDiscussions(t *testing.T) {
 		t.Fatalf("got %+v %v", got, err)
 	}
 }
+
+func TestResolveThread(t *testing.T) {
+	var got string
+	ts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		got = r.Method + " " + r.URL.RequestURI()
+		_, _ = w.Write([]byte(`{}`))
+	}))
+	defer ts.Close()
+	p, _ := New(Config{BaseURL: ts.URL, Token: "t"}, ts.Client())
+	err := p.ResolveThread(context.Background(), scm.Repo{Host: "h", Path: "acme/api"}, domain.PullRequest{Number: 7}, "abc123")
+	if err != nil || got != "PUT /api/v4/projects/acme%2Fapi/merge_requests/7/discussions/abc123?resolved=true" {
+		t.Fatalf("%v %q", err, got)
+	}
+}

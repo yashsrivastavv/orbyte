@@ -163,6 +163,39 @@ func (c ReviewComment) Text() string {
 // agent-orchestrator does. Agents post with the author's account, so such a
 // reply is the agent answering feedback, not feedback for it. A thread the
 // author starts is kept: that is the author reviewing their own PR.
+// AnsweredThreads are the open threads whose latest comment is a reply by
+// author (the PR's author: the agent's account), among threads whose first
+// comment's ID is in sent. cs is in the host's order, oldest first.
+func AnsweredThreads(cs []ReviewComment, author string, sent map[string]bool) []string {
+	author = strings.ToLower(strings.TrimPrefix(strings.TrimSpace(author), "@"))
+	if author == "" {
+		return nil
+	}
+	last := map[string]ReviewComment{}
+	ours := map[string]bool{}
+	var order []string
+	for _, c := range cs {
+		if c.Thread == "" {
+			continue
+		}
+		if _, seen := last[c.Thread]; !seen {
+			order = append(order, c.Thread)
+		}
+		last[c.Thread] = c
+		if sent[c.ID] {
+			ours[c.Thread] = true
+		}
+	}
+	var out []string
+	for _, t := range order {
+		c := last[t]
+		if ours[t] && c.InReply && strings.EqualFold(strings.TrimPrefix(c.Author, "@"), author) {
+			out = append(out, t)
+		}
+	}
+	return out
+}
+
 func WithoutAuthorReplies(cs []ReviewComment, author string) []ReviewComment {
 	author = strings.ToLower(strings.TrimPrefix(strings.TrimSpace(author), "@"))
 	if author == "" {

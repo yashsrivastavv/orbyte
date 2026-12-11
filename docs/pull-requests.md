@@ -20,8 +20,10 @@ it is free. Orbyte reads unresolved review threads and change requests on GitHub
 threads and plain comments on GitLab; comments in GitHub's Conversation tab are not read.
 
 Each message carries the `gh` or `glab` commands for that comment's thread. The agent makes the
-change, pushes, replies inside the thread and resolves it; a question gets an answer and stays open
-for you. A resolved thread is done. Agents post with your account, so replies by the PR's author
+change, pushes and replies inside the thread. Once the agent's reply is the last word in a thread,
+Orbyte resolves it on GitHub and GitLab, so the PR shows only what is still open. If the reviewer
+writes again in the thread before that, it stays open and the new reply goes to the agent
+(`ORBYTE_RESOLVE_THREADS=0` leaves every thread for you to resolve). A resolved thread is done. Agents post with your account, so replies by the PR's author
 inside a thread are taken as the agent's and are not forwarded (your own follow-up replies in a
 thread included; start a new comment for new feedback). Agents need `gh` and, for GitLab, `glab`
 installed and logged in (`glab auth login --hostname gitlab.yourco.com` for self-hosted GitLab).

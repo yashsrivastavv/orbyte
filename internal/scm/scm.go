@@ -54,6 +54,12 @@ type Provider interface {
 	Comment(ctx context.Context, repo Repo, pr domain.PullRequest, path string, line int, body string) error
 }
 
+// Resolver is a provider that can mark a review thread (GitHub) or
+// discussion (GitLab) resolved.
+type Resolver interface {
+	ResolveThread(ctx context.Context, repo Repo, pr domain.PullRequest, thread string) error
+}
+
 // ParseRemote turns a git remote URL into a Repo. It accepts
 // git@host:group/repo.git, ssh://git@host[:port]/group/repo.git and
 // https://host/group/sub/repo(.git).

@@ -475,14 +475,15 @@ func (st *Store) CoreAutostart() bool {
 	return f.CoreAutostart != nil && *f.CoreAutostart
 }
 
-// CoreLive reports whether crew updates are typed into Core's chat as they
-// happen (off by default: they come with your next message to Core).
+// CoreLive reports whether Core hears crew updates as they happen, so it
+// follows its agents without being asked (on by default; off: they come
+// with your next message to Core).
 func (st *Store) CoreLive() bool {
 	if v, ok := st.env("coreLive"); ok {
 		return v == "1" || strings.EqualFold(v, "true")
 	}
 	f := st.File()
-	return f.CoreLive != nil && *f.CoreLive
+	return f.CoreLive == nil || *f.CoreLive
 }
 
 // SignOff reports whether a finished Dev's changes wait for your approval

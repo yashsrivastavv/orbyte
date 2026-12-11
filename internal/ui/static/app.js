@@ -2084,7 +2084,7 @@ function renderSettings(savedNote) {
     row("s-signoff", "Approve Dev work before QA and Review", "When a Dev agent finishes, you see its summary, commits and files and approve them before QA or Review starts, or send it back with notes.", toggle("s-signoff", f.signOff ?? v.effective.signOff, (x) => { f.signOff = x; }), "signOff", true),
     row("s-review", "Review every new PR", "Start a Review agent when a Dev agent opens a pull request.", toggle("s-review", f.autoReview ?? v.effective.autoReview, (x) => { f.autoReview = x; }), "autoReview", true),
     row("s-core", "Start Core with Orbyte", "Core starts when the daemon starts. Takes effect on restart.", toggle("s-core", f.coreAutostart ?? v.effective.coreAutostart, (x) => { f.coreAutostart = x; }), "coreAutostart", true),
-    row("s-core-live", "Live crew updates in Core's chat", "Off: Core hears what changed in the crew with your next message, so its chat stays yours. On: Orbyte types each update into Core's chat as it happens, and Core reacts on its own (uses more tokens).", toggle("s-core-live", f.coreLive ?? v.effective.coreLive, (x) => { f.coreLive = x; }), "coreLive", true));
+    row("s-core-live", "Core follows the crew", "On: Core hears what its agents do as it happens (a few updates at a time), answers what it can, and tells you what needs you, without being asked. Off: it hears with your next message, which uses fewer tokens.", toggle("s-core-live", f.coreLive ?? v.effective.coreLive, (x) => { f.coreLive = x; }), "coreLive", true));
 
   const repoRows = (v.repos || []).map((path) => {
     const r = Object.assign({ baseBranch: "", skipQA: false, skipReview: false }, f.repos[path] || {});

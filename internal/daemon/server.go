@@ -139,6 +139,9 @@ type Server struct {
 	// CoreLive types crew updates into Core's chat as they happen; Settings,
 	// when set, takes its place. Off: they come with your next message.
 	CoreLive bool
+	// CoreBatch is how long crew updates gather before Core hears them
+	// (0: 20 seconds). Updates that need someone go at once.
+	CoreBatch time.Duration
 
 	Tracker     Tracker // nil when Jira is not configured
 	TrackerErr  error   // why Tracker is nil

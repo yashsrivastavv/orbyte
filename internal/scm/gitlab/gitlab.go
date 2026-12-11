@@ -247,3 +247,8 @@ func (p *Provider) Comment(ctx context.Context, r scm.Repo, pr domain.PullReques
 	}
 	return p.c.JSON(ctx, "POST", p.project(r, fmt.Sprintf("/merge_requests/%d/discussions", pr.Number)), map[string]string{"body": body}, nil)
 }
+
+// ResolveThread marks an MR discussion resolved.
+func (p *Provider) ResolveThread(ctx context.Context, r scm.Repo, pr domain.PullRequest, thread string) error {
+	return p.c.JSON(ctx, "PUT", p.project(r, fmt.Sprintf("/merge_requests/%d/discussions/%s?resolved=true", pr.Number, url.PathEscape(thread))), nil, nil)
+}
