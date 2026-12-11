@@ -660,20 +660,81 @@ function repoPicker(id, issueInput) {
   };
 }
 
+// pictureField: pictures attached before an agent exists (the notes of
+// Plan with Core). Each is saved to the daemon as soon as it is added, and
+// names() lists the saved ones. Paste and drop work on the given text box.
+function pictureField(textbox) {
+  let pics = [];
+  const strip = h("div", { class: "prompt-images" });
+  const file = h("input", { type: "file", accept: "image/png,image/jpeg,image/gif,image/webp", multiple: true, hidden: true });
+  const draw = () => {
+    strip.hidden = !pics.length;
+    strip.replaceChildren(...pics.map((p) => h("div", { class: "thumb" + (p.up ? " up" : "") },
+      p.url ? h("img", { src: p.url, alt: "", onclick: () => showPicture(p.url) }) : h("span", { class: "thumb-wait" }, "…"),
+      h("button", { type: "button", "aria-label": "Remove picture", onclick: () => { pics = pics.filter((x) => x !== p); draw(); } }, "×"))));
+  };
+  const add = async (body, preview) => {
+    const p = { url: preview || "", up: true };
+    pics.push(p); draw();
+    try {
+      const res = await api("POST", "/api/v1/images", body);
+      p.name = res.name; p.up = false;
+      if (!p.url) p.url = "/api/v1/images/" + res.name;
+    } catch (e) { pics = pics.filter((x) => x !== p); flash(e.message, true); }
+    draw();
+  };
+  const addFile = async (f) => {
+    if (!f || !/^image\/(png|jpeg|gif|webp)$/.test(f.type)) { flash("Attach a PNG, JPEG, GIF or WebP picture", true); return; }
+    if (f.size > 10 * 1024 * 1024) { flash("That picture is over 10 MB", true); return; }
+    const data = await readAsDataURL(f);
+    add({ data }, data);
+  };
+  file.addEventListener("change", () => { [...file.files].forEach(addFile); file.value = ""; });
+  textbox.addEventListener("paste", (e) => {
+    const cd = e.clipboardData;
+    if (!cd) return;
+    const files = [...(cd.files || [])].filter((f) => f.type.startsWith("image/"));
+    if (files.length) { e.preventDefault(); files.forEach(addFile); return; }
+    const text = cd.getData("text/uri-list") || cd.getData("text/plain");
+    const paths = imagePathsIn(text);
+    if (paths.length && paths.length === String(text).split(/\r?\n/).filter((l) => l.trim()).length) {
+      e.preventDefault(); paths.forEach((path) => add({ path }));
+    }
+  });
+  textbox.addEventListener("dragover", (e) => { if ([...(e.dataTransfer.items || [])].some((i) => i.kind === "file")) { e.preventDefault(); textbox.classList.add("drop-over"); } });
+  textbox.addEventListener("dragleave", () => textbox.classList.remove("drop-over"));
+  textbox.addEventListener("drop", (e) => {
+    const files = [...(e.dataTransfer.files || [])].filter((f) => f.type.startsWith("image/"));
+    textbox.classList.remove("drop-over");
+    if (files.length) { e.preventDefault(); files.forEach(addFile); }
+  });
+  draw();
+  const button = h("button", { type: "button", class: "btn pic-add", onclick: () => file.click() },
+    h("span", { class: "ed-ico", "aria-hidden": "true" }, strokeIcon(EDITOR_ICON.picture, 14)), "Add picture");
+  return {
+    el: h("div", { class: "pic-field" }, strip, h("div", { class: "row" }, button, h("small", { class: "meta" }, "or paste / drop a screenshot into the notes")), file),
+    names: () => pics.filter((p) => p.name).map((p) => p.name),
+    busy: () => pics.some((p) => p.up),
+  };
+}
+
 function planStartDialog(issueKey) {
   const issue = h("input", { id: "p-issue", value: issueKey || "", placeholder: info.jira ? "PAY-142" : "Jira not configured", disabled: !info.jira });
   const repo = repoPicker("p-repo", issue);
   const task = h("textarea", { id: "p-task", placeholder: "Describe the work, or add notes for a Jira ticket" });
+  const pics = pictureField(task);
   const noQA = h("input", { id: "p-noqa", type: "checkbox" });
   const noReview = h("input", { id: "p-noreview", type: "checkbox" });
   modal("Plan with Core", [
     h("p", { class: "meta" }, "A planner reads the ticket and the code, then proposes tasks for Dev, QA and Review. Nothing starts until you approve."),
-    field("p-issue", "Jira ticket", issue), field("p-repo", "Repository", repo.el), field("p-task", "Task or notes", task),
+    field("p-issue", "Jira ticket", issue), field("p-repo", "Repository", repo.el), field("p-task", "Task or notes", task), pics.el,
     h("div", { class: "row" }, h("label", { class: "row", for: "p-noqa" }, noQA, "Skip QA"), h("label", { class: "row", for: "p-noreview" }, noReview, "Skip review")),
   ], "Start planning", async () => {
     const skip = [noQA.checked ? "qa" : "", noReview.checked ? "review" : ""].filter(Boolean);
-    const body = { repo: repo.value(), issue: issue.value.trim(), prompt: task.value.trim(), skip, force: repo.force() };
+    if (pics.busy()) throw new Error("A picture is still being saved; try again in a moment.");
+    const body = { repo: repo.value(), issue: issue.value.trim(), prompt: task.value.trim(), skip, force: repo.force(), images: pics.names() };
     if (!body.repo) throw new Error("Choose the repository.");
+    if (!body.issue && !body.prompt && body.images.length) body.prompt = "See the attached pictures.";
     if (!body.issue && !body.prompt) throw new Error("Enter a Jira ticket or describe the work.");
     let p;
     try { p = await api("POST", "/api/v1/plans", body); } catch (err) { throw repo.mismatch(err); }
@@ -1371,7 +1432,8 @@ function imagesOf(text, id, count) {
   if (!names.length && !count) return null;
   const imgs = names.map((n) => {
     const url = `/api/v1/sessions/${id}/images/${n}`;
-    return h("a", { href: url, target: "_blank", rel: "noopener" }, h("img", { src: url, alt: "Picture sent to the agent", loading: "lazy" }));
+    return h("a", { href: url, class: "c-pic", onclick: (e) => { e.preventDefault(); showPicture(url); } },
+      h("img", { src: url, alt: "Picture sent to the agent", loading: "lazy" }));
   });
   if (!names.length && count) imgs.push(h("span", { class: "c-imgnote" }, count === 1 ? "1 picture" : count + " pictures"));
   return h("div", { class: "c-images" }, ...imgs);
@@ -1616,7 +1678,7 @@ $("m-cancel").addEventListener("click", closeModal);
 $("d-close").addEventListener("click", closeDrawer);
 document.addEventListener("keydown", (e) => {
   if (e.key !== "Escape") return;
-  if (!$("modal").hidden) closeModal(); else if ($("d-more").open) $("d-more").open = false; else if (openId) closeDrawer(); else if (!$("settings").hidden && e.target.tagName !== "INPUT" && e.target.tagName !== "SELECT") closeSettings();
+  if (!$("modal").hidden) closeModal(); else if (document.querySelector("details.menu[open]")) document.querySelectorAll("details.menu[open]").forEach((m) => { m.open = false; }); else if (openId) closeDrawer(); else if (!$("settings").hidden && e.target.tagName !== "INPUT" && e.target.tagName !== "SELECT") closeSettings();
   else if (!$("prs").hidden && e.target.tagName !== "SELECT") { showPage("board"); render(); }
   else if (!$("usage").hidden) { showPage("board"); render(); }
 });
@@ -1668,6 +1730,7 @@ async function openSettings(page) {
     renderSettings();
     // Look for a release now if the last look is old, without holding up the page.
     if (updData && updData.check) refreshUpdate("stale");
+    refreshClaudeCode(false);
   } catch (e) {
     $("settings").replaceChildren(h("div", { class: "set-wrap" }, h("h1", {}, "Settings"), h("p", { class: "bad-tx" }, e.message)));
   }
@@ -1818,30 +1881,127 @@ function updatePill() {
   pill.hidden = !show;
   if (show) $("upd-pill-t").textContent = u.state === "downloading" || u.state === "installing" ? "Updating…" : "Update to " + u.latest;
 }
-// ---- Open an agent's folder in an editor (VS Code, Cursor, IntelliJ, Files).
+// ---- Open an agent's folder in an app (Files, Terminal, VS Code, IntelliJ…).
 let editorList = null;
 function lastEditor() { try { return localStorage.getItem("orbyte.editor") || ""; } catch { return ""; } }
 async function loadEditors() {
   try { editorList = await api("GET", "/api/v1/editors"); } catch { editorList = []; }
 }
+// Generic icons (no product logos): a folder, a terminal, and a code mark
+// tinted per editor.
+const EDITOR_ICON = {
+  files: [["path", { d: "M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z" }]],
+  terminal: [["rect", { x: 3, y: 4, width: 18, height: 16, rx: 2 }], ["path", { d: "m7 9 3 3-3 3M13 15h4" }]],
+  copy: [["rect", { x: 8, y: 8, width: 12, height: 12, rx: 2 }], ["path", { d: "M16 8V6a2 2 0 0 0-2-2H6a2 2 0 0 0-2 2v8a2 2 0 0 0 2 2h2" }]],
+  code: [["path", { d: "m8 8-4 4 4 4M16 8l4 4-4 4M13.5 6l-3 12" }]],
+  picture: [["rect", { x: 3, y: 3, width: 18, height: 18, rx: 2 }], ["circle", { cx: 9, cy: 9, r: 2 }], ["path", { d: "m21 15-5-5L5 21" }]],
+};
+const EDITOR_TINT = { vscode: "#3b8eea", cursor: "#9aa0a6", intellij: "#e5487b", antigravity: "#7c6cf0", windsurf: "#22b3a6", zed: "#f0a830", files: "#5b9bd5", terminal: "#8a8f98" };
+// strokeIcon builds a line icon from [tag, attributes] shapes, with DOM calls only.
+function strokeIcon(shapes, size) {
+  const NS = "http://www.w3.org/2000/svg";
+  const svg = document.createElementNS(NS, "svg");
+  for (const [k, v] of Object.entries({ width: size, height: size, viewBox: "0 0 24 24", fill: "none", stroke: "currentColor",
+    "stroke-width": 2, "stroke-linecap": "round", "stroke-linejoin": "round", "aria-hidden": "true" })) svg.setAttribute(k, v);
+  for (const [tag, attrs] of shapes) {
+    const el = document.createElementNS(NS, tag);
+    for (const [k, v] of Object.entries(attrs)) el.setAttribute(k, v);
+    svg.append(el);
+  }
+  return svg;
+}
+function editorIcon(id, size) {
+  return h("span", { class: "ed-ico", "aria-hidden": "true", style: "color:" + (EDITOR_TINT[id] || "var(--mu)") },
+    strokeIcon(EDITOR_ICON[id] || EDITOR_ICON.code, size || 16));
+}
+
+async function openIn(s, e) {
+  try { localStorage.setItem("orbyte.editor", e.id); } catch { /* private mode */ }
+  try {
+    await api("POST", `/api/v1/sessions/${s.id}/open`, { editor: e.id });
+    flash("Opened " + s.name + "'s folder in " + e.label);
+  } catch (err) { flash(err.message, true); }
+  drawEditors(s);
+}
+
 function drawEditors(s) {
   const box = $("d-open");
   if (!editorList) { loadEditors().then(() => { if (openId === s.id) drawEditors(s); }); return; }
-  box.hidden = !editorList.length || !s.worktree;
+  // Core works in no code folder of its own, so there is nothing to open.
+  box.hidden = s.role === "core" || s.resident || !s.worktree;
   if (box.hidden) return;
+  const menu = box.querySelector("details");
   const last = editorList.find((e) => e.id === lastEditor()) || editorList[0];
-  box.querySelector("summary").textContent = "Open in " + last.label;
-  const items = [last, ...editorList.filter((e) => e !== last)].map((e) =>
-    h("button", { type: "button", onclick: async () => {
-      box.open = false;
-      try { localStorage.setItem("orbyte.editor", e.id); } catch { /* private mode */ }
-      try {
-        await api("POST", `/api/v1/sessions/${s.id}/open`, { editor: e.id });
-        flash("Opened " + s.name + "'s folder in " + e.label);
-      } catch (err) { flash(err.message, true); }
-      drawEditors(s);
-    } }, e.label));
+  const main = $("d-open-main");
+  if (last) {
+    main.replaceChildren(editorIcon(last.id));
+    main.title = "Open in " + last.label;
+    main.setAttribute("aria-label", "Open in " + last.label);
+    main.onclick = () => openIn(s, last);
+  } else {
+    main.replaceChildren(editorIcon("copy"));
+    main.title = "Copy path";
+    main.onclick = () => copyText(s.worktree, "Path");
+  }
+  const items = editorList.map((e) =>
+    h("button", { type: "button", class: e === last ? "on" : "", onclick: () => { menu.open = false; openIn(s, e); } }, editorIcon(e.id), e.label));
+  if (items.length) items.push(h("div", { class: "menu-sep", role: "separator" }));
+  items.push(h("button", { type: "button", title: s.worktree, onclick: () => { menu.open = false; copyText(s.worktree, "Path"); } }, editorIcon("copy"), "Copy path"));
   $("d-editors").replaceChildren(...items);
+}
+
+// ---- Claude Code updates: a card when a newer version is out.
+let ccData = null, ccTimer = null;
+function ccDismissed(v) { try { return localStorage.getItem("orbyte.ccSkip") === v; } catch { return false; } }
+async function refreshClaudeCode(force) {
+  try { ccData = await api("GET", "/api/v1/claude-code" + (force ? "?refresh=1" : "")); } catch { return; }
+  drawClaudeCode();
+  clearTimeout(ccTimer);
+  if (ccData.state === "updating") ccTimer = setTimeout(() => refreshClaudeCode(false), 1500);
+}
+async function updateClaudeCode() {
+  try { ccData = await api("POST", "/api/v1/claude-code/update"); } catch (e) { flash(e.message, true); return; }
+  drawClaudeCode();
+  ccTimer = setTimeout(() => refreshClaudeCode(false), 1500);
+}
+function ccRow() {
+  const c = ccData;
+  if (!c) return null;
+  const busy = c.state === "updating";
+  let status;
+  if (busy) status = "Updating…";
+  else if (c.state === "failed") status = "Update failed: " + c.message;
+  else if (!c.installed) status = "Claude Code was not found on this computer.";
+  else if (c.available) status = "Claude Code " + c.latest + " is available.";
+  else if (c.state === "updated") status = c.message;
+  else if (c.checkError) status = "Could not check for updates: " + c.checkError;
+  else status = "You have the latest version.";
+  const check = h("button", { class: "btn", type: "button", disabled: busy, onclick: () => refreshClaudeCode(true) }, "Check now");
+  const upd = c.installed ? h("button", { class: "btn" + (c.available ? " btn-p" : ""), type: "button", disabled: busy, onclick: updateClaudeCode }, busy ? "Updating…" : "Update") : null;
+  return h("div", { class: "set-row", id: "s-cc" },
+    h("div", { class: "lbl" }, h("label", {}, "Claude Code " + (c.installed || "")),
+      h("span", { class: "meta " + (c.state === "failed" || (c.checkError && !c.available) ? "bad-tx" : "") }, status),
+      h("span", { class: "meta" }, "Runs claude update. Running agents keep their version until you restart them; new agents get the new one.")),
+    h("div", { class: "ctl inline upd-btns" }, check, upd));
+}
+function drawClaudeCode() {
+  const c = ccData, card = $("cc-card");
+  const show = !!c && (c.state === "updating" || c.state === "failed" || (c.available && !ccDismissed(c.latest)));
+  card.hidden = !show;
+  if (show) {
+    const busy = c.state === "updating";
+    card.replaceChildren(
+      h("div", { class: "cc-head" },
+        h("strong", {}, c.state === "failed" ? "Claude Code update failed" : "Claude Code update"),
+        busy ? null : h("button", { class: "icon-x", type: "button", "aria-label": "Hide until the next version", title: "Hide until the next version",
+          onclick: () => { try { localStorage.setItem("orbyte.ccSkip", c.latest); } catch { /* private mode */ } drawClaudeCode(); } }, "×")),
+      h("span", { class: "mono meta cc-ver" }, c.state === "failed" ? c.message : "v" + c.installed + " → v" + c.latest),
+      h("button", { class: "btn btn-p", type: "button", disabled: busy, onclick: updateClaudeCode }, busy ? "Updating…" : c.state === "failed" ? "Retry" : "Update"));
+  }
+  if (c && c.state === "updated" && c.message && drawClaudeCode.last !== c.message) { flash(c.message); }
+  if (c) drawClaudeCode.last = c.message;
+  const sec = $("s-cc");
+  if (sec) sec.replaceWith(ccRow());
 }
 
 async function refreshUpdate(force) {
@@ -1912,7 +2072,7 @@ function updatesSection(f, row, toggle) {
   }
   return h("section", { class: "set-sec", id: "s-upd", "aria-labelledby": "s-upd-h" },
     h("header", {}, h("h2", { id: "s-upd-h" }, "Updates"), h("span", { class: "meta" }, "New versions install from here, without downloading anything yourself.")),
-    ...rows);
+    ...rows, ccRow());
 }
 
 function phoneSection(f, row, text, conn) {
@@ -2377,7 +2537,9 @@ $("nav-usage").addEventListener("click", openUsage);
 $("theme-light").addEventListener("click", () => setTheme("light"));
 $("theme-dark").addEventListener("click", () => setTheme("dark"));
 setTheme(document.documentElement.getAttribute("data-theme") === "light" ? "light" : "dark");
-document.addEventListener("click", (e) => { const m = $("d-more"); if (m.open && !m.contains(e.target)) m.open = false; });
+document.addEventListener("click", (e) => {
+  for (const m of document.querySelectorAll("details.menu[open]")) if (!m.contains(e.target)) m.open = false;
+});
 $("v-term").addEventListener("click", () => setView("terminal"));
 $("v-chat").addEventListener("click", () => setView("chat"));
 
@@ -2392,11 +2554,58 @@ function growMsg() {
   t.style.height = Math.min(t.scrollHeight, 200) + "px";
 }
 
+// showPicture opens a picture over the app, fitted to the window. Opening it
+// as a page would replace the app in the desktop window, which has no Back.
+// Esc, the close button or a click outside the picture closes it.
+function showPicture(url, alt) {
+  closePicture();
+  const box = h("div", { class: "lightbox", id: "lightbox", role: "dialog", "aria-modal": "true", "aria-label": "Picture",
+    onclick: (e) => { if (e.target === box) closePicture(); } },
+  h("div", { class: "lb-bar" },
+    h("button", { type: "button", class: "lb-btn lb-close", "aria-label": "Close", title: "Close (Esc)", onclick: closePicture }, "✕")),
+  h("img", { src: url, alt: alt || "Picture" }));
+  document.body.append(box);
+  box.querySelector(".lb-close").focus();
+}
+
+// copyText puts text on the clipboard, with a fallback for windows where
+// the async clipboard is not allowed.
+async function copyText(text, what) {
+  try {
+    await navigator.clipboard.writeText(text);
+  } catch {
+    const t = h("textarea", { style: "position:fixed;opacity:0" });
+    t.value = text;
+    document.body.append(t);
+    t.select();
+    try { document.execCommand("copy"); } finally { t.remove(); }
+  }
+  flash((what || "Text") + " copied");
+}
+
+function closePicture() {
+  const box = document.getElementById("lightbox");
+  if (box) box.remove();
+}
+
+document.addEventListener("keydown", (e) => {
+  if (e.key === "Escape" && document.getElementById("lightbox")) { e.preventDefault(); e.stopImmediatePropagation(); closePicture(); }
+}, true);
+
+// No link may take the whole app to a picture: any link to one opens in
+// the viewer instead.
+document.addEventListener("click", (e) => {
+  const a = e.target.closest && e.target.closest("a[href]");
+  if (!a || e.defaultPrevented) return;
+  const href = a.getAttribute("href");
+  if (/\/images\/[^/]+$|\.(png|jpe?g|gif|webp)(\?|$)/i.test(href)) { e.preventDefault(); showPicture(href); }
+});
+
 function drawImages() {
   const box = $("d-images");
   box.hidden = !images.length;
   box.replaceChildren(...images.map((im) => h("div", { class: "thumb" + (im.up ? " up" : ""), title: im.path || "Saving…" },
-    im.url ? h("img", { src: im.url, alt: "" }) : h("span", { class: "thumb-wait" }, "…"),
+    im.url ? h("img", { src: im.url, alt: "", onclick: () => showPicture(im.url) }) : h("span", { class: "thumb-wait" }, "…"),
     h("button", { type: "button", "aria-label": "Remove picture", onclick: () => { images = images.filter((x) => x !== im); drawImages(); } }, "×"))));
 }
 
@@ -2669,6 +2878,8 @@ showPage("board");
   // just read the daemon's answer (a local call) every two minutes.
   refreshUpdate("stale");
   setInterval(() => refreshUpdate(false), 2 * 60 * 1000);
+  refreshClaudeCode(false);
+  setInterval(() => refreshClaudeCode(false), 30 * 60 * 1000);
 })();
 
 $("upd-pill").addEventListener("click", async () => {

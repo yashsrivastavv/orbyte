@@ -142,6 +142,9 @@ type Server struct {
 	// CoreBatch is how long crew updates gather before Core hears them
 	// (0: 20 seconds). Updates that need someone go at once.
 	CoreBatch time.Duration
+	// ClaudeUpdates checks and installs Claude Code updates (set in tests).
+	ClaudeUpdates *claudeUpdater
+	ccOnce        sync.Once
 
 	Tracker     Tracker // nil when Jira is not configured
 	TrackerErr  error   // why Tracker is nil
@@ -624,6 +627,8 @@ func (s *Server) Handler() http.Handler {
 	s.updateRoutes(mux)
 	s.usageRoutes(mux)
 	s.imageRoutes(mux)
+	s.draftImageRoutes(mux)
+	s.claudeUpdateRoutes(mux)
 	s.pickerRoutes(mux)
 	s.editorRoutes(mux)
 	s.approvalRoutes(mux)

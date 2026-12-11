@@ -30,6 +30,8 @@ func TestOpenInEditor(t *testing.T) {
 	os.MkdirAll(bin, 0o755)
 	got := filepath.Join(dir, "opened.txt")
 	os.WriteFile(filepath.Join(bin, "code"), []byte("#!/bin/sh\necho \"$@\" > "+got+"\n"), 0o755)
+	term := filepath.Join(dir, "term.txt")
+	os.WriteFile(filepath.Join(bin, "gnome-terminal"), []byte("#!/bin/sh\necho \"$@\" > "+term+"\n"), 0o755)
 	t.Setenv("PATH", bin+":/usr/bin:/bin")
 	t.Setenv("HOME", dir)
 
@@ -37,11 +39,12 @@ func TestOpenInEditor(t *testing.T) {
 	os.MkdirAll(wt, 0o755)
 	st, _ := store.OpenFile(filepath.Join(dir, "s.json"))
 	st.Create(ctx, domain.Session{ID: "a", Name: "Forge", Worktree: wt, RepoPath: wt})
+	st.Create(ctx, domain.Session{ID: "c", Name: "Core", Role: domain.RoleCore, Resident: true, Worktree: wt, RepoPath: wt})
 	s := &Server{Log: slog.New(slog.NewTextHandler(io.Discard, nil)), Sessions: session.Manager{Store: st}}
 	ts := httptest.NewServer(s.Handler())
 	defer ts.Close()
-	post := func(body string) int {
-		req, _ := http.NewRequest("POST", ts.URL+"/api/v1/sessions/Forge/open", bytes.NewBufferString(body))
+	postTo := func(who, body string) int {
+		req, _ := http.NewRequest("POST", ts.URL+"/api/v1/sessions/"+who+"/open", bytes.NewBufferString(body))
 		req.Header.Set("Content-Type", "application/json")
 		resp, err := http.DefaultClient.Do(req)
 		if err != nil {
@@ -50,6 +53,7 @@ func TestOpenInEditor(t *testing.T) {
 		resp.Body.Close()
 		return resp.StatusCode
 	}
+	post := func(body string) int { return postTo("Forge", body) }
 
 	found := false
 	for _, e := range installedEditors() {
@@ -72,6 +76,24 @@ func TestOpenInEditor(t *testing.T) {
 	}
 	if _, err := os.Stat(got); err != nil {
 		t.Fatal("the editor was not run")
+	}
+	if code := post(`{"editor":"terminal"}`); code != 200 {
+		t.Fatalf("terminal: %d", code)
+	}
+	for i := 0; i < 50; i++ {
+		if b, err := os.ReadFile(term); err == nil {
+			if strings.TrimSpace(string(b)) != "--working-directory="+wt {
+				t.Fatalf("terminal got %q", b)
+			}
+			break
+		}
+		time.Sleep(20 * time.Millisecond)
+	}
+	if _, err := os.Stat(term); err != nil {
+		t.Fatal("the terminal was not run")
+	}
+	if code := postTo("Core", `{"editor":"vscode"}`); code != 400 {
+		t.Fatalf("Core has no folder to open, got %d", code)
 	}
 	for _, bad := range []string{`{"editor":"rm"}`, `{"editor":""}`, `{"editor":"intellij"}`} {
 		if code := post(bad); code != 400 {

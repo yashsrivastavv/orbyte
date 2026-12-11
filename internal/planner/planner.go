@@ -45,6 +45,8 @@ type StartRequest struct {
 	Skip     []domain.Role
 	// Force plans even when the ticket links to a different repository.
 	Force bool
+	// Images are pictures (absolute paths) attached to the notes.
+	Images []string
 }
 
 // ParseSkip reads "qa,review" into roles; only qa and review can be skipped.
@@ -154,6 +156,7 @@ func (m Manager) Start(ctx context.Context, req StartRequest) (domain.Plan, erro
 	core, err := m.Sessions.Spawn(ctx, session.SpawnRequest{
 		RepoPath: req.RepoPath, Role: string(domain.RoleCore), Name: plannerName(ctx, m.Store), Mission: key,
 		Prompt: CorePrompt(key, req.Ticket, m.PlanFile(key), repoLabel(ctx, top), req.Skip),
+		Images: req.Images,
 	})
 	if err != nil {
 		_, _ = m.Store.UpdatePlan(ctx, key, func(x *domain.Plan) error {

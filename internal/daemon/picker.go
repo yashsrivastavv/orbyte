@@ -110,23 +110,9 @@ func (s *Server) pickerRoutes(mux *http.ServeMux) {
 			writeErr(w, err)
 			return
 		}
-		p := strings.TrimPrefix(strings.TrimSpace(req.Path), "file://")
-		if !filepath.IsAbs(p) {
-			writeJSON(w, 400, errorBody{Error: "not a file on this computer"})
-			return
-		}
-		fi, err := os.Stat(p)
-		if err != nil || !fi.Mode().IsRegular() {
-			writeJSON(w, 400, errorBody{Error: "can't read " + p})
-			return
-		}
-		if fi.Size() > maxImage {
-			writeJSON(w, http.StatusRequestEntityTooLarge, errorBody{Error: "the picture is too large (10 MB at most)"})
-			return
-		}
-		raw, err := os.ReadFile(p)
+		raw, code, err := readPictureFile(req.Path)
 		if err != nil {
-			writeErr(w, err)
+			writeJSON(w, code, errorBody{Error: err.Error()})
 			return
 		}
 		saved, name, err := s.saveImage(r.Context(), x, raw)

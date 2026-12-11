@@ -8,9 +8,10 @@ import (
 	"os/exec"
 	"path/filepath"
 	"runtime"
-	"sort"
 	"strings"
 	"syscall"
+
+	"github.com/yashsrivastavv/orbyte/internal/domain"
 )
 
 // Open an agent's worktree in a code editor (the "Open in…" menu): VS Code,
@@ -25,13 +26,38 @@ type editor struct {
 	MacApps   []string // app bundle names in /Applications or ~/Applications
 }
 
+// The menu shows them in this order, the last one used first.
 var editors = []editor{
+	{ID: "files", Label: fileManagerLabel()},
+	{ID: "terminal", Label: "Terminal"},
 	{ID: "vscode", Label: "VS Code", CLIs: []string{"code", "code-insiders", "codium"},
 		MacApps: []string{"Visual Studio Code", "Visual Studio Code - Insiders", "VSCodium"}},
 	{ID: "cursor", Label: "Cursor", CLIs: []string{"cursor"}, MacApps: []string{"Cursor"}},
 	{ID: "intellij", Label: "IntelliJ IDEA", CLIs: []string{"idea", "intellij-idea-ultimate", "intellij-idea-community", "idea.sh"},
 		MacApps: []string{"IntelliJ IDEA", "IntelliJ IDEA Ultimate", "IntelliJ IDEA CE", "IntelliJ IDEA Community Edition"}},
-	{ID: "files", Label: fileManagerLabel()},
+	{ID: "antigravity", Label: "Antigravity", CLIs: []string{"antigravity"}, MacApps: []string{"Antigravity"}},
+	{ID: "windsurf", Label: "Windsurf", CLIs: []string{"windsurf"}, MacApps: []string{"Windsurf"}},
+	{ID: "zed", Label: "Zed", CLIs: []string{"zed", "zeditor"}, MacApps: []string{"Zed"}},
+}
+
+// linuxTerminals are terminal emulators and how each is told its starting
+// folder; the first one installed wins.
+var linuxTerminals = []struct {
+	cli  string
+	args func(dir string) []string
+}{
+	{"gnome-terminal", func(d string) []string { return []string{"--working-directory=" + d} }},
+	{"ptyxis", func(d string) []string { return []string{"--new-window", "--working-directory=" + d} }},
+	{"kgx", func(d string) []string { return []string{"--working-directory=" + d} }},
+	{"konsole", func(d string) []string { return []string{"--workdir", d} }},
+	{"xfce4-terminal", func(d string) []string { return []string{"--working-directory=" + d} }},
+	{"tilix", func(d string) []string { return []string{"-w", d} }},
+	{"kitty", func(d string) []string { return []string{"--directory", d} }},
+	{"alacritty", func(d string) []string { return []string{"--working-directory", d} }},
+	{"wezterm", func(d string) []string { return []string{"start", "--cwd", d} }},
+	{"foot", func(d string) []string { return []string{"--working-directory=" + d} }},
+	{"x-terminal-emulator", func(string) []string { return nil }}, // starts in cmd.Dir
+	{"xterm", func(string) []string { return nil }},
 }
 
 func fileManagerLabel() string {
@@ -91,6 +117,20 @@ func findMacApp(names []string) string {
 
 // command returns how to open dir with e, or nil when e is not installed.
 func (e editor) command(dir string) *exec.Cmd {
+	if e.ID == "terminal" {
+		if runtime.GOOS == "darwin" {
+			if app := findMacApp([]string{"iTerm"}); app != "" {
+				return exec.Command("open", "-a", app, dir)
+			}
+			return exec.Command("open", "-a", "Terminal", dir)
+		}
+		for _, t := range linuxTerminals {
+			if p := findCLI([]string{t.cli}); p != "" {
+				return exec.Command(p, t.args(dir)...)
+			}
+		}
+		return nil
+	}
 	if e.ID == "files" {
 		switch runtime.GOOS {
 		case "darwin":
@@ -125,7 +165,6 @@ func installedEditors() []EditorInfo {
 			out = append(out, EditorInfo{e.ID, e.Label})
 		}
 	}
-	sort.SliceStable(out, func(i, j int) bool { return out[i].ID != "files" && out[j].ID == "files" })
 	return out
 }
 
@@ -154,6 +193,10 @@ func (s *Server) editorRoutes(mux *http.ServeMux) {
 		sess, err := s.Sessions.Resolve(r.Context(), r.PathValue("ref"))
 		if err != nil {
 			writeErr(w, err)
+			return
+		}
+		if sess.Role == domain.RoleCore {
+			writeErr(w, errors.New("Core has no code folder to open"))
 			return
 		}
 		if sess.Worktree == "" {

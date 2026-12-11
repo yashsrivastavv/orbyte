@@ -32,6 +32,7 @@
       <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M12 4v11M7 10l5 5 5-5M5 20h14"/></svg>
       <span id="upd-pill-t">Update available</span>
     </button>
+    <div class="cc-card" id="cc-card" hidden></div>
 
     <section class="core-card" id="core-card" aria-label="Core, your orchestrator"></section>
 
@@ -104,10 +105,15 @@
         <div class="meta m-meta" id="d-meta"></div>
       </div>
       <div class="m-actions">
-        <details class="menu" id="d-open" hidden>
-          <summary class="btn" title="Open this agent's folder (its worktree) in your editor">Open in…</summary>
-          <div class="menu-list" id="d-editors"></div>
-        </details>
+        <div class="openin" id="d-open" hidden>
+          <button class="btn openin-main" id="d-open-main" type="button"></button>
+          <details class="menu">
+            <summary class="btn openin-more" aria-label="Open in…" title="Open this agent's folder in…">
+              <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg>
+            </summary>
+            <div class="menu-list" id="d-editors"></div>
+          </details>
+        </div>
         <button class="btn" id="d-attach" type="button">Take over</button>
         <details class="menu" id="d-more">
           <summary class="btn" aria-label="More actions">

@@ -2,9 +2,11 @@ package daemon_test
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
 	"io"
 	"log/slog"
+	"net/http"
 	"net/http/httptest"
 	"os"
 	"os/exec"
@@ -363,4 +365,66 @@ func TestCloneRepositoryFromItsAddress(t *testing.T) {
 	if _, _, err := c.CloneRepo(ctx, "file:///etc"); err == nil {
 		t.Fatal("a local path was cloned")
 	}
+}
+
+// Pictures added to Plan with Core's notes reach the planner in its folder.
+func TestPlanPictures(t *testing.T) {
+	if _, err := exec.LookPath("tmux"); err != nil {
+		t.Skip("tmux not installed")
+	}
+	ctx := context.Background()
+	data := t.TempDir()
+	st, _ := store.OpenFile(filepath.Join(data, "s.json"))
+	rt := tmux.Runtime{Socket: fmt.Sprintf("orbyte-pics-%d", time.Now().UnixNano())}
+	t.Cleanup(func() { exec.Command("tmux", "-L", rt.Socket, "kill-server").Run() })
+	log := slog.New(slog.NewTextHandler(io.Discard, nil))
+	srv := &daemon.Server{Log: log, Sessions: session.Manager{Store: st, Lifecycle: lifecycle.Manager{Store: st},
+		Worktrees: workspace.Manager{Root: filepath.Join(data, "wt")}, Runtime: rt,
+		Agent: claudecode.Adapter{Command: []string{"sh", "-c", "cat"}}, OrbyteBin: "/x/orbyte"}}
+	srv.Plans = &planner.Manager{Store: st, Sessions: srv.Sessions, Log: log, PlanDir: filepath.Join(data, "plans")}
+	ts := httptest.NewServer(srv.Handler())
+	defer ts.Close()
+	png := "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg=="
+	var up struct{ Name string }
+	if err := postJSON(ts.URL+"/api/v1/images", `{"data":"`+png+`"}`, &up); err != nil || up.Name == "" {
+		t.Fatalf("upload: %v %+v", err, up)
+	}
+	if resp, err := http.Get(ts.URL + "/api/v1/images/" + up.Name); err != nil || resp.StatusCode != 200 {
+		t.Fatalf("preview: %v", err)
+	}
+	if err := postJSON(ts.URL+"/api/v1/images", `{"data":"aGVsbG8="}`, &up); err == nil {
+		t.Fatal("not a picture: should be refused")
+	}
+	repo := gitRepo(t)
+	if err := postJSON(ts.URL+"/api/v1/plans", `{"repo":"`+repo+`","prompt":"x","images":["../../etc/passwd"]}`, nil); err == nil {
+		t.Fatal("a bad picture name must be refused")
+	}
+	var p domain.Plan
+	if err := postJSON(ts.URL+"/api/v1/plans", `{"repo":"`+repo+`","prompt":"Match the mock-up","images":["`+up.Name+`"]}`, &p); err != nil {
+		t.Fatal(err)
+	}
+	core, _ := st.Get(ctx, p.Core)
+	want := filepath.Join(core.Worktree, ".orbyte/images", up.Name)
+	if _, err := os.Stat(want); err != nil {
+		t.Fatalf("picture not in the planner's folder: %v", err)
+	}
+	if !strings.Contains(core.Prompt, want) || !strings.Contains(core.Prompt, "Pictures attached") {
+		t.Fatalf("prompt does not name the picture: %s", core.Prompt)
+	}
+}
+
+func postJSON(url, body string, out any) error {
+	resp, err := http.Post(url, "application/json", strings.NewReader(body))
+	if err != nil {
+		return err
+	}
+	defer resp.Body.Close()
+	b, _ := io.ReadAll(resp.Body)
+	if resp.StatusCode >= 300 {
+		return fmt.Errorf("%d: %s", resp.StatusCode, b)
+	}
+	if out != nil {
+		return json.Unmarshal(b, out)
+	}
+	return nil
 }

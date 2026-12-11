@@ -66,9 +66,25 @@ model with its conversation kept. Both use `--model`, so your own default is unt
 
 ### Open in your editor
 
-**Open in VS Code ▾** at the top of an agent opens its worktree as a project in VS Code, Cursor,
-IntelliJ IDEA or your file manager, whichever are installed (Toolbox, snap and Homebrew installs
-included). It remembers your choice and only ever opens that agent's own folder.
+The folder button at the top of an agent opens its worktree in the app you used last. The ▾ next to
+it lists the rest: Finder or Files, Terminal (iTerm when installed; on Linux GNOME Terminal, Konsole,
+kitty, Alacritty and others), VS Code, Cursor, IntelliJ IDEA, Antigravity, Windsurf and Zed, whichever
+are installed (Toolbox, snap and Homebrew installs included), and **Copy path**. It only ever opens
+that agent's own folder. Core has no code folder, so it has no such button.
+
+### Pictures
+
+Attach a picture to a message with the picture button, or paste or drop a screenshot into the box.
+Click a sent picture to see it full size over the app; Esc, ✕ or a click beside it closes it. In
+**Plan with Core**, **Add picture** (or paste / drop into the notes) gives the planner mock-ups and
+screenshots: they are copied into its folder and named in its task.
+
+### Claude Code updates
+
+When a newer Claude Code is out, a card in the sidebar shows both versions; **Update** runs
+`claude update`. Settings › Updates has the same row with **Check now**. Running agents keep their
+version until you restart them; new agents start with the new one. The newest version is read from
+npm (`ORBYTE_CLAUDE_LATEST_URL` points it at a company mirror).
 
 ### Permission requests
 

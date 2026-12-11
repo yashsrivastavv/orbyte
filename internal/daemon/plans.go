@@ -67,6 +67,7 @@ func (s *Server) planRoutes(mux *http.ServeMux) {
 			Repo, Issue, Prompt string
 			Skip                []string
 			Force               bool
+			Images              []string // names from POST /api/v1/images
 		}
 		if err := decode(r, &req); err != nil {
 			writeErr(w, err)
@@ -77,7 +78,12 @@ func (s *Server) planRoutes(mux *http.ServeMux) {
 			writeErr(w, err)
 			return
 		}
-		sr := planner.StartRequest{RepoPath: req.Repo, Ticket: strings.TrimSpace(req.Prompt), Skip: skip, Force: req.Force}
+		images, err := s.DraftImages(req.Images)
+		if err != nil {
+			writeJSON(w, http.StatusBadRequest, errorBody{Error: err.Error()})
+			return
+		}
+		sr := planner.StartRequest{RepoPath: req.Repo, Ticket: strings.TrimSpace(req.Prompt), Skip: skip, Force: req.Force, Images: images}
 		if key := strings.TrimSpace(req.Issue); key != "" {
 			t, err := s.tracker()
 			if err != nil {

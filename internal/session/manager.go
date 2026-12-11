@@ -108,6 +108,38 @@ type SpawnRequest struct {
 	// Target is the branch the work merges into (default: the repository\'s
 	// base branch). New agents start from it.
 	Target string
+	// Images are pictures (absolute paths) to give the agent with its task:
+	// they are copied into its folder and their paths added to the prompt.
+	Images []string
+}
+
+// ImageDir is where an agent's pictures live in its folder (kept out of git).
+const ImageDir = ".orbyte/images"
+
+// attachImages copies pictures into the worktree and returns the prompt
+// with their new paths.
+func attachImages(ctx context.Context, wt, prompt string, images []string) (string, error) {
+	if len(images) == 0 {
+		return prompt, nil
+	}
+	dir := filepath.Join(wt, ImageDir)
+	if err := os.MkdirAll(dir, 0o700); err != nil {
+		return prompt, err
+	}
+	_ = workspace.Exclude(ctx, wt, ".orbyte/")
+	var paths []string
+	for _, src := range images {
+		raw, err := os.ReadFile(src)
+		if err != nil {
+			return prompt, err
+		}
+		dst := filepath.Join(dir, filepath.Base(src))
+		if err := os.WriteFile(dst, raw, 0o600); err != nil {
+			return prompt, err
+		}
+		paths = append(paths, dst)
+	}
+	return strings.TrimRight(prompt, "\n") + "\n\nPictures attached to this task (open each one, they are part of it):\n- " + strings.Join(paths, "\n- ") + "\n", nil
 }
 
 // Resolve finds a session by id, or by name among sessions that are not terminated.
@@ -261,6 +293,14 @@ func (m Manager) Spawn(ctx context.Context, req SpawnRequest) (domain.Session, e
 	})
 	if err != nil {
 		return fail("record worktree", err)
+	}
+	if len(req.Images) > 0 {
+		if req.Prompt, err = attachImages(ctx, wt.Path, req.Prompt, req.Images); err != nil {
+			return fail("attach pictures", err)
+		}
+		if rec, err = m.Store.Update(ctx, id, func(s *domain.Session) error { s.Prompt = req.Prompt; return nil }); err != nil {
+			return fail("record pictures", err)
+		}
 	}
 	env := agentEnv(map[string]string{"ORBYTE_SESSION_ID": string(id), "ORBYTE_ADDR": m.Addr, "ORBYTE_AGENT_NAME": name})
 	var argv []string
