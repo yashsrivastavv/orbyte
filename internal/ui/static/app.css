@@ -555,7 +555,8 @@ html.glass .main, html.glass .mission, html.glass .settings-page { background: v
 
 /* Updates */
 .upd-btns { gap: 8px; }
-.upd-notes { padding: 0 18px 14px; border-top: 0; }
+.upd-notes { margin-top: 6px; padding: 8px 10px; border: 1px solid var(--line); border-radius: 8px; background: var(--hl); }
+.upd-notes ul { margin: 0; padding-left: 18px; }
 .upd-notes summary { cursor: pointer; color: var(--tx2); font-size: 13px; padding: 4px 0; }
 .upd-notes[open] summary { margin-bottom: 6px; }
 .upd-notes > :not(summary) { font-size: 13px; color: var(--tx2); }

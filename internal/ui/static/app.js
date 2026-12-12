@@ -2121,16 +2121,16 @@ function updatesSection(f, row, toggle) {
   // Release notes open with "What's new"; the install steps after it are for
   // people downloading by hand, so they are left out here.
   const whatsNew = (u.notes || "").split(/^##\s+Install\b/m)[0].replace(/^##\s+What's new\s*$/m, "").trim();
-  const notes = u.available && whatsNew ? h("details", { class: "upd-notes" }, h("summary", {}, "What's new in " + u.latest), md(whatsNew)) : null;
+  const notes = u.available && whatsNew ? h("details", { class: "upd-notes", open: true }, h("summary", {}, "What's new in " + u.latest), md(whatsNew)) : null;
   const rows = [
     h("div", { class: "set-row", id: "s-upd-row" },
       h("div", { class: "lbl" }, h("label", {}, "Orbyte " + u.current),
         busy ? updProgress(u) : h("span", { class: "meta " + (tone === false ? "bad-tx" : "") }, status),
         u.lastResult ? h("span", { class: "meta ok-tx" }, u.lastResult) : null,
         !u.canInstall && u.available && u.why ? h("span", { class: "meta" }, u.why) : null,
-        u.available && u.canInstall && how ? h("span", { class: "meta" }, how + " Running agents keep working.") : null),
+        u.available && u.canInstall && how ? h("span", { class: "meta" }, how + " Running agents keep working.") : null,
+        notes),
       h("div", { class: "ctl inline upd-btns" }, check, install)),
-    notes,
   ];
   if (f && row && toggle) {
     rows.push(row("s-upd-check", "Check for updates automatically", "Looks for a new release on GitHub when Orbyte starts, every hour, and when you open Settings. Nothing is installed without you.",
