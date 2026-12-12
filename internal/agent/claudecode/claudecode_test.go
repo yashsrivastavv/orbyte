@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
@@ -145,5 +146,29 @@ func TestLaunchModelAndContinue(t *testing.T) {
 	}
 	if ValidModel("claude-sonnet-5-5") != nil || ValidModel("sonnet[1m]") != nil {
 		t.Error("ids and aliases should pass")
+	}
+}
+
+func TestStatusLineSettings(t *testing.T) {
+	a := Adapter{Command: []string{"claude"}, RolePrompt: true, StatusLine: "'/opt/Orbyte/orbyte' statusline"}
+	argv := a.LaunchCommand(LaunchConfig{Name: "Forge", Role: "dev", Prompt: "go"})
+	i := slices.Index(argv, "--settings")
+	if i < 0 || !strings.Contains(argv[i+1], `"command":"'/opt/Orbyte/orbyte' statusline"`) || !strings.Contains(argv[i+1], `"type":"command"`) {
+		t.Fatalf("argv: %q", argv)
+	}
+	// Your own --settings in ORBYTE_CLAUDE_ARGS wins: Orbyte adds none.
+	a.ExtraArgs = []string{"--settings", "/x.json"}
+	n := 0
+	for _, x := range a.LaunchCommand(LaunchConfig{Name: "Forge", Role: "dev"}) {
+		if x == "--settings" {
+			n++
+		}
+	}
+	if argv := a.LaunchCommand(LaunchConfig{Name: "Forge", Role: "dev"}); n != 1 {
+		t.Fatalf("two --settings: %q", argv)
+	}
+	// The stand-in agent (ORBYTE_AGENT_CMD) gets none.
+	if argv := (Adapter{Command: []string{"fake"}, StatusLine: "x"}).LaunchCommand(LaunchConfig{Name: "F"}); slices.Contains(argv, "--settings") {
+		t.Fatalf("stand-in: %q", argv)
 	}
 }

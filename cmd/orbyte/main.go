@@ -3,6 +3,7 @@
 package main
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
@@ -28,6 +29,7 @@ import (
 	"github.com/yashsrivastavv/orbyte/internal/daemon"
 	"github.com/yashsrivastavv/orbyte/internal/domain"
 	"github.com/yashsrivastavv/orbyte/internal/lifecycle"
+	"github.com/yashsrivastavv/orbyte/internal/limits"
 	"github.com/yashsrivastavv/orbyte/internal/notify"
 	"github.com/yashsrivastavv/orbyte/internal/observe"
 	"github.com/yashsrivastavv/orbyte/internal/planner"
@@ -40,6 +42,7 @@ import (
 	"github.com/yashsrivastavv/orbyte/internal/store"
 	"github.com/yashsrivastavv/orbyte/internal/tracker/jira"
 	"github.com/yashsrivastavv/orbyte/internal/ui"
+	"github.com/yashsrivastavv/orbyte/internal/update"
 	"github.com/yashsrivastavv/orbyte/internal/workspace"
 )
 
@@ -132,6 +135,9 @@ func run(args []string) error {
 	}
 	if cmd == "install-app" {
 		return runInstallApp(cfg, rest)
+	}
+	if cmd == "statusline" {
+		return runStatusLine(cfg, os.Stdin, os.Stdout)
 	}
 	c := client.New(cfg.Addr, 30*time.Second)
 	ctx := context.Background()
@@ -1009,6 +1015,11 @@ func runStart(cfg config.Config) error {
 		return errors.New("tmux is not installed (macOS: brew install tmux; Linux: apt install tmux)")
 	}
 	agent := claudecode.New()
+	if exe, err := os.Executable(); err == nil && agent.RolePrompt {
+		// Each agent's status line saves the plan's usage limits (and runs
+		// your own status line too).
+		agent.StatusLine = update.ShellQuote(exe) + " statusline"
+	}
 	if _, err := exec.LookPath(agent.Command[0]); err != nil {
 		log.Warn("agent command not found on PATH; spawns will fail until it is installed", "command", agent.Command[0])
 	}
@@ -1327,4 +1338,52 @@ func connections(cfg config.Config, srv *daemon.Server, agent claudecode.Adapter
 	_, err = exec.LookPath(cx.Command[0])
 	c.Codex.Found = err == nil
 	return c
+}
+
+// runStatusLine is the status line command of Orbyte's Claude Code agents.
+// Claude Code runs it on each update with a JSON of its state on stdin; the
+// plan's usage limits in it are saved for Orbyte's meters. Then your own
+// status line command (statusLine in ~/.claude/settings.json), if you have
+// one, gets the same JSON and its output is shown as usual.
+func runStatusLine(cfg config.Config, in io.Reader, out io.Writer) error {
+	raw, _ := io.ReadAll(io.LimitReader(in, 1<<20))
+	if l := limits.FromStatusLine(raw, time.Now()); l != nil {
+		_ = limits.Save(cfg.DataDir, l)
+	}
+	cmd := userStatusLine()
+	if cmd == "" {
+		return nil
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	sh := exec.CommandContext(ctx, "sh", "-c", cmd)
+	sh.Stdin = bytes.NewReader(raw)
+	sh.Stdout = out
+	sh.Stderr = io.Discard
+	_ = sh.Run()
+	return nil
+}
+
+// userStatusLine is the status line command in your own Claude Code
+// settings, unless it is Orbyte's.
+func userStatusLine() string {
+	dir := os.Getenv("CLAUDE_CONFIG_DIR")
+	if dir == "" {
+		home, _ := os.UserHomeDir()
+		dir = filepath.Join(home, ".claude")
+	}
+	b, err := os.ReadFile(filepath.Join(dir, "settings.json"))
+	if err != nil {
+		return ""
+	}
+	var s struct {
+		StatusLine struct {
+			Type    string `json:"type"`
+			Command string `json:"command"`
+		} `json:"statusLine"`
+	}
+	if json.Unmarshal(b, &s) != nil || s.StatusLine.Command == "" || strings.Contains(s.StatusLine.Command, "orbyte statusline") {
+		return ""
+	}
+	return s.StatusLine.Command
 }

@@ -14,6 +14,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/yashsrivastavv/orbyte/internal/limits"
 	"github.com/yashsrivastavv/orbyte/internal/ui"
 )
 
@@ -285,6 +286,20 @@ func (s *Server) claudeUpdateRoutes(mux *http.ServeMux) {
 			return
 		}
 		writeJSON(w, 202, u.check(r.Context(), false))
+	})
+	// How much of their plan's usage limits the agents have used (5-hour and
+	// weekly windows). An agent is left out when it has reported none (an API
+	// key or a company gateway has no such limits).
+	mux.HandleFunc("GET /api/v1/limits", func(w http.ResponseWriter, r *http.Request) {
+		now := time.Now()
+		out := []*limits.Limits{}
+		if l := limits.Claude(s.DataDir, now); l != nil && s.DataDir != "" {
+			out = append(out, l)
+		}
+		if l := limits.Codex(limits.CodexHome(), now); l != nil {
+			out = append(out, l)
+		}
+		writeJSON(w, 200, out)
 	})
 	// Earlier names, for Claude Code alone.
 	mux.HandleFunc("GET /api/v1/claude-code", func(w http.ResponseWriter, r *http.Request) {

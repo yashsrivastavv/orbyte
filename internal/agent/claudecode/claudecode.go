@@ -9,6 +9,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strings"
 
 	"github.com/yashsrivastavv/orbyte/internal/domain"
@@ -68,6 +69,9 @@ type Adapter struct {
 	ExtraArgs []string
 	// RolePrompt adds --append-system-prompt; only valid for the real CLI.
 	RolePrompt bool
+	// StatusLine, when set, is the status line command given to the agent
+	// (orbyte statusline), which saves the plan's usage limits for Orbyte.
+	StatusLine string
 }
 
 // New reads ORBYTE_AGENT_CMD and ORBYTE_CLAUDE_ARGS (both space separated).
@@ -86,6 +90,10 @@ func (a Adapter) LaunchCommand(cfg LaunchConfig) []string {
 	argv = append(argv, a.ExtraArgs...)
 	if a.RolePrompt {
 		argv = append(argv, "--append-system-prompt", RolePrompt(cfg.Name, cfg.Role))
+		if a.StatusLine != "" && !slices.Contains(a.ExtraArgs, "--settings") {
+			js, _ := json.Marshal(map[string]any{"statusLine": map[string]any{"type": "command", "command": a.StatusLine, "padding": 0}})
+			argv = append(argv, "--settings", string(js))
+		}
 	}
 	if cfg.Model != "" && cfg.Model != "default" && ValidModel(cfg.Model) == nil {
 		argv = append(argv, "--model", cfg.Model)

@@ -2193,6 +2193,36 @@ function drawClaudeCode() {
   if (sec) sec.replaceWith(ccRow());
 }
 
+// ---- Plan usage limits: how much of the 5-hour and weekly windows each
+// agent's subscription has used, as Claude Code and Codex report them.
+function until(t) {
+  const d = (new Date(t).getTime() - Date.now()) / 60000;
+  if (!isFinite(d) || d <= 0) return "now";
+  if (d < 60) return Math.round(d) + " min";
+  if (d < 48 * 60) return Math.floor(d / 60) + " h " + Math.round(d % 60) + " min";
+  return Math.round(d / 1440) + " days";
+}
+function limitMeter(l) {
+  const main = l.fiveHour || l.week;
+  const pct = Math.max(0, Math.min(100, Math.round(main.usedPercent)));
+  const label = l.agent === "claude" ? "Claude Code" : l.agent === "codex" ? "Codex" : l.agent;
+  const line = (name, w) => w ? name + ": " + Math.round(w.usedPercent) + "% used" + (w.resetsAt ? ", resets in " + until(w.resetsAt) : "") : null;
+  const tip = [label + " plan usage", line("5-hour", l.fiveHour), line("Weekly", l.week)].filter(Boolean).join("\n");
+  const known = (agentUpd || []).find((a) => a.id === l.agent);
+  const bar = h("span", { class: "lim-bar", role: "meter", "aria-valuemin": "0", "aria-valuemax": "100", "aria-valuenow": String(pct), "aria-label": label + " " + (l.fiveHour ? "5-hour" : "weekly") + " usage" }, h("i", {}));
+  bar.firstChild.style.width = pct + "%";
+  return h("div", { class: "lim" + (pct >= 90 ? " lim-bad" : pct >= 75 ? " lim-warn" : ""), title: tip },
+    agentMark({ id: l.agent, icon: known ? known.icon : l.agent === "claude" ? "/agents/claude.svg" : "" }, 14),
+    bar, h("span", { class: "lim-pct" }, pct + "%"));
+}
+async function refreshLimits() {
+  let list = [];
+  try { list = await api("GET", "/api/v1/limits"); } catch { return; }
+  const box = $("limits");
+  box.hidden = !list.length;
+  box.replaceChildren(...list.map(limitMeter));
+}
+
 async function refreshUpdate(force) {
   const q = force === "stale" ? "?refresh=stale" : force ? "?refresh=1" : "";
   try { updData = await api("GET", "/api/v1/update" + q); } catch { return; }
@@ -3109,6 +3139,8 @@ showPage("board");
   setInterval(() => refreshUpdate(false), 2 * 60 * 1000);
   refreshClaudeCode(false);
   setInterval(() => refreshClaudeCode(false), 30 * 60 * 1000);
+  refreshLimits();
+  setInterval(refreshLimits, 60 * 1000);
 })();
 
 // The pill and the progress card open Settings › Updates.

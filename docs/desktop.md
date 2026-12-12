@@ -81,6 +81,15 @@ Click a sent picture to see it full size over the app; Esc, ✕ or a click besid
 **Plan with Core**, **Add picture** (or paste / drop into the notes) gives the planner mock-ups and
 screenshots: they are copied into its folder and named in its task.
 
+### Plan usage
+
+At the bottom of the sidebar, a meter per agent shows how much of your plan's usage limit is used:
+the 5-hour window, with the weekly one and both reset times on hover. It turns amber at 75% and red
+at 90%. Claude Code reports these numbers to its status line on Pro and Max plans; Orbyte gives its
+agents a status line command (`orbyte statusline`) that saves them, then runs your own status line,
+if you have one, as before. Codex writes them into its session files, which Orbyte reads. No account
+tokens are read. With an API key or a company gateway there is no plan limit, so no meter shows.
+
 ### Updates
 
 **Update and restart** (Settings › Updates, or the sidebar's update button) shows each step: the
