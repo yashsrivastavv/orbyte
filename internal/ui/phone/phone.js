@@ -44,8 +44,61 @@ function ago(iso) {
   return Math.round(d / 86400) + "d";
 }
 
+// av: a crew member's robot face (the same as on the desktop board) on its
+// role's tint; Core and anything else get a letter.
 function av(name, role) {
-  return h("span", { class: "av r-" + (role || "dev"), "aria-hidden": "true" }, (name || "?")[0].toUpperCase());
+  const el = h("span", { class: "av r-" + (role || "dev") + (["dev", "qa", "review"].includes(role) && name ? " av-face" : ""), "aria-hidden": "true" });
+  if (el.classList.contains("av-face")) el.append(botFace(name));
+  else el.textContent = (name || "?")[0].toUpperCase();
+  return el;
+}
+
+// botFace draws a small robot face picked by the name, so every agent looks
+// different and the same agent always looks the same: head shape, eyes,
+// mouth and antenna each come from a different part of the name's hash.
+function botFace(name) {
+  let n = 2166136261;
+  for (const ch of String(name).toLowerCase()) { n ^= ch.codePointAt(0); n = Math.imul(n, 16777619) >>> 0; }
+  const pick = (k, shift) => (n >>> shift) % k;
+  const NS = "http://www.w3.org/2000/svg";
+  const svg = document.createElementNS(NS, "svg");
+  svg.setAttribute("viewBox", "0 0 24 24");
+  svg.setAttribute("class", "bot");
+  const add = (tag, attrs) => {
+    const el = document.createElementNS(NS, tag);
+    for (const [k, v] of Object.entries(attrs)) el.setAttribute(k, v);
+    svg.append(el);
+    return el;
+  };
+  const ink = "currentColor";
+  // Antenna: none, one, two, or a bolt.
+  switch (pick(4, 0)) {
+    case 1: add("line", { x1: 12, y1: 3.2, x2: 12, y2: 6.5, stroke: ink, "stroke-width": 1.4, "stroke-linecap": "round" }); add("circle", { cx: 12, cy: 2.6, r: 1.3, fill: ink }); break;
+    case 2: add("path", { d: "M8.5 6.5 7 3.5M15.5 6.5 17 3.5", stroke: ink, "stroke-width": 1.4, "stroke-linecap": "round" }); break;
+    case 3: add("path", { d: "M12.6 2.6 11 5h2l-1.6 2.4", stroke: ink, "stroke-width": 1.3, fill: "none", "stroke-linecap": "round", "stroke-linejoin": "round" }); break;
+  }
+  // Head: rounded square, circle, wide, or with ears.
+  const head = pick(4, 2);
+  if (head === 1) add("circle", { cx: 12, cy: 14, r: 7.6, fill: ink, "fill-opacity": 0.22, stroke: ink, "stroke-width": 1.5 });
+  else if (head === 2) add("rect", { x: 3.2, y: 8, width: 17.6, height: 12, rx: 4, fill: ink, "fill-opacity": 0.22, stroke: ink, "stroke-width": 1.5 });
+  else {
+    add("rect", { x: 5, y: 7, width: 14, height: 13.6, rx: head === 3 ? 3 : 4.5, fill: ink, "fill-opacity": 0.22, stroke: ink, "stroke-width": 1.5 });
+    if (head === 3) { add("rect", { x: 2.6, y: 11.5, width: 2.4, height: 5, rx: 1, fill: ink }); add("rect", { x: 19, y: 11.5, width: 2.4, height: 5, rx: 1, fill: ink }); }
+  }
+  // Eyes: dots, tall ovals, a visor, or one big eye.
+  switch (pick(4, 4)) {
+    case 0: add("circle", { cx: 9.3, cy: 13, r: 1.6, fill: ink }); add("circle", { cx: 14.7, cy: 13, r: 1.6, fill: ink }); break;
+    case 1: add("rect", { x: 8.3, y: 11, width: 2, height: 4, rx: 1, fill: ink }); add("rect", { x: 13.7, y: 11, width: 2, height: 4, rx: 1, fill: ink }); break;
+    case 2: add("rect", { x: 7.4, y: 11.6, width: 9.2, height: 2.8, rx: 1.4, fill: ink }); break;
+    case 3: add("circle", { cx: 12, cy: 13, r: 2.6, fill: "none", stroke: ink, "stroke-width": 1.5 }); add("circle", { cx: 12, cy: 13, r: 1, fill: ink }); break;
+  }
+  // Mouth: a line, a smile, a grille, or none.
+  switch (pick(4, 6)) {
+    case 0: add("line", { x1: 10, y1: 17.4, x2: 14, y2: 17.4, stroke: ink, "stroke-width": 1.4, "stroke-linecap": "round" }); break;
+    case 1: add("path", { d: "M9.6 16.6q2.4 2 4.8 0", stroke: ink, "stroke-width": 1.4, fill: "none", "stroke-linecap": "round" }); break;
+    case 2: add("path", { d: "M9.5 17.4h5M10.8 16.4v2M13.2 16.4v2", stroke: ink, "stroke-width": 1.1, "stroke-linecap": "round" }); break;
+  }
+  return svg;
 }
 
 let toastTimer = null;
@@ -414,7 +467,7 @@ function renderPlan(p) {
     h("a", { class: "back", href: "/", "data-go": true }, "‹ Needs you"),
     h("div", { class: "kind" }, av("Core", "core"), "Plan " + p.key + (p.repo ? " · " + p.repo : "")),
     h("h2", {}, p.summary || "Plan " + p.key),
-    ...(p.tasks || []).map((t) => h("div", { class: "task" }, av(roleLabel(t.role), t.role),
+    ...(p.tasks || []).map((t) => h("div", { class: "task" }, h("span", { class: "av r-" + (t.role || "dev"), "aria-hidden": "true" }, roleLabel(t.role)[0]),
       h("div", { class: "t-body" }, h("span", { class: "t-title" }, t.title),
         h("span", { class: "meta" }, roleLabel(t.role) + ((t.dependsOn || []).length ? " · after " + t.dependsOn.join(", ") : "") + " · " + t.status)))),
     proposed ? h("div", { class: "field" }, h("label", { for: "fb" }, "Ask Core for changes"), fb) : h("p", { class: "meta" }, "This plan is " + p.status + "."),

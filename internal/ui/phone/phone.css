@@ -136,3 +136,6 @@ label { font-size: 13.5px; color: var(--tx2); font-weight: 500; }
 .callout.so .acts { align-items: center; }
 
 .brand img { margin-right: -3px; }
+
+.av-face { padding: 1px; }
+.av-face .bot { width: 100%; height: 100%; display: block; }
