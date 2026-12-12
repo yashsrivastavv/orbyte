@@ -139,6 +139,11 @@ func (s *Server) planRoutes(mux *http.ServeMux) {
 			writeErr(w, err)
 			return
 		}
+		// The repository list gives real paths (on macOS /var is /private/var);
+		// give the clone's the same way, so the page finds it in the list.
+		if real, err := filepath.EvalSymlinks(dir); err == nil {
+			dir = real
+		}
 		writeJSON(w, 200, map[string]any{"repo": repos.Identify(r.Context(), dir), "cloned": statErr != nil})
 	})
 	mux.HandleFunc("GET /api/v1/repos", func(w http.ResponseWriter, r *http.Request) {

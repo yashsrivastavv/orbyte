@@ -324,7 +324,12 @@ func TestPlanSameTaskTwiceRefused(t *testing.T) {
 // in the repository list, and asking again does not clone a second time.
 func TestCloneRepositoryFromItsAddress(t *testing.T) {
 	ctx := context.Background()
-	data := t.TempDir()
+	// The data folder is reached through a link, as macOS's temp folder is
+	// (/var -> /private/var): the clone and the list must agree on its path.
+	data := filepath.Join(t.TempDir(), "data")
+	if err := os.Symlink(t.TempDir(), data); err != nil {
+		t.Fatal(err)
+	}
 	// https://example.test/acme/api.git is served from a local repository.
 	src := gitRepo(t)
 	gitcfg := filepath.Join(t.TempDir(), "gitconfig")
@@ -342,6 +347,9 @@ func TestCloneRepositoryFromItsAddress(t *testing.T) {
 
 	l, cloned, err := c.CloneRepo(ctx, "example.test/acme/api")
 	want := filepath.Join(data, "repos", "example.test", "acme", "api")
+	if real, err := filepath.EvalSymlinks(want); err == nil {
+		want = real // macOS: the temp dir is under /var, a link to /private/var
+	}
 	if err != nil || !cloned || l.Path != want {
 		t.Fatalf("clone: %+v %v %v", l, cloned, err)
 	}
