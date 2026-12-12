@@ -55,3 +55,14 @@ func TestCodexFromSessionFiles(t *testing.T) {
 		t.Fatal("no sessions should give nothing")
 	}
 }
+
+func TestSeen(t *testing.T) {
+	dir := t.TempDir()
+	if LastSeen(dir) != nil {
+		t.Fatal("never ran")
+	}
+	MarkSeen(dir, false, time.Unix(100, 0))
+	if s := LastSeen(dir); s == nil || s.HasLimits || !s.At.Equal(time.Unix(100, 0)) {
+		t.Fatalf("seen: %+v", s)
+	}
+}

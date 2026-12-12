@@ -299,6 +299,18 @@ func (s *Server) claudeUpdateRoutes(mux *http.ServeMux) {
 		if l := limits.Codex(limits.CodexHome(), now); l != nil {
 			out = append(out, l)
 		}
+		// Why Claude Code has no meter: its status line never ran (no agent
+		// started since the update has replied), or it ran with no plan
+		// limits to report (an API key or a company gateway).
+		why := "not-reported"
+		if seen := limits.LastSeen(s.DataDir); seen != nil && !seen.HasLimits {
+			why = "no-plan-limits"
+		}
+		w.Header().Set("X-Orbyte-Claude-Limits", why)
+		if r.URL.Query().Get("explain") == "1" {
+			writeJSON(w, 200, map[string]any{"limits": out, "claude": why})
+			return
+		}
 		writeJSON(w, 200, out)
 	})
 	// Earlier names, for Claude Code alone.

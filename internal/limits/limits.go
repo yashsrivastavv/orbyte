@@ -233,3 +233,36 @@ func codexFile(path string) *Limits {
 	}
 	return last
 }
+
+const seenFile = "claude-statusline.json"
+
+// Seen records that Claude Code ran Orbyte's status line, and whether it
+// reported plan limits, so the app can say why a meter is missing.
+type Seen struct {
+	At        time.Time `json:"at"`
+	HasLimits bool      `json:"hasLimits"`
+}
+
+// MarkSeen notes one run of the status line.
+func MarkSeen(dir string, hasLimits bool, now time.Time) {
+	b, _ := json.Marshal(Seen{At: now, HasLimits: hasLimits})
+	if os.MkdirAll(dir, 0o700) == nil {
+		tmp := filepath.Join(dir, "."+seenFile)
+		if os.WriteFile(tmp, b, 0o600) == nil {
+			_ = os.Rename(tmp, filepath.Join(dir, seenFile))
+		}
+	}
+}
+
+// LastSeen is the last run of the status line, nil if it never ran.
+func LastSeen(dir string) *Seen {
+	b, err := os.ReadFile(filepath.Join(dir, seenFile))
+	if err != nil {
+		return nil
+	}
+	var s Seen
+	if json.Unmarshal(b, &s) != nil {
+		return nil
+	}
+	return &s
+}

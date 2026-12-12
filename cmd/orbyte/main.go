@@ -1347,9 +1347,11 @@ func connections(cfg config.Config, srv *daemon.Server, agent claudecode.Adapter
 // one, gets the same JSON and its output is shown as usual.
 func runStatusLine(cfg config.Config, in io.Reader, out io.Writer) error {
 	raw, _ := io.ReadAll(io.LimitReader(in, 1<<20))
-	if l := limits.FromStatusLine(raw, time.Now()); l != nil {
+	l := limits.FromStatusLine(raw, time.Now())
+	if l != nil {
 		_ = limits.Save(cfg.DataDir, l)
 	}
+	limits.MarkSeen(cfg.DataDir, l != nil, time.Now())
 	cmd := userStatusLine()
 	if cmd == "" {
 		return nil

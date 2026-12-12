@@ -1076,8 +1076,15 @@ function pipeline(s) {
     steps.push(step("Dev", null, "Not started", "none"));
   } else {
     const prText = pr ? prLabel(pr) + (merged ? " merged" : pr.draft ? " draft" : " open") : finished(dev) ? "No PR yet" : "";
-    const st = dev.status === "sign_off" || dev.status === "pr_ready" || dev.status === "merged" ? "ok" : agentState(dev);
-    steps.push(step("Dev & PR", dev, [dev.status === "sign_off" || dev.status === "pr_ready" ? "Done" : statusLabel(dev), prText].filter(Boolean).join(" · "), st, dev.id === s.id));
+    let st = dev.status === "sign_off" || dev.status === "pr_ready" || dev.status === "merged" ? "ok" : agentState(dev);
+    let sub = [dev.status === "sign_off" || dev.status === "pr_ready" ? "Done" : statusLabel(dev), prText].filter(Boolean).join(" · ");
+    // A turn that ended with no PR and no changes to sign off: the Dev has
+    // answered or asked something, and the next move is yours.
+    if (st === "ok" && !pr && dev.status !== "sign_off" && dev.status !== "merged" && !dev.terminated) {
+      st = "attn";
+      sub = "Your move: reply to " + dev.name;
+    }
+    steps.push(step("Dev & PR", dev, sub, st, dev.id === s.id));
   }
 
   // Your sign-off on the Dev's changes, before QA and Review.
@@ -1122,7 +1129,7 @@ function waitingOn(steps) {
   const now = steps.find((x) => x.now);
   if (!now) return null;
   if (now.state === "attn" && now.holder && now.holder.name === "You") return { you: true, text: "Waiting on you: " + now.sub.replace(/^Ready: /, "").replace(/^./, (c) => c.toLowerCase()) };
-  if (now.state === "attn" && now.holder) return { you: true, text: "Waiting on you: " + now.holder.name + " needs your answer" };
+  if (now.state === "attn" && now.holder) return { you: true, text: "Waiting on you: " + (now.sub.startsWith("Your move: ") ? now.sub.slice(11) : now.holder.name + " needs your answer") };
   if (now.holder && now.holder.name !== "You" && now.state !== "none") return { text: "With " + now.holder.name + " · " + now.label, who: now.holder.name };
   return null;
 }
@@ -2238,11 +2245,21 @@ function limitMeter(l) {
     bar, h("span", { class: "lim-pct" }, pct + "%"));
 }
 async function refreshLimits() {
-  let list = [];
-  try { list = await api("GET", "/api/v1/limits"); } catch { return; }
-  const box = $("limits");
-  box.hidden = !list.length;
-  box.replaceChildren(...list.map(limitMeter));
+  let res;
+  try { res = await api("GET", "/api/v1/limits?explain=1"); } catch { return; }
+  const list = res.limits || [], box = $("limits");
+  const rows = list.map(limitMeter);
+  if (!list.some((l) => l.agent === "claude")) {
+    // Say why Claude Code has no meter, instead of showing nothing.
+    const tip = res.claude === "no-plan-limits"
+      ? "Claude Code reports no plan usage limits here: it signs in with an API key or a company gateway, which have none to show."
+      : "Claude Code hasn't reported plan usage yet. It does on Pro and Max plans, from agents started since this update, after their first reply.";
+    rows.unshift(h("div", { class: "lim lim-none", title: tip },
+      agentMark({ id: "claude", icon: "/agents/claude.svg" }, 14),
+      h("span", { class: "lim-why" }, res.claude === "no-plan-limits" ? "No plan limits" : "No usage reported yet")));
+  }
+  box.hidden = !rows.length;
+  box.replaceChildren(...rows);
 }
 
 async function refreshUpdate(force) {
