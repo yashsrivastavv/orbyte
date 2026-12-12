@@ -60,6 +60,9 @@ struct AgentView: View {
             }
         }
         .safeAreaInset(edge: .bottom) { bottomBar }
+        // A conversation fills the screen, as in Messages: no tab bar under the
+        // message box. Back (top left) returns to the list it came from.
+        .toolbar(.hidden, for: .tabBar)
         .navigationTitle(name)
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
