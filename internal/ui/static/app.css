@@ -748,3 +748,8 @@ html.desktop .sp-content { padding-top: 28px; }
 .appr-x:hover { color: var(--danger, #c33); }
 
 .repo-note-row { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+
+/* Theme switch: the new theme is revealed by a growing circle (switchTheme);
+   the two snapshots are not cross-faded. */
+::view-transition-old(root), ::view-transition-new(root) { animation: none; mix-blend-mode: normal; }
+::view-transition-new(root) { z-index: 2; }

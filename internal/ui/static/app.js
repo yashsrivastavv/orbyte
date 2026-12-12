@@ -2458,7 +2458,7 @@ function renderSettings(savedNote) {
   });
   const themeSel = h("select", { id: "s-theme" }, h("option", { value: "dark" }, "Dark"), h("option", { value: "light" }, "Light"));
   themeSel.value = document.documentElement.getAttribute("data-theme");
-  themeSel.addEventListener("change", () => setTheme(themeSel.value));
+  themeSel.addEventListener("change", () => switchTheme(themeSel.value, { currentTarget: themeSel }));
   const look = h("section", { class: "set-sec", "aria-labelledby": "s-look-h" },
     h("header", {}, h("h2", { id: "s-look-h" }, "Appearance"), h("span", { class: "meta" }, "Saved in this window, applied at once.")),
     row("s-theme", "Theme", null, themeSel),
@@ -2676,8 +2676,26 @@ $("settings-btn").addEventListener("click", openSettings);
 $("nav-missions").addEventListener("click", () => { if (!$("settings").hidden) closeSettings(); else if (openId) closeDrawer(); else { showPage("board"); render(); } });
 $("nav-prs").addEventListener("click", openPRs);
 $("nav-usage").addEventListener("click", openUsage);
-$("theme-light").addEventListener("click", () => setTheme("light"));
-$("theme-dark").addEventListener("click", () => setTheme("dark"));
+// switchTheme changes the theme with a circular reveal: the new theme grows
+// from where you clicked over the old one. Instant where the browser has no
+// view transitions, and when you ask your system for less motion.
+function switchTheme(t, ev) {
+  if (document.documentElement.getAttribute("data-theme") === t) return;
+  const calm = window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+  if (!document.startViewTransition || calm) { setTheme(t); return; }
+  const r = ev && ev.currentTarget && ev.currentTarget.getBoundingClientRect ? ev.currentTarget.getBoundingClientRect() : null;
+  const x = ev && ev.clientX ? ev.clientX : r ? r.left + r.width / 2 : innerWidth / 2;
+  const y = ev && ev.clientY ? ev.clientY : r ? r.top + r.height / 2 : innerHeight / 2;
+  const end = Math.hypot(Math.max(x, innerWidth - x), Math.max(y, innerHeight - y));
+  const tr = document.startViewTransition(() => setTheme(t));
+  tr.ready.then(() => {
+    document.documentElement.animate(
+      { clipPath: [`circle(0px at ${x}px ${y}px)`, `circle(${end}px at ${x}px ${y}px)`] },
+      { duration: 560, easing: "cubic-bezier(.4, 0, .2, 1)", pseudoElement: "::view-transition-new(root)" });
+  }).catch(() => { /* skipped: the theme is already set */ });
+}
+$("theme-light").addEventListener("click", (e) => switchTheme("light", e));
+$("theme-dark").addEventListener("click", (e) => switchTheme("dark", e));
 setTheme(document.documentElement.getAttribute("data-theme") === "light" ? "light" : "dark");
 document.addEventListener("click", (e) => {
   for (const m of document.querySelectorAll("details.menu[open]")) if (!m.contains(e.target)) m.open = false;
