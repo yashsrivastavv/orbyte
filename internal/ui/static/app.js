@@ -158,6 +158,10 @@ const ROLE_CLASS = { dev: "r-dev", qa: "r-qa", review: "r-review", core: "r-core
 // own for crew members, a letter or mark for everything else.
 function av(x, cls) {
   const face = !x.letter && !cls && x.name && ["dev", "qa", "review"].includes(x.role);
+  // Core is shown by the Orbyte mark, as on its card.
+  if (!x.letter && !cls && x.role === "core") {
+    return h("span", { class: "av av-core", "aria-hidden": "true" }, h("img", { src: "mark-light.svg", alt: "" }));
+  }
   const el = h("span", { class: "av " + (cls || ROLE_CLASS[x.role] || "r-core") + (face ? " av-face" : ""), "aria-hidden": "true" });
   if (face) {
     const img = h("img", { class: "av-photo", src: avatarFor(x.name), alt: "", loading: "lazy" });

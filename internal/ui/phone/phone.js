@@ -47,6 +47,7 @@ function ago(iso) {
 // av: a crew member's robot face (the same as on the desktop board) on its
 // role's tint; Core and anything else get a letter.
 function av(name, role) {
+  if (role === "core") return h("span", { class: "av av-core", "aria-hidden": "true" }, h("img", { src: "/mark-light.svg", alt: "" }));
   const el = h("span", { class: "av r-" + (role || "dev") + (["dev", "qa", "review"].includes(role) && name ? " av-face" : ""), "aria-hidden": "true" });
   if (el.classList.contains("av-face")) {
     const img = h("img", { class: "av-photo", src: avatarFor(name), alt: "", loading: "lazy" });
