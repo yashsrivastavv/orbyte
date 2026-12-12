@@ -69,6 +69,9 @@ type Release struct {
 type Checker struct {
 	API    string // e.g. https://api.github.com
 	Client *http.Client
+	// Progress, when set, hears how much of a release file has arrived
+	// (total is -1 when the server does not say).
+	Progress func(done, total int64)
 }
 
 func (c Checker) client() *http.Client {
@@ -214,7 +217,7 @@ func (c Checker) Download(ctx context.Context, r Release, name, dir string) (str
 	dst := filepath.Join(dir, name)
 	tmp := dst + ".part"
 	h := sha256.New()
-	err := c.get(ctx, src, func(body io.Reader) error {
+	err := c.getProgress(ctx, src, c.Progress, func(body io.Reader) error {
 		f, err := os.OpenFile(tmp, os.O_CREATE|os.O_TRUNC|os.O_WRONLY, 0o600)
 		if err != nil {
 			return err
@@ -239,7 +242,29 @@ func (c Checker) Download(ctx context.Context, r Release, name, dir string) (str
 	return dst, os.Rename(tmp, dst)
 }
 
+// progressReader reports how much of a download has arrived.
+type progressReader struct {
+	r           io.Reader
+	done, total int64
+	fn          func(done, total int64)
+	last        time.Time
+}
+
+func (p *progressReader) Read(b []byte) (int, error) {
+	n, err := p.r.Read(b)
+	p.done += int64(n)
+	if now := time.Now(); err != nil || now.Sub(p.last) > 150*time.Millisecond {
+		p.last = now
+		p.fn(p.done, p.total)
+	}
+	return n, err
+}
+
 func (c Checker) get(ctx context.Context, raw string, read func(io.Reader) error) error {
+	return c.getProgress(ctx, raw, nil, read)
+}
+
+func (c Checker) getProgress(ctx context.Context, raw string, progress func(done, total int64), read func(io.Reader) error) error {
 	u, err := url.Parse(raw)
 	if err != nil {
 		return err
@@ -262,6 +287,10 @@ func (c Checker) get(ctx context.Context, raw string, read func(io.Reader) error
 	defer resp.Body.Close()
 	if resp.StatusCode != 200 {
 		return fmt.Errorf("download %s: %s", filepath.Base(u.Path), resp.Status)
+	}
+	if progress != nil {
+		progress(0, resp.ContentLength)
+		return read(&progressReader{r: resp.Body, total: resp.ContentLength, fn: progress})
 	}
 	return read(resp.Body)
 }

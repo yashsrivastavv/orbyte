@@ -43,7 +43,8 @@ esac
 	}))
 	defer reg.Close()
 	s := &Server{Log: slog.New(slog.NewTextHandler(io.Discard, nil)),
-		ClaudeUpdates: &claudeUpdater{bin: func() string { return bin }, latestURL: reg.URL, client: reg.Client()}}
+		AgentUpdates: []*claudeUpdater{{info: ClaudeCodeInfo{ID: "claude", Label: "Claude Code"}, bin: func() string { return bin }, latestURL: reg.URL, client: reg.Client(),
+			updateArgs: func(b string) []string { return []string{b, "update"} }}}}
 	ts := httptest.NewServer(s.Handler())
 	defer ts.Close()
 	get := func(q string) ClaudeCodeInfo {
@@ -73,8 +74,23 @@ esac
 	}
 
 	// A registry it cannot reach is reported, not mistaken for "up to date".
-	s.ClaudeUpdates.latestURL = "http://127.0.0.1:1/x"
-	if i := s.ClaudeUpdates.check(context.Background(), true); i.CheckError == "" {
+	s.AgentUpdates[0].latestURL = "http://127.0.0.1:1/x"
+	if i := s.AgentUpdates[0].check(context.Background(), true); i.CheckError == "" {
 		t.Fatalf("want a check error: %+v", i)
+	}
+}
+
+func TestCodexUpdateCommand(t *testing.T) {
+	dir := t.TempDir()
+	cask := filepath.Join(dir, "Caskroom", "codex", "0.5", "codex")
+	os.MkdirAll(filepath.Dir(cask), 0o755)
+	os.WriteFile(cask, []byte("#!/bin/sh\n"), 0o755)
+	link := filepath.Join(dir, "codex")
+	os.Symlink(cask, link)
+	if got := strings.Join(codexUpdate(link), " "); got != "brew upgrade --cask codex" {
+		t.Fatalf("cask: %s", got)
+	}
+	if got := strings.Join(codexUpdate("/usr/local/lib/node_modules/.bin/codex"), " "); got != "npm install -g @openai/codex@latest" {
+		t.Fatalf("npm: %s", got)
 	}
 }

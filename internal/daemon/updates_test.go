@@ -83,6 +83,10 @@ func TestInstallUpdateReplacesBinaryThenRestarts(t *testing.T) {
 	case <-time.After(20 * time.Second):
 		t.Fatalf("daemon never restarted: %+v", get())
 	}
+	// The app saw the download arrive in full.
+	if v := s.updateView(); v.Done != int64(tgz.Len()) || v.Total != int64(tgz.Len()) || v.State != "restarting" {
+		t.Fatalf("progress: done %d total %d state %q, want %d", v.Done, v.Total, v.State, tgz.Len())
+	}
 	if b, _ := os.ReadFile(exe); !bytes.Equal(b, newBin) {
 		t.Fatalf("binary not replaced: %q", b)
 	}

@@ -13,18 +13,26 @@ import (
 	"strings"
 	"sync"
 	"time"
+
+	"github.com/yashsrivastavv/orbyte/internal/ui"
 )
 
-// Claude Code updates: the version installed on this computer, the newest
-// one published, and an Update button that runs `claude update`. Agents
-// already running keep the version they started with until restarted.
+// Agent updates (Claude Code, Codex): the version installed on this
+// computer, the newest one published, and an Update button. Agents already
+// running keep the version they started with until restarted.
 
-// claudeLatestURL is where the newest version is read (npm's record of the
-// package). ORBYTE_CLAUDE_LATEST_URL points it at a company mirror.
-const claudeLatestURL = "https://registry.npmjs.org/@anthropic-ai/claude-code/latest"
+// Where the newest versions are read (npm's record of each package).
+// ORBYTE_CLAUDE_LATEST_URL / ORBYTE_CODEX_LATEST_URL point them at a mirror.
+const (
+	claudeLatestURL = "https://registry.npmjs.org/@anthropic-ai/claude-code/latest"
+	codexLatestURL  = "https://registry.npmjs.org/@openai/codex/latest"
+)
 
-// ClaudeCodeInfo is the state the page shows.
+// ClaudeCodeInfo is the state the page shows for one agent.
 type ClaudeCodeInfo struct {
+	ID         string    `json:"id"`
+	Label      string    `json:"label"`
+	Icon       string    `json:"icon,omitempty"` // the agent's icon, when the app has one
 	Installed  string    `json:"installed,omitempty"`
 	Latest     string    `json:"latest,omitempty"`
 	Available  bool      `json:"available"`
@@ -42,6 +50,44 @@ type claudeUpdater struct {
 	bin       func() string
 	latestURL string
 	client    *http.Client
+	// updateArgs is the command that updates the agent installed at bin.
+	updateArgs func(bin string) []string
+	// optional: shown only when installed.
+	optional bool
+}
+
+// codexBin finds the codex command.
+func codexBin() string { return findCLI([]string{"codex"}) }
+
+// codexUpdate updates Codex the way it was installed: Homebrew or npm.
+func codexUpdate(bin string) []string {
+	real, err := filepath.EvalSymlinks(bin)
+	if err != nil {
+		real = bin
+	}
+	switch {
+	case strings.Contains(real, "/Caskroom/"):
+		return []string{"brew", "upgrade", "--cask", "codex"}
+	case strings.Contains(real, "/Cellar/"):
+		return []string{"brew", "upgrade", "codex"}
+	}
+	return []string{"npm", "install", "-g", "@openai/codex@latest"}
+}
+
+func newAgentUpdaters() []*claudeUpdater {
+	env := func(k, def string) string {
+		if v := strings.TrimSpace(os.Getenv(k)); v != "" {
+			return v
+		}
+		return def
+	}
+	cl := &http.Client{}
+	return []*claudeUpdater{
+		{info: ClaudeCodeInfo{ID: "claude", Label: "Claude Code"}, bin: claudeBin, latestURL: env("ORBYTE_CLAUDE_LATEST_URL", claudeLatestURL), client: cl,
+			updateArgs: func(bin string) []string { return []string{bin, "update"} }},
+		{info: ClaudeCodeInfo{ID: "codex", Label: "Codex"}, bin: codexBin, latestURL: env("ORBYTE_CODEX_LATEST_URL", codexLatestURL), client: cl,
+			updateArgs: codexUpdate, optional: true},
+	}
 }
 
 var versionRE = regexp.MustCompile(`\d+\.\d+\.\d+`)
@@ -141,20 +187,25 @@ func (u *claudeUpdater) update() error {
 	u.mu.Lock()
 	if u.info.State == "updating" {
 		u.mu.Unlock()
-		return errors.New("Claude Code is already updating")
+		return errors.New(u.info.Label + " is already updating")
 	}
 	bin := u.bin()
+	label := u.info.Label
 	if bin == "" {
 		u.mu.Unlock()
-		return errors.New("Claude Code is not installed on this computer")
+		return errors.New(label + " is not installed on this computer")
+	}
+	args := u.updateArgs(bin)
+	if p := findCLI(args[:1]); p != "" {
+		args[0] = p
 	}
 	from := u.info.Installed
-	u.info.State, u.info.Message = "updating", "Updating Claude Code…"
+	u.info.State, u.info.Message = "updating", "Updating "+label+"…"
 	u.mu.Unlock()
 	go func() {
 		ctx, cancel := context.WithTimeout(context.Background(), 10*time.Minute)
 		defer cancel()
-		out, err := exec.CommandContext(ctx, bin, "update").CombinedOutput()
+		out, err := exec.CommandContext(ctx, args[0], args[1:]...).CombinedOutput()
 		now, _ := u.installed(context.Background())
 		u.mu.Lock()
 		defer u.mu.Unlock()
@@ -166,7 +217,7 @@ func (u *claudeUpdater) update() error {
 		case err == nil:
 			u.info.State, u.info.Message = "updated", lastLines(string(out), 3)
 			if u.info.Message == "" {
-				u.info.Message = "Claude Code is up to date."
+				u.info.Message = label + " is up to date."
 			}
 		default:
 			msg := lastLines(string(out), 4)
@@ -195,24 +246,55 @@ func lastLines(s string, n int) string {
 	return strings.Join(lines, "\n")
 }
 
+func (s *Server) agentUpdater(id string) *claudeUpdater {
+	for _, u := range s.AgentUpdates {
+		if u.info.ID == id {
+			return u
+		}
+	}
+	return nil
+}
+
 func (s *Server) claudeUpdateRoutes(mux *http.ServeMux) {
 	s.ccOnce.Do(func() {
-		if s.ClaudeUpdates == nil {
-			url := claudeLatestURL
-			if v := strings.TrimSpace(os.Getenv("ORBYTE_CLAUDE_LATEST_URL")); v != "" {
-				url = v
-			}
-			s.ClaudeUpdates = &claudeUpdater{bin: claudeBin, latestURL: url, client: &http.Client{}}
+		if s.AgentUpdates == nil {
+			s.AgentUpdates = newAgentUpdaters()
 		}
 	})
-	mux.HandleFunc("GET /api/v1/claude-code", func(w http.ResponseWriter, r *http.Request) {
-		writeJSON(w, 200, s.ClaudeUpdates.check(r.Context(), r.URL.Query().Get("refresh") == "1"))
+	// Every agent CLI on this computer (Claude Code always, Codex when installed).
+	mux.HandleFunc("GET /api/v1/agent-updates", func(w http.ResponseWriter, r *http.Request) {
+		force := r.URL.Query().Get("refresh") == "1"
+		out := []ClaudeCodeInfo{}
+		for _, u := range s.AgentUpdates {
+			if i := u.check(r.Context(), force); i.Installed != "" || !u.optional {
+				i.Icon = ui.AgentIcon(i.ID)
+				out = append(out, i)
+			}
+		}
+		writeJSON(w, 200, out)
 	})
-	mux.HandleFunc("POST /api/v1/claude-code/update", func(w http.ResponseWriter, r *http.Request) {
-		if err := s.ClaudeUpdates.update(); err != nil {
+	mux.HandleFunc("POST /api/v1/agent-updates/{id}/update", func(w http.ResponseWriter, r *http.Request) {
+		u := s.agentUpdater(r.PathValue("id"))
+		if u == nil {
+			http.NotFound(w, r)
+			return
+		}
+		if err := u.update(); err != nil {
 			writeJSON(w, http.StatusConflict, errorBody{Error: err.Error()})
 			return
 		}
-		writeJSON(w, 202, s.ClaudeUpdates.check(r.Context(), false))
+		writeJSON(w, 202, u.check(r.Context(), false))
+	})
+	// Earlier names, for Claude Code alone.
+	mux.HandleFunc("GET /api/v1/claude-code", func(w http.ResponseWriter, r *http.Request) {
+		writeJSON(w, 200, s.agentUpdater("claude").check(r.Context(), r.URL.Query().Get("refresh") == "1"))
+	})
+	mux.HandleFunc("POST /api/v1/claude-code/update", func(w http.ResponseWriter, r *http.Request) {
+		u := s.agentUpdater("claude")
+		if err := u.update(); err != nil {
+			writeJSON(w, http.StatusConflict, errorBody{Error: err.Error()})
+			return
+		}
+		writeJSON(w, 202, u.check(r.Context(), false))
 	})
 }

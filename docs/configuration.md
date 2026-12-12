@@ -54,6 +54,7 @@ addresses and Start Core apply when Orbyte restarts (Settings has a Restart butt
 | `ORBYTE_PERMISSION_MODE` | Claude's default | permission mode for Dev, QA and Review (`default`, `acceptEdits`, `plan`, `auto`) |
 | `ORBYTE_UPDATE_CHECK` | on | `0`: never look for new releases |
 | `ORBYTE_CLAUDE_LATEST_URL` | npm | Where the newest Claude Code version is read (a JSON `{"version": …}`), for a company mirror |
+| `ORBYTE_CODEX_LATEST_URL` | npm | The same for Codex |
 | `ORBYTE_DEVTOOLS` | off | `1`: web inspector in the Linux window, for debugging |
 | `ORBYTE_CORE_LIVE` | on | Core follows the crew: updates are typed into Core's chat as they happen (batched; blocked workers at once). `0`: send them with your next message instead |
 | `ORBYTE_RESOLVE_THREADS` | on | `0`: leave review threads open after the agent has answered them |

@@ -1875,11 +1875,36 @@ async function openUsage() {
 // ---- Updates: check GitHub releases, install and restart from inside the app.
 let updData = null, updTimer = null;
 function updLabel(u) { return "Orbyte " + u.latest; }
+const UPD_BUSY = ["downloading", "verifying", "installing", "restarting"];
+function updBusy(u) { return !!u && UPD_BUSY.includes(u.state); }
+function mb(n) { return (n / 1048576).toFixed(n < 10485760 ? 1 : 0) + " MB"; }
+// updProgress: the steps of an update and a bar, for the sidebar card and
+// Settings. Downloading shows how much has arrived; the other steps run on.
+function updProgress(u, compact) {
+  const steps = [["downloading", "Download"], ["installing", "Install"], ["restarting", "Restart"]];
+  const at = u.state === "verifying" ? 0 : steps.findIndex(([k]) => k === u.state);
+  const pct = u.state === "downloading" && u.total > 0 ? Math.min(100, Math.round(u.done * 100 / u.total)) : -1;
+  let detail = u.message || "";
+  if (u.state === "downloading") detail = u.total > 0 ? mb(u.done) + " of " + mb(u.total) + " · " + pct + "%" : u.done > 0 ? mb(u.done) + " downloaded" : "Starting the download…";
+  const bar = h("div", { class: "pbar" + (pct < 0 ? " pbar-run" : ""), role: "progressbar", "aria-label": u.message || "Updating",
+    "aria-valuemin": "0", "aria-valuemax": "100" }, h("i", {}));
+  if (pct >= 0) { bar.firstChild.style.width = pct + "%"; bar.setAttribute("aria-valuenow", String(pct)); }
+  const stepsEl = compact
+    ? h("span", { class: "meta upd-step" }, "Step " + (at + 1) + " of 3 · " + (u.state === "verifying" ? "Checking" : steps[at][1]))
+    : h("ol", { class: "upd-steps" }, ...steps.map(([, label], i) =>
+      h("li", { class: i < at ? "done" : i === at ? "now" : "" }, h("span", { class: "sdot", "aria-hidden": "true" }, i < at ? "✓" : String(i + 1)), label)));
+  return h("div", { class: "upd-prog" },
+    stepsEl,
+    bar,
+    h("span", { class: "meta upd-detail" }, detail));
+}
 function updatePill() {
-  const u = updData, pill = $("upd-pill");
-  const show = !!(u && u.available && u.state !== "restarting");
-  pill.hidden = !show;
-  if (show) $("upd-pill-t").textContent = u.state === "downloading" || u.state === "installing" ? "Updating…" : "Update to " + u.latest;
+  const u = updData, pill = $("upd-pill"), card = $("upd-card");
+  const busy = updBusy(u);
+  pill.hidden = !(u && u.available && !busy);
+  if (!pill.hidden) $("upd-pill-t").textContent = "Update to " + u.latest;
+  card.hidden = !busy;
+  if (busy) card.replaceChildren(h("strong", {}, u.state === "restarting" ? "Restarting Orbyte" : "Updating Orbyte to " + u.latest), updProgress(u, true));
 }
 // ---- Open an agent's folder in an app (Files, Terminal, VS Code, IntelliJ…).
 let editorList = null;
@@ -1950,56 +1975,65 @@ function drawEditors(s) {
   $("d-editors").replaceChildren(...items);
 }
 
-// ---- Claude Code updates: a card when a newer version is out.
-let ccData = null, ccTimer = null;
-function ccDismissed(v) { try { return localStorage.getItem("orbyte.ccSkip") === v; } catch { return false; } }
+// ---- Agent updates (Claude Code, Codex): a card when a newer version is out.
+let agentUpd = [], ccTimer = null;
+function ccDismissed(a) { try { return localStorage.getItem("orbyte.skip." + a.id) === a.latest; } catch { return false; } }
 async function refreshClaudeCode(force) {
-  try { ccData = await api("GET", "/api/v1/claude-code" + (force ? "?refresh=1" : "")); } catch { return; }
+  try { agentUpd = await api("GET", "/api/v1/agent-updates" + (force ? "?refresh=1" : "")); } catch { return; }
   drawClaudeCode();
   clearTimeout(ccTimer);
-  if (ccData.state === "updating") ccTimer = setTimeout(() => refreshClaudeCode(false), 1500);
+  if (agentUpd.some((a) => a.state === "updating")) ccTimer = setTimeout(() => refreshClaudeCode(false), 1500);
 }
-async function updateClaudeCode() {
-  try { ccData = await api("POST", "/api/v1/claude-code/update"); } catch (e) { flash(e.message, true); return; }
-  drawClaudeCode();
-  ccTimer = setTimeout(() => refreshClaudeCode(false), 1500);
+async function updateAgent(a) {
+  try { await api("POST", `/api/v1/agent-updates/${a.id}/update`); } catch (e) { flash(e.message, true); return; }
+  refreshClaudeCode(false);
 }
-function ccRow() {
-  const c = ccData;
-  if (!c) return null;
-  const busy = c.state === "updating";
+// agentMark: the agent's own icon when the app ships one, otherwise a plain badge.
+const AGENT_TINT = { claude: "#D97757", codex: "#8a8f98" };
+function agentMark(a, size) {
+  if (a.icon) return h("img", { class: "agent-mark", src: a.icon, alt: "", width: size, height: size });
+  return h("span", { class: "agent-mark agent-badge", "aria-hidden": "true", style: `width:${size}px;height:${size}px;color:${AGENT_TINT[a.id] || "var(--mu)"}` },
+    strokeIcon(EDITOR_ICON.terminal, Math.round(size * 0.62)));
+}
+function agentRow(a) {
+  const busy = a.state === "updating";
   let status;
   if (busy) status = "Updating…";
-  else if (c.state === "failed") status = "Update failed: " + c.message;
-  else if (!c.installed) status = "Claude Code was not found on this computer.";
-  else if (c.available) status = "Claude Code " + c.latest + " is available.";
-  else if (c.state === "updated") status = c.message;
-  else if (c.checkError) status = "Could not check for updates: " + c.checkError;
+  else if (a.state === "failed") status = "Update failed: " + a.message;
+  else if (!a.installed) status = a.label + " was not found on this computer.";
+  else if (a.available) status = a.label + " " + a.latest + " is available.";
+  else if (a.state === "updated") status = a.message;
+  else if (a.checkError) status = "Could not check for updates: " + a.checkError;
   else status = "You have the latest version.";
   const check = h("button", { class: "btn", type: "button", disabled: busy, onclick: () => refreshClaudeCode(true) }, "Check now");
-  const upd = c.installed ? h("button", { class: "btn" + (c.available ? " btn-p" : ""), type: "button", disabled: busy, onclick: updateClaudeCode }, busy ? "Updating…" : "Update") : null;
-  return h("div", { class: "set-row", id: "s-cc" },
-    h("div", { class: "lbl" }, h("label", {}, "Claude Code " + (c.installed || "")),
-      h("span", { class: "meta " + (c.state === "failed" || (c.checkError && !c.available) ? "bad-tx" : "") }, status),
-      h("span", { class: "meta" }, "Runs claude update. Running agents keep their version until you restart them; new agents get the new one.")),
+  const upd = a.installed ? h("button", { class: "btn" + (a.available ? " btn-p" : ""), type: "button", disabled: busy, onclick: () => updateAgent(a) }, busy ? "Updating…" : "Update") : null;
+  return h("div", { class: "set-row agent-row", id: "s-agent-" + a.id },
+    h("div", { class: "lbl" }, h("label", {}, agentMark(a, 18), a.label + " " + (a.installed || "")),
+      busy ? h("div", { class: "pbar pbar-run" }, h("i", {})) : h("span", { class: "meta " + (a.state === "failed" || (a.checkError && !a.available) ? "bad-tx" : "") }, status),
+      h("span", { class: "meta" }, "Running agents keep their version until you restart them; new agents get the new one.")),
     h("div", { class: "ctl inline upd-btns" }, check, upd));
 }
+function ccRow() {
+  return agentUpd.length ? h("div", { id: "s-cc" }, ...agentUpd.map(agentRow)) : h("div", { id: "s-cc" });
+}
 function drawClaudeCode() {
-  const c = ccData, card = $("cc-card");
-  const show = !!c && (c.state === "updating" || c.state === "failed" || (c.available && !ccDismissed(c.latest)));
-  card.hidden = !show;
-  if (show) {
-    const busy = c.state === "updating";
-    card.replaceChildren(
+  const cards = agentUpd.filter((a) => a.state === "updating" || a.state === "failed" || (a.available && !ccDismissed(a))).map((a) => {
+    const busy = a.state === "updating";
+    return h("div", { class: "cc-card", id: "cc-" + a.id },
       h("div", { class: "cc-head" },
-        h("strong", {}, c.state === "failed" ? "Claude Code update failed" : "Claude Code update"),
+        agentMark(a, 22),
+        h("strong", {}, a.state === "failed" ? a.label + " update failed" : a.label + " update"),
         busy ? null : h("button", { class: "icon-x", type: "button", "aria-label": "Hide until the next version", title: "Hide until the next version",
-          onclick: () => { try { localStorage.setItem("orbyte.ccSkip", c.latest); } catch { /* private mode */ } drawClaudeCode(); } }, "×")),
-      h("span", { class: "mono meta cc-ver" }, c.state === "failed" ? c.message : "v" + c.installed + " → v" + c.latest),
-      h("button", { class: "btn btn-p", type: "button", disabled: busy, onclick: updateClaudeCode }, busy ? "Updating…" : c.state === "failed" ? "Retry" : "Update"));
+          onclick: () => { try { localStorage.setItem("orbyte.skip." + a.id, a.latest); } catch { /* private mode */ } drawClaudeCode(); } }, "×")),
+      busy ? h("div", { class: "pbar pbar-run", role: "progressbar", "aria-label": "Updating " + a.label }, h("i", {})) : null,
+      h("span", { class: "mono meta cc-ver" }, busy ? "Updating to v" + a.latest + "…" : a.state === "failed" ? a.message : "v" + a.installed + " → v" + a.latest),
+      busy ? null : h("button", { class: "btn btn-p", type: "button", onclick: () => updateAgent(a) }, a.state === "failed" ? "Retry" : "Update"));
+  });
+  $("cc-cards").replaceChildren(...cards);
+  for (const a of agentUpd) {
+    if (a.state === "updated" && a.message && drawClaudeCode.seen?.[a.id] !== a.message) flash(a.message);
+    (drawClaudeCode.seen ||= {})[a.id] = a.message;
   }
-  if (c && c.state === "updated" && c.message && drawClaudeCode.last !== c.message) { flash(c.message); }
-  if (c) drawClaudeCode.last = c.message;
   const sec = $("s-cc");
   if (sec) sec.replaceWith(ccRow());
 }
@@ -2008,8 +2042,8 @@ async function refreshUpdate(force) {
   const q = force === "stale" ? "?refresh=stale" : force ? "?refresh=1" : "";
   try { updData = await api("GET", "/api/v1/update" + q); } catch { return; }
   updatePill();
-  const sec = $("s-upd");
-  if (sec) sec.replaceWith(updatesSection(null));
+  if (updBusy(updData) && !updTimer) watchUpdate(updData.current);
+  redrawUpdRow();
 }
 // While an update installs, watch it; once the daemon comes back as a new
 // version, reload so the new UI is used.
@@ -2017,36 +2051,48 @@ async function watchUpdate(from) {
   clearTimeout(updTimer);
   let u = null;
   try { u = await api("GET", "/api/v1/update"); } catch { /* restarting */ }
+  if (!u && updData && ["installing", "restarting"].includes(updData.state)) {
+    // The daemon is away while it restarts into the new version.
+    updData = { ...updData, state: "restarting", message: "Starting the new version…" };
+    updatePill();
+  }
   if (u) {
     updData = u;
     updatePill();
     if (u.current !== from) { location.reload(); return; }
-    const sec = $("s-upd");
-    if (sec) sec.replaceWith(updatesSection(null));
+    redrawUpdRow();
     if (u.state === "failed" || (!u.state && !u.available)) return;
   }
-  updTimer = setTimeout(() => watchUpdate(from), 1000);
+  updTimer = setTimeout(() => watchUpdate(from), updData && updData.state === "downloading" ? 400 : 900);
 }
 async function installUpdate() {
   const from = updData && updData.current;
   try { updData = await api("POST", "/api/v1/update/install", {}); } catch (e) { flash(e.message, true); return; }
   updatePill();
-  const sec = $("s-upd");
-  if (sec) sec.replaceWith(updatesSection(null));
+  redrawUpdRow();
   watchUpdate(from);
+}
+// redrawUpdRow refreshes the Orbyte row in Settings › Updates, wherever
+// Settings shows it.
+function redrawUpdRow() {
+  const r = $("s-upd-row");
+  if (!r) return;
+  const sec = updatesSection(null);
+  const fresh = sec && sec.querySelector("#s-upd-row");
+  if (fresh) r.replaceWith(fresh);
 }
 function updatesSection(f, row, toggle) {
   const u = updData;
   if (!u) return null;
   const when = (t) => t && !String(t).startsWith("0001") ? new Date(t).toLocaleDateString(undefined, { day: "numeric", month: "short", year: "numeric" }) : "";
   let status, tone = null;
-  if (u.state === "downloading" || u.state === "installing" || u.state === "restarting") { status = u.message; tone = true; }
+  if (updBusy(u)) { status = u.message; tone = true; }
   else if (u.state === "failed") { status = "Update failed: " + u.message; tone = false; }
   else if (u.available) { status = "Orbyte " + u.latest + " is available" + (when(u.published) ? " (released " + when(u.published) + ")" : "") + "."; tone = true; }
   else if (u.checkError) { status = "Could not check for updates: " + u.checkError; tone = false; }
   else if (u.latest) { status = "You have the latest version."; tone = true; }
   else { status = u.check ? "Not checked yet." : "Automatic checks are off."; }
-  const busy = ["downloading", "installing", "restarting"].includes(u.state);
+  const busy = updBusy(u);
   const check = h("button", { class: "btn", type: "button", disabled: busy }, "Check now");
   check.addEventListener("click", async () => { check.disabled = true; check.textContent = "Checking…"; await refreshUpdate(true); });
   const install = u.available && u.canInstall ? h("button", { class: "btn btn-p", type: "button", disabled: busy, onclick: installUpdate },
@@ -2057,9 +2103,9 @@ function updatesSection(f, row, toggle) {
   const whatsNew = (u.notes || "").split(/^##\s+Install\b/m)[0].replace(/^##\s+What's new\s*$/m, "").trim();
   const notes = u.available && whatsNew ? h("details", { class: "upd-notes" }, h("summary", {}, "What's new in " + u.latest), md(whatsNew)) : null;
   const rows = [
-    h("div", { class: "set-row" },
+    h("div", { class: "set-row", id: "s-upd-row" },
       h("div", { class: "lbl" }, h("label", {}, "Orbyte " + u.current),
-        h("span", { class: "meta " + (tone === false ? "bad-tx" : "") }, status),
+        busy ? updProgress(u) : h("span", { class: "meta " + (tone === false ? "bad-tx" : "") }, status),
         u.lastResult ? h("span", { class: "meta ok-tx" }, u.lastResult) : null,
         !u.canInstall && u.available && u.why ? h("span", { class: "meta" }, u.why) : null,
         u.available && u.canInstall && how ? h("span", { class: "meta" }, how + " Running agents keep working.") : null),
@@ -2882,11 +2928,16 @@ showPage("board");
   setInterval(() => refreshClaudeCode(false), 30 * 60 * 1000);
 })();
 
-$("upd-pill").addEventListener("click", async () => {
-  await openSettings();
-  const sec = $("s-upd");
-  if (sec) sec.scrollIntoView({ behavior: "smooth", block: "start" });
-});
+// The pill and the progress card open Settings › Updates.
+for (const id of ["upd-pill", "upd-card"]) {
+  $(id).addEventListener("click", async (e) => {
+    if (e.target.closest("button") && id === "upd-card") return;
+    settingsPage = "updates";
+    await openSettings();
+    const r = $("s-upd-row");
+    if (r) r.scrollIntoView({ behavior: "smooth", block: "start" });
+  });
+}
 
 // The sidebar's "ready to merge" count, kept fresh while the PR page is shut.
 async function prsCount() {

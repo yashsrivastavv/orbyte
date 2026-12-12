@@ -37,8 +37,10 @@ type updates struct {
 	latest    *update.Release
 	checkedAt time.Time
 	checkErr  string
-	state     string // "", "downloading", "installing", "restarting", "failed"
+	state     string // "", "downloading", "verifying", "installing", "restarting", "failed"
 	message   string
+	done      int64  // bytes downloaded so far
+	total     int64  // size of the download, or -1 when unknown
 	last      string // how the previous install went, read at start
 }
 
@@ -57,8 +59,11 @@ type UpdateView struct {
 	Why        string    `json:"why,omitempty"` // why it cannot install here
 	State      string    `json:"state,omitempty"`
 	Message    string    `json:"message,omitempty"`
-	LastResult string    `json:"lastResult,omitempty"`
-	Check      bool      `json:"check"`
+	// Download progress while State is "downloading".
+	Done       int64  `json:"done,omitempty"`
+	Total      int64  `json:"total,omitempty"`
+	LastResult string `json:"lastResult,omitempty"`
+	Check      bool   `json:"check"`
 }
 
 func (s *Server) updateCheckOn() bool {
@@ -144,6 +149,7 @@ func (s *Server) updateView() UpdateView {
 	s.upd.mu.Lock()
 	defer s.upd.mu.Unlock()
 	v.CheckedAt, v.CheckError, v.State, v.Message, v.LastResult = s.upd.checkedAt, s.upd.checkErr, s.upd.state, s.upd.message, s.upd.last
+	v.Done, v.Total = s.upd.done, s.upd.total
 	if r := s.upd.latest; r != nil {
 		v.Latest, v.Notes, v.URL, v.Published = r.Version, r.Notes, r.URL, r.At
 		v.Available = update.Newer(r.Version, Version)
@@ -195,13 +201,14 @@ func (s *Server) updateRoutes(mux *http.ServeMux) {
 			return
 		}
 		s.upd.mu.Lock()
-		if s.upd.state == "downloading" || s.upd.state == "installing" || s.upd.state == "restarting" {
+		if s.upd.state == "downloading" || s.upd.state == "verifying" || s.upd.state == "installing" || s.upd.state == "restarting" {
 			s.upd.mu.Unlock()
 			writeErr(w, errors.New("an update is already being installed"))
 			return
 		}
 		rel := *s.upd.latest
 		s.upd.state, s.upd.message = "downloading", "Downloading Orbyte "+rel.Version+"…"
+		s.upd.done, s.upd.total = 0, -1
 		s.upd.mu.Unlock()
 		go s.installUpdate(context.WithoutCancel(r.Context()), rel)
 		writeJSON(w, 202, s.updateView())
@@ -228,7 +235,15 @@ func (s *Server) installUpdate(ctx context.Context, rel update.Release) {
 	m, target := update.Detect(exe, Version)
 	dir := filepath.Join(s.updateDir(), "v"+rel.Version)
 	defer os.RemoveAll(dir)
-	file, err := update.Checker{API: s.UpdateAPI}.Download(ctx, rel, update.Asset(m, rel.Version), dir)
+	progress := func(done, total int64) {
+		s.upd.mu.Lock()
+		s.upd.done, s.upd.total = done, total
+		if total > 0 && done >= total {
+			s.upd.state, s.upd.message = "verifying", "Checking the download…"
+		}
+		s.upd.mu.Unlock()
+	}
+	file, err := update.Checker{API: s.UpdateAPI, Progress: progress}.Download(ctx, rel, update.Asset(m, rel.Version), dir)
 	if err != nil {
 		s.setUpdateState("failed", err.Error())
 		return

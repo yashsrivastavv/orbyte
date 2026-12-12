@@ -29,6 +29,17 @@ func Handler() http.Handler {
 	})
 }
 
+// AgentIcon is the served path of an agent's icon (static/agents/<id>.svg
+// or .png), or "" when the app has none.
+func AgentIcon(id string) string {
+	for _, ext := range []string{".svg", ".png"} {
+		if _, err := fs.Stat(files, "static/agents/"+id+ext); err == nil {
+			return "/agents/" + id + ext
+		}
+	}
+	return ""
+}
+
 // Icon is Orbyte's logo as SVG, for the Linux desktop entry.
 func Icon() []byte {
 	b, _ := files.ReadFile("static/logo.svg")

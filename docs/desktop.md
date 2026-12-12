@@ -79,12 +79,19 @@ Click a sent picture to see it full size over the app; Esc, ✕ or a click besid
 **Plan with Core**, **Add picture** (or paste / drop into the notes) gives the planner mock-ups and
 screenshots: they are copied into its folder and named in its task.
 
-### Claude Code updates
+### Updates
 
-When a newer Claude Code is out, a card in the sidebar shows both versions; **Update** runs
-`claude update`. Settings › Updates has the same row with **Check now**. Running agents keep their
-version until you restart them; new agents start with the new one. The newest version is read from
-npm (`ORBYTE_CLAUDE_LATEST_URL` points it at a company mirror).
+**Update and restart** (Settings › Updates, or the sidebar's update button) shows each step: the
+download filling up with MB and percent, the install, then the restart, after which the window
+reloads into the new version.
+
+When a newer Claude Code or Codex is out, a card in the sidebar shows the agent and both versions;
+**Update** runs `claude update`, or for Codex `brew upgrade` / `npm install -g`, matching how it was
+installed. Settings › Updates has a row per agent with **Check now**. Running agents keep their
+version until you restart them; new agents start with the new one. The newest versions are read from
+npm (`ORBYTE_CLAUDE_LATEST_URL` and `ORBYTE_CODEX_LATEST_URL` point them at a company mirror). The
+cards show each agent's own icon when `internal/ui/static/agents/claude.svg` or `codex.svg` is
+present.
 
 ### Permission requests
 
