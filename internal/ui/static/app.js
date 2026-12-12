@@ -919,7 +919,7 @@ function card(s) {
   else if (s.status === "merge_conflict") tag = h("span", { class: "tag tag-bad" }, "Merge conflict · rebase asked");
   else if (s.status === "merged") tag = h("span", { class: "tag tag-ok" }, "Merged");
   const pr = s.pr;
-  const el = h("button", { class: "card" + (d.you ? " attn" : ""), type: "button", "data-key": s.id, onclick: (e) => openDrawer(s.id, e.currentTarget),
+  const el = h("button", { class: "card" + (d.you ? " attn" : ""), type: "button", "data-key": s.id, onclick: () => openDrawer(s.id),
     draggable: s.role === "dev" && !s.terminated ? "true" : null, title: s.role === "dev" && !s.terminated ? "Drag onto QA or Review & CI to hand it over" : null },
     h("span", { class: "key", title: s.repoPath }, (s.mission || s.name) + " · " + repoName(s.repoPath) + (pr ? " · " + (pr.provider === "gitlab" ? "MR " : "PR ") + prLabel(pr) : "")),
     h("span", { class: "ttl" }, cardTitle(s)),
@@ -1055,31 +1055,15 @@ function deleteDialog(s) {
 
 // ----- mission view -----
 
-// The card you click grows into the mission page (and shrinks back on the
-// way out): a view transition between the card and the page's header.
-function morph(from, to, update) {
-  if (!from || !motionOn() || !document.startViewTransition) { update(); return; }
-  const root = document.documentElement;
-  from.style.viewTransitionName = "mission";
-  root.classList.add("vt-mission");
-  const t = document.startViewTransition(() => {
-    from.style.viewTransitionName = "";
-    update();
-    const target = to();
-    if (target) target.style.viewTransitionName = "mission";
-  });
-  t.finished.finally(() => {
-    root.classList.remove("vt-mission");
-    const target = to();
-    if (target) target.style.viewTransitionName = "";
-  });
+// A page that opens fades in and rises a few pixels: quick, so it never
+// slows you down.
+function enter(el) {
+  if (!el || !motionOn()) return;
+  el.animate([{ opacity: 0, transform: "translateY(6px)" }, { opacity: 1, transform: "none" }], { duration: 200, easing: EASE });
 }
 
-function openDrawer(id, from) {
-  if (from && from.classList && from.classList.contains("card")) {
-    morph(from, () => document.querySelector("#drawer .m-head"), () => openDrawer(id));
-    return;
-  }
+function openDrawer(id) {
+  const fresh = openId !== id;
   openId = id;
   lastScreen = null;
   $("d-more").open = false;
@@ -1087,23 +1071,16 @@ function openDrawer(id, from) {
   fillDrawer();
   pollScreen();
   setView(view);
+  if (fresh) enter($("drawer"));
 }
 
-function closeDrawer(ev) {
-  const id = openId;
-  const head = document.querySelector("#drawer .m-head");
-  const shut = () => {
-    openId = null;
-    showPage("board");
-    clearTimeout(screenTimer);
-    clearTimeout(chatTimer);
-    render();
-  };
-  if (ev && id && head && !$("drawer").hidden) {
-    morph(head, () => document.querySelector(`.card[data-key="${CSS.escape(id)}"]`), shut);
-    return;
-  }
-  shut();
+function closeDrawer() {
+  openId = null;
+  showPage("board");
+  clearTimeout(screenTimer);
+  clearTimeout(chatTimer);
+  render();
+  enter($("board"));
 }
 
 function clock(iso) {

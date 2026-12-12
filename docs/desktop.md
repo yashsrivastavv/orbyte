@@ -106,7 +106,7 @@ Claude Code card shows the Claude mark; Codex shows a plain badge until OpenAI's
 
 ### Animations
 
-Small animations show what changed. Cards glide to their new column, and a card you click grows into its mission page (Back shrinks it again). Steps fill in as they finish, counts pop when they change, and a pull request that gets merged earns a short burst of confetti. Switching between light and dark reveals the new theme in a circle from where you clicked.
+Small animations show what changed. Cards glide to their new column, and pages fade in as they open. Steps fill in as they finish, counts pop when they change, and a pull request that gets merged earns a short burst of confetti. Switching between light and dark reveals the new theme in a circle from where you clicked.
 
 To turn them off, go to **Settings › Appearance › Animations**. They are also off when your system asks for reduced motion.
 

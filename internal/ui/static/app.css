@@ -766,12 +766,6 @@ html.desktop .sp-content { padding-top: 28px; }
 html.vt-theme::view-transition-old(root), html.vt-theme::view-transition-new(root) { animation: none; mix-blend-mode: normal; }
 html.vt-theme::view-transition-new(root) { z-index: 2; }
 
-/* A card grows into its mission page (and back): the card and the page's
-   header share the name "mission" during the transition. */
-html.vt-mission::view-transition-group(mission) { animation-duration: .42s; animation-timing-function: cubic-bezier(.2, .8, .2, 1); }
-html.vt-mission::view-transition-old(mission), html.vt-mission::view-transition-new(mission) { height: 100%; object-fit: cover; }
-html.vt-mission::view-transition-old(root), html.vt-mission::view-transition-new(root) { animation-duration: .28s; }
-
 /* Steps: a step that just finished fills its bar; the current one glows. */
 .step .bar { transform-origin: left center; }
 .step.just-done .bar { animation: step-fill .7s cubic-bezier(.2, .8, .2, 1); }
