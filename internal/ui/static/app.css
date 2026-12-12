@@ -763,5 +763,29 @@ html.desktop .sp-content { padding-top: 28px; }
 
 /* Theme switch: the new theme is revealed by a growing circle (switchTheme);
    the two snapshots are not cross-faded. */
-::view-transition-old(root), ::view-transition-new(root) { animation: none; mix-blend-mode: normal; }
-::view-transition-new(root) { z-index: 2; }
+html.vt-theme::view-transition-old(root), html.vt-theme::view-transition-new(root) { animation: none; mix-blend-mode: normal; }
+html.vt-theme::view-transition-new(root) { z-index: 2; }
+
+/* A card grows into its mission page (and back): the card and the page's
+   header share the name "mission" during the transition. */
+html.vt-mission::view-transition-group(mission) { animation-duration: .42s; animation-timing-function: cubic-bezier(.2, .8, .2, 1); }
+html.vt-mission::view-transition-old(mission), html.vt-mission::view-transition-new(mission) { height: 100%; object-fit: cover; }
+html.vt-mission::view-transition-old(root), html.vt-mission::view-transition-new(root) { animation-duration: .28s; }
+
+/* Steps: a step that just finished fills its bar; the current one glows. */
+.step .bar { transform-origin: left center; }
+.step.just-done .bar { animation: step-fill .7s cubic-bezier(.2, .8, .2, 1); }
+@keyframes step-fill { from { transform: scaleX(0); } to { transform: scaleX(1); } }
+.step.current .bar { animation: step-now 2.6s ease-in-out infinite; }
+@keyframes step-now { 0%, 100% { opacity: 1; } 50% { opacity: .55; } }
+
+/* Counts pop when they change (setCount). */
+#nav-missions-n, #needs-count { display: inline-block; }
+
+.confetti { position: fixed; inset: 0; width: 100vw; height: 100vh; pointer-events: none; z-index: 2000; }
+
+/* Animations off (Settings › Appearance) or less motion asked for. */
+html.no-motion *, html.no-motion *::before, html.no-motion *::after { animation: none !important; transition: none !important; }
+@media (prefers-reduced-motion: reduce) {
+  .step.just-done .bar, .step.current .bar { animation: none; }
+}

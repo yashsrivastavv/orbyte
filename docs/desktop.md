@@ -104,6 +104,12 @@ npm (`ORBYTE_CLAUDE_LATEST_URL` and `ORBYTE_CODEX_LATEST_URL` point them at a co
 Claude Code card shows the Claude mark; Codex shows a plain badge until OpenAI's icon is added as
 `internal/ui/static/agents/codex.svg`.
 
+### Animations
+
+Small animations show what changed. Cards glide to their new column, and a card you click grows into its mission page (Back shrinks it again). Steps fill in as they finish, counts pop when they change, and a pull request that gets merged earns a short burst of confetti. Switching between light and dark reveals the new theme in a circle from where you clicked.
+
+To turn them off, go to **Settings › Appearance › Animations**. They are also off when your system asks for reduced motion.
+
 ### Permission requests
 
 Claude Code's permission dialog appears as buttons: **Allow once**, **Allow always**, **Deny**, and

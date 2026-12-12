@@ -9,6 +9,7 @@
   }
   const root = document.documentElement;
   root.setAttribute("data-theme", t);
+  try { if (localStorage.getItem("orbyte.motion") === "off") root.classList.add("no-motion"); } catch (e) { /* storage unavailable */ }
   const app = window.webkit && window.webkit.messageHandlers && window.webkit.messageHandlers.orbyte;
   if (app) {
     let glass = "on";

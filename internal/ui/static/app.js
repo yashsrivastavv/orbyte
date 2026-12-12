@@ -267,6 +267,85 @@ function visible() { return sessions.filter((s) => !s.archived); }
 
 let dragId = null, dragFrom = null, renderPending = false;
 
+// ---- Motion: small animations that show what changed. Off when the system
+// asks for less motion, or with Settings › Appearance › Animations.
+function motionOn() {
+  if (window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches) return false;
+  return store.get("orbyte.motion", "on") !== "off";
+}
+let rendered = false; // the first render has nothing to animate from
+const EASE = "cubic-bezier(.2, .8, .2, 1)";
+// Where each keyed element (data-key) is, before a redraw.
+function positions(root) {
+  const m = new Map();
+  if (!root || root.offsetParent === null) return m;
+  for (const el of root.querySelectorAll("[data-key]")) {
+    const r = el.getBoundingClientRect();
+    if (r.width) m.set(el.dataset.key, r);
+  }
+  return m;
+}
+// glide moves each element from where it was to where it is now, and fades
+// in the ones that are new.
+function glide(root, before) {
+  if (!motionOn() || !rendered || !before.size || root.offsetParent === null) return;
+  for (const el of root.querySelectorAll("[data-key]")) {
+    const a = before.get(el.dataset.key), b = el.getBoundingClientRect();
+    if (a) {
+      const dx = a.left - b.left, dy = a.top - b.top;
+      if (Math.abs(dx) > 2 || Math.abs(dy) > 2) el.animate([{ transform: `translate(${dx}px, ${dy}px)` }, { transform: "none" }], { duration: 420, easing: EASE });
+    } else {
+      el.animate([{ opacity: 0, transform: "translateY(8px) scale(.98)" }, { opacity: 1, transform: "none" }], { duration: 320, easing: EASE });
+    }
+  }
+}
+// setCount changes a number with a small pop when it changes.
+function setCount(el, v) {
+  const s = String(v);
+  if (el.textContent === s) return;
+  const had = el.textContent !== "";
+  el.textContent = s;
+  if (had && s && rendered && motionOn()) el.animate([{ transform: "scale(1.4)" }, { transform: "none" }], { duration: 420, easing: EASE });
+}
+// confetti: a short burst from a point, for a merged pull request.
+function confetti(x, y) {
+  if (!motionOn()) return;
+  const c = document.createElement("canvas");
+  c.className = "confetti";
+  c.width = innerWidth * devicePixelRatio; c.height = innerHeight * devicePixelRatio;
+  document.body.append(c);
+  const g = c.getContext("2d"); g.scale(devicePixelRatio, devicePixelRatio);
+  const css = getComputedStyle(document.documentElement);
+  const colors = ["--brand", "--ok", "--dev", "--qa", "--rev"].map((v) => css.getPropertyValue(v).trim() || "#6D5BEF");
+  const bits = Array.from({ length: 70 }, () => {
+    const a = -Math.PI / 2 + (Math.random() - 0.5) * 2.2, v = 5 + Math.random() * 6;
+    return { x, y, vx: Math.cos(a) * v, vy: Math.sin(a) * v, r: Math.random() * 6, w: 4 + Math.random() * 4, h: 7 + Math.random() * 5, s: (Math.random() - 0.5) * 0.4, c: colors[Math.floor(Math.random() * colors.length)] };
+  });
+  const t0 = performance.now();
+  (function frame(t) {
+    const k = (t - t0) / 1400;
+    g.clearRect(0, 0, innerWidth, innerHeight);
+    for (const b of bits) {
+      b.vy += 0.22; b.vx *= 0.99; b.x += b.vx; b.y += b.vy; b.r += b.s;
+      g.save(); g.globalAlpha = Math.max(0, 1 - k); g.translate(b.x, b.y); g.rotate(b.r); g.fillStyle = b.c; g.fillRect(-b.w / 2, -b.h / 2, b.w, b.h); g.restore();
+    }
+    if (k < 1) requestAnimationFrame(frame); else c.remove();
+  })(t0);
+}
+// celebrate pull requests that were merged since the last update.
+const lastStatus = new Map();
+function celebrateMerges() {
+  for (const s of sessions) {
+    const was = lastStatus.get(s.id);
+    lastStatus.set(s.id, s.status);
+    if (!rendered || !was || was === "merged" || s.status !== "merged" || !s.pr) continue;
+    const card = document.querySelector(`.card[data-key="${CSS.escape(s.id)}"]`);
+    const r = card && card.offsetParent !== null ? card.getBoundingClientRect() : null;
+    confetti(r ? r.left + r.width / 2 : innerWidth / 2, r ? r.top + r.height / 2 : innerHeight / 3);
+    flash(prLabel(s.pr) + " merged");
+  }
+}
+
 function render() {
   // Re-rendering mid-drag would drop the card being dragged.
   if (dragId) { renderPending = true; return; }
@@ -274,11 +353,12 @@ function render() {
   const core = live.find((s) => s.resident);
   const workers = live.filter((s) => s.role !== "core");
 
+  const before = { crew: positions($("crew")), needs: positions($("needs-rows")), board: positions($("board")) };
   renderCore(core, workers);
-  $("nav-missions-n").textContent = String(new Set(workers.map((x) => x.mission || x.id)).size || "");
+  setCount($("nav-missions-n"), new Set(workers.map((x) => x.mission || x.id)).size || "");
 
   // Crew: the workers, each with what it is doing. Core has its own card above.
-  const crewRow = (x, line) => h("li", {}, h("button", { class: "crew-item" + (x.id === openId ? " on" : ""), type: "button", onclick: () => openDrawer(x.id) },
+  const crewRow = (x, line) => h("li", { "data-key": x.id }, h("button", { class: "crew-item" + (x.id === openId ? " on" : ""), type: "button", onclick: () => openDrawer(x.id) },
     av(x),
     h("span", { class: "who" },
       h("span", {}, h("span", { class: "name" }, x.name), h("span", { class: "role" }, x.roleLabel + (x.agent === "codex" ? " · Codex" : ""))),
@@ -298,9 +378,13 @@ function render() {
   // Needs you.
   const needs = needItems();
   $("needs").hidden = !needs.length;
-  $("needs-count").textContent = String(needs.length);
+  setCount($("needs-count"), needs.length);
   $("needs-oldest").textContent = needs.length ? "Oldest waiting " + ago(needs[0].at) : "";
-  $("needs-rows").replaceChildren(...needs.map(needRow));
+  $("needs-rows").replaceChildren(...needs.map((n) => {
+    const row = needRow(n);
+    row.dataset.key = n.kind + ":" + (n.p ? n.p.key : n.s ? n.s.id : "") + ":" + (n.at || "");
+    return row;
+  }));
 
   const archived = sessions.filter((s) => s.archived).length;
   $("archived-btn").hidden = !archived;
@@ -335,6 +419,11 @@ function render() {
     const top = scrolled[b.parentElement.dataset.col];
     if (top) b.scrollTop = top;
   }
+  glide($("crew"), before.crew);
+  glide($("needs-rows"), before.needs);
+  glide($("board"), before.board);
+  celebrateMerges();
+  rendered = true;
   if (openId) fillDrawer();
 }
 
@@ -830,7 +919,7 @@ function card(s) {
   else if (s.status === "merge_conflict") tag = h("span", { class: "tag tag-bad" }, "Merge conflict · rebase asked");
   else if (s.status === "merged") tag = h("span", { class: "tag tag-ok" }, "Merged");
   const pr = s.pr;
-  const el = h("button", { class: "card" + (d.you ? " attn" : ""), type: "button", onclick: () => openDrawer(s.id),
+  const el = h("button", { class: "card" + (d.you ? " attn" : ""), type: "button", "data-key": s.id, onclick: (e) => openDrawer(s.id, e.currentTarget),
     draggable: s.role === "dev" && !s.terminated ? "true" : null, title: s.role === "dev" && !s.terminated ? "Drag onto QA or Review & CI to hand it over" : null },
     h("span", { class: "key", title: s.repoPath }, (s.mission || s.name) + " · " + repoName(s.repoPath) + (pr ? " · " + (pr.provider === "gitlab" ? "MR " : "PR ") + prLabel(pr) : "")),
     h("span", { class: "ttl" }, cardTitle(s)),
@@ -966,7 +1055,31 @@ function deleteDialog(s) {
 
 // ----- mission view -----
 
-function openDrawer(id) {
+// The card you click grows into the mission page (and shrinks back on the
+// way out): a view transition between the card and the page's header.
+function morph(from, to, update) {
+  if (!from || !motionOn() || !document.startViewTransition) { update(); return; }
+  const root = document.documentElement;
+  from.style.viewTransitionName = "mission";
+  root.classList.add("vt-mission");
+  const t = document.startViewTransition(() => {
+    from.style.viewTransitionName = "";
+    update();
+    const target = to();
+    if (target) target.style.viewTransitionName = "mission";
+  });
+  t.finished.finally(() => {
+    root.classList.remove("vt-mission");
+    const target = to();
+    if (target) target.style.viewTransitionName = "";
+  });
+}
+
+function openDrawer(id, from) {
+  if (from && from.classList && from.classList.contains("card")) {
+    morph(from, () => document.querySelector("#drawer .m-head"), () => openDrawer(id));
+    return;
+  }
   openId = id;
   lastScreen = null;
   $("d-more").open = false;
@@ -976,12 +1089,21 @@ function openDrawer(id) {
   setView(view);
 }
 
-function closeDrawer() {
-  openId = null;
-  showPage("board");
-  clearTimeout(screenTimer);
-  clearTimeout(chatTimer);
-  render();
+function closeDrawer(ev) {
+  const id = openId;
+  const head = document.querySelector("#drawer .m-head");
+  const shut = () => {
+    openId = null;
+    showPage("board");
+    clearTimeout(screenTimer);
+    clearTimeout(chatTimer);
+    render();
+  };
+  if (ev && id && head && !$("drawer").hidden) {
+    morph(head, () => document.querySelector(`.card[data-key="${CSS.escape(id)}"]`), shut);
+    return;
+  }
+  shut();
 }
 
 function clock(iso) {
@@ -1186,6 +1308,7 @@ function timeline(s) {
   });
 }
 
+const stepStates = new Map(); // each mission's step states, to see one finish
 function fillDrawer() {
   const s = sessions.find((x) => x.id === openId);
   if (!s) return closeDrawer();
@@ -1248,14 +1371,19 @@ function fillDrawer() {
         h("span", { class: "sub" }, x.status === "needs_input" && x.attention ? x.attention : d.text));
     }) : [h("li", { class: "step s-none" }, h("span", { class: "bar" }), h("span", { class: "lbl" }, "Crew"), h("span", { class: "sub" }, "No workers yet. Ask Core to plan a ticket."))]));
   } else {
+    const was = stepStates.get(s.id) || {};
+    const now = {};
     pipe.replaceChildren(...pipeline(s).map((st) => {
-      const li = h("li", { class: "step s-" + st.state + (st.now ? " current" : "") + (st.mine ? " mine" : ""), "aria-current": st.now ? "step" : null },
+      now[st.label] = st.state;
+      const done = rendered && was[st.label] && was[st.label] !== "ok" && st.state === "ok";
+      const li = h("li", { class: "step s-" + st.state + (st.now ? " current" : "") + (st.mine ? " mine" : "") + (done ? " just-done" : ""), "aria-current": st.now ? "step" : null },
         h("span", { class: "bar" }),
         h("span", { class: "lbl" }, st.label + (st.now ? " · now" : "")),
         st.holder ? h("span", { class: "who" }, av(st.holder, st.holder.cls), h("span", {}, st.holder.name)) : null,
         h("span", { class: "sub" }, st.sub));
       return li;
     }));
+    stepStates.set(s.id, now);
   }
 
   const acts = [];
@@ -2588,12 +2716,19 @@ function renderSettings(savedNote) {
     store.set("orbyte.translucent", translucent.checked ? "on" : "off");
     document.documentElement.classList.toggle("glass", translucent.checked && desktopApp());
   });
+  const motionBox = h("input", { id: "s-motion", type: "checkbox" });
+  motionBox.checked = store.get("orbyte.motion", "on") !== "off";
+  motionBox.addEventListener("change", () => {
+    store.set("orbyte.motion", motionBox.checked ? "on" : "off");
+    document.documentElement.classList.toggle("no-motion", !motionBox.checked);
+  });
   const themeSel = h("select", { id: "s-theme" }, h("option", { value: "dark" }, "Dark"), h("option", { value: "light" }, "Light"));
   themeSel.value = document.documentElement.getAttribute("data-theme");
   themeSel.addEventListener("change", () => switchTheme(themeSel.value, { currentTarget: themeSel }));
   const look = h("section", { class: "set-sec", "aria-labelledby": "s-look-h" },
     h("header", {}, h("h2", { id: "s-look-h" }, "Appearance"), h("span", { class: "meta" }, "Saved in this window, applied at once.")),
     row("s-theme", "Theme", null, themeSel),
+    row("s-motion", "Animations", "Cards glide between columns, open into their mission, steps fill as they finish, and a merged PR gets a little confetti. Off when your system asks for less motion.", motionBox, null, true),
     desktopApp() ? row("s-glass", "Translucent window", "The sidebar shows the desktop through macOS's frosted material.", translucent, null, true) : null);
 
   const status = h("span", { class: "meta" }, savedNote || "All changes saved");
@@ -2819,7 +2954,9 @@ function switchTheme(t, ev) {
   const x = ev && ev.clientX ? ev.clientX : r ? r.left + r.width / 2 : innerWidth / 2;
   const y = ev && ev.clientY ? ev.clientY : r ? r.top + r.height / 2 : innerHeight / 2;
   const end = Math.hypot(Math.max(x, innerWidth - x), Math.max(y, innerHeight - y));
+  document.documentElement.classList.add("vt-theme");
   const tr = document.startViewTransition(() => setTheme(t));
+  tr.finished.finally(() => document.documentElement.classList.remove("vt-theme"));
   tr.ready.then(() => {
     document.documentElement.animate(
       { clipPath: [`circle(0px at ${x}px ${y}px)`, `circle(${end}px at ${x}px ${y}px)`] },
