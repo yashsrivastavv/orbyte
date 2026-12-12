@@ -233,6 +233,13 @@ func (s *Server) installUpdate(ctx context.Context, rel update.Release) {
 		exe = real
 	}
 	m, target := update.Detect(exe, Version)
+	// How long each step took goes to the log, so a slow update can be told
+	// apart: download, install (and the password dialog), restart.
+	began, stepAt := time.Now(), time.Now()
+	step := func(name string) {
+		s.Log.Info("update step done", "step", name, "took", time.Since(stepAt).Round(time.Millisecond).String(), "to", rel.Version)
+		stepAt = time.Now()
+	}
 	dir := filepath.Join(s.updateDir(), "v"+rel.Version)
 	defer os.RemoveAll(dir)
 	progress := func(done, total int64) {
@@ -248,6 +255,7 @@ func (s *Server) installUpdate(ctx context.Context, rel update.Release) {
 		s.setUpdateState("failed", err.Error())
 		return
 	}
+	step("download")
 	s.setUpdateState("installing", "Installing Orbyte "+rel.Version+"…")
 	switch m {
 	case update.MethodBinary:
@@ -259,7 +267,7 @@ func (s *Server) installUpdate(ctx context.Context, rel update.Release) {
 			err = update.SwapApp(target)
 		}
 	case update.MethodDeb:
-		s.setUpdateState("installing", "Enter your password in the system dialog to install Orbyte "+rel.Version+".")
+		s.setUpdateState("installing", "Enter your password in the system dialog to install Orbyte "+rel.Version+" (it may open behind this window).")
 		ictx, cancel := context.WithTimeout(ctx, 10*time.Minute)
 		err = update.InstallDeb(ictx, file)
 		cancel()
@@ -270,6 +278,8 @@ func (s *Server) installUpdate(ctx context.Context, rel update.Release) {
 		s.setUpdateState("failed", err.Error())
 		return
 	}
+	step("install")
+	s.Log.Info("update installed", "to", rel.Version, "took", time.Since(began).Round(time.Millisecond).String())
 	os.RemoveAll(dir) // the restart below replaces this process; defers do not run
 	os.MkdirAll(s.updateDir(), 0o700)
 	os.WriteFile(s.updateResultFile(), []byte("ok\n"), 0o600)

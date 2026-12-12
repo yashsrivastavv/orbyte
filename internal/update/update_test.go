@@ -11,6 +11,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -165,5 +166,32 @@ func TestSwapApp(t *testing.T) {
 	}
 	if _, err := os.Stat(filepath.Join(dir, ".Orbyte-old.app")); err == nil {
 		t.Fatal("old app left behind")
+	}
+}
+
+func TestInstallDebUsesDpkgFirst(t *testing.T) {
+	if _, err := exec.LookPath("pkexec"); err != nil {
+		dir := t.TempDir()
+		os.WriteFile(filepath.Join(dir, "pkexec"), []byte("#!/bin/sh\n"), 0o755)
+		t.Setenv("PATH", dir+string(os.PathListSeparator)+os.Getenv("PATH"))
+	}
+	old := privileged
+	defer func() { privileged = old }()
+	var calls []string
+	fail := map[string]bool{}
+	privileged = func(_ context.Context, args ...string) ([]byte, error) {
+		calls = append(calls, strings.Join(args, " "))
+		if fail[args[0]] {
+			return []byte("dpkg: dependency problems prevent configuration of orbyte"), exec.Command("false").Run()
+		}
+		return nil, nil
+	}
+	if err := InstallDeb(context.Background(), "/tmp/o.deb"); err != nil || len(calls) != 1 || calls[0] != "/usr/bin/dpkg -i /tmp/o.deb" {
+		t.Fatalf("dpkg path: %v %q", err, calls)
+	}
+	calls = nil
+	fail["/usr/bin/dpkg"] = true
+	if err := InstallDeb(context.Background(), "/tmp/o.deb"); err != nil || len(calls) != 2 || !strings.HasPrefix(calls[1], "/usr/bin/apt-get install -y") {
+		t.Fatalf("apt fallback: %v %q", err, calls)
 	}
 }

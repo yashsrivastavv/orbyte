@@ -1125,7 +1125,19 @@ func runStart(cfg config.Config) error {
 	defer stop()
 	srv.Shutdown = stop
 	restart := false
-	srv.Restart = func() { restart = true; stop() }
+	// The new environment is read from your login shell while the old
+	// daemon is still shutting down, not after: a slow ~/.bashrc then costs
+	// the restart nothing extra.
+	type envResult struct {
+		env []string
+		err error
+	}
+	freshEnv := make(chan envResult, 1)
+	srv.Restart = func() {
+		restart = true
+		go func() { e, err := shellEnv(os.Environ()); freshEnv <- envResult{e, err} }()
+		stop()
+	}
 	srv.ApplyPhoneSettings() // works out the phone URL
 	srv.StartPhone(ctx, phoneAddr, ui.PhoneHandler())
 	log.Info("state", "dir", cfg.DataDir, "crew", crewSummary(ctx, st))
@@ -1137,10 +1149,10 @@ func runStart(cfg config.Config) error {
 	// token you just added to ~/.bashrc or ~/.zshrc is picked up.
 	log.Info("restarting")
 	env := os.Environ()
-	if fresh, err := shellEnv(env); err == nil {
-		env = fresh
+	if r := <-freshEnv; r.err == nil {
+		env = r.env
 	} else {
-		log.Warn("kept the old environment: could not read your shell's", "err", err)
+		log.Warn("kept the old environment: could not read your shell's", "err", r.err)
 	}
 	logFile.Close()
 	exe, err := os.Executable()

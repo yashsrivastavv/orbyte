@@ -364,16 +364,38 @@ func SwapApp(app string) error {
 	return nil
 }
 
-// InstallDeb installs a downloaded .deb with pkexec, which asks for your
-// password in the system's dialog. It returns when apt has finished.
+// privileged runs a command as root through pkexec, which asks for your
+// password in the system's dialog. A variable so tests can stand in.
+var privileged = func(ctx context.Context, args ...string) ([]byte, error) {
+	return exec.CommandContext(ctx, "pkexec", args...).CombinedOutput()
+}
+
+// InstallDeb installs a downloaded .deb. dpkg puts it in place in seconds:
+// Orbyte's dependencies came with the first install, so apt's look at every
+// package list (the slow part) is only needed when dpkg reports one missing
+// or the package database is busy; then apt finishes the job, waiting up to a
+// minute for the database.
 func InstallDeb(ctx context.Context, deb string) error {
 	if _, err := exec.LookPath("pkexec"); err != nil {
 		return fmt.Errorf("pkexec is not installed; install the update with: sudo apt install %s", ShellQuote(deb))
 	}
-	out, err := exec.CommandContext(ctx, "pkexec", "/usr/bin/apt-get", "install", "-y", "--allow-downgrades", deb).CombinedOutput()
-	if err != nil {
+	cancelled := func(err error) bool {
 		var ee *exec.ExitError
-		if errors.As(err, &ee) && (ee.ExitCode() == 126 || ee.ExitCode() == 127) {
+		return errors.As(err, &ee) && (ee.ExitCode() == 126 || ee.ExitCode() == 127)
+	}
+	out, err := privileged(ctx, "/usr/bin/dpkg", "-i", deb)
+	if err == nil {
+		return nil
+	}
+	if cancelled(err) {
+		return fmt.Errorf("the password dialog was cancelled or could not open; install the update with: sudo apt install %s", ShellQuote(deb))
+	}
+	if ctx.Err() != nil {
+		return ctx.Err()
+	}
+	out, err = privileged(ctx, "/usr/bin/apt-get", "install", "-y", "--allow-downgrades", "-o", "DPkg::Lock::Timeout=60", deb)
+	if err != nil {
+		if cancelled(err) {
 			return fmt.Errorf("the password dialog was cancelled or could not open; install the update with: sudo apt install %s", ShellQuote(deb))
 		}
 		tail := strings.TrimSpace(string(out))

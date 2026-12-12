@@ -1904,7 +1904,11 @@ function updatePill() {
   pill.hidden = !(u && u.available && !busy);
   if (!pill.hidden) $("upd-pill-t").textContent = "Update to " + u.latest;
   card.hidden = !busy;
-  if (busy) card.replaceChildren(h("strong", {}, u.state === "restarting" ? "Restarting Orbyte" : "Updating Orbyte to " + u.latest), updProgress(u, true));
+  if (busy) {
+    card.replaceChildren(h("strong", {}, u.state === "restarting" ? "Restarting Orbyte" : "Updating Orbyte to " + u.latest), updProgress(u, true),
+      u.slow ? h("span", { class: "meta" }, "Orbyte is taking longer than usual to come back. If this stays, reload the window, or run: orbyte start") : null,
+      u.slow ? h("button", { class: "btn", type: "button", onclick: () => location.reload() }, "Reload window") : null);
+  }
 }
 // ---- Open an agent's folder in an app (Files, Terminal, VS Code, IntelliJ…).
 let editorList = null;
@@ -2060,15 +2064,18 @@ async function refreshUpdate(force) {
 }
 // While an update installs, watch it; once the daemon comes back as a new
 // version, reload so the new UI is used.
+let updAway = 0; // when the daemon went away during an update
 async function watchUpdate(from) {
   clearTimeout(updTimer);
   let u = null;
   try { u = await api("GET", "/api/v1/update"); } catch { /* restarting */ }
   if (!u && updData && ["installing", "restarting"].includes(updData.state)) {
     // The daemon is away while it restarts into the new version.
-    updData = { ...updData, state: "restarting", message: "Starting the new version…" };
+    updAway = updAway || Date.now();
+    updData = { ...updData, state: "restarting", message: "Starting the new version…", slow: Date.now() - updAway > 45000 };
     updatePill();
   }
+  if (u) updAway = 0;
   if (u) {
     updData = u;
     updatePill();
