@@ -101,6 +101,16 @@ func TestInstallUpdateReplacesBinaryThenRestarts(t *testing.T) {
 	if s2.updateView().LastResult != "Updated to 0.3.1." { // Version is still the test's value
 		t.Fatalf("last result: %q", s2.updateView().LastResult)
 	}
+	// It is news only just after the update.
+	s2.upd.lastAt = time.Now().Add(-updatedNews - time.Second)
+	if r := s2.updateView().LastResult; r != "" {
+		t.Fatalf("still showing %q after the update", r)
+	}
+	// A failed install stays a day.
+	s2.upd.lastOK, s2.upd.last = false, "The last update did not finish: x"
+	if r := s2.updateView().LastResult; r == "" {
+		t.Fatal("a failed install should still show")
+	}
 }
 
 func TestUpdateRefusedForSourceBuild(t *testing.T) {

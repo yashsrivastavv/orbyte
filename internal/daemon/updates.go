@@ -42,6 +42,8 @@ type updates struct {
 	done      int64  // bytes downloaded so far
 	total     int64  // size of the download, or -1 when unknown
 	last      string // how the previous install went, read at start
+	lastAt    time.Time
+	lastOK    bool
 }
 
 // UpdateView is what the app shows in Settings › Updates.
@@ -90,6 +92,9 @@ func (s *Server) exe() string {
 	return e
 }
 
+// updatedNews is how long "Updated to …" shows after an update.
+var updatedNews = 2 * time.Minute
+
 // updateLoop checks for releases in the background.
 func (s *Server) updateLoop(ctx context.Context) {
 	if raw, err := os.ReadFile(s.updateResultFile()); err == nil {
@@ -100,6 +105,7 @@ func (s *Server) updateLoop(ctx context.Context) {
 		} else {
 			s.upd.last = "The last update did not finish: " + res
 		}
+		s.upd.lastAt, s.upd.lastOK = time.Now(), res == "ok"
 		s.upd.mu.Unlock()
 		os.Remove(s.updateResultFile())
 		s.Log.Info("update result", "result", res, "version", Version)
@@ -149,6 +155,11 @@ func (s *Server) updateView() UpdateView {
 	s.upd.mu.Lock()
 	defer s.upd.mu.Unlock()
 	v.CheckedAt, v.CheckError, v.State, v.Message, v.LastResult = s.upd.checkedAt, s.upd.checkErr, s.upd.state, s.upd.message, s.upd.last
+	// "Updated to …" is news just after the restart, not for as long as
+	// Orbyte runs; a failed install stays a day, so you see it.
+	if keep := map[bool]time.Duration{true: updatedNews, false: 24 * time.Hour}[s.upd.lastOK]; s.upd.last != "" && time.Since(s.upd.lastAt) > keep {
+		v.LastResult = ""
+	}
 	v.Done, v.Total = s.upd.done, s.upd.total
 	if r := s.upd.latest; r != nil {
 		v.Latest, v.Notes, v.URL, v.Published = r.Version, r.Notes, r.URL, r.At

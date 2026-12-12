@@ -2031,20 +2031,42 @@ function updProgress(u, compact) {
     ? h("span", { class: "meta upd-step" }, "Step " + (at + 1) + " of 3 · " + (u.state === "verifying" ? "Checking" : steps[at][1]))
     : h("ol", { class: "upd-steps" }, ...steps.map(([, label], i) =>
       h("li", { class: i < at ? "done" : i === at ? "now" : "" }, h("span", { class: "sdot", "aria-hidden": "true" }, i < at ? "✓" : String(i + 1)), label)));
-  return h("div", { class: "upd-prog" },
+  return h("div", { class: "upd-prog", "data-key": updKey(u, pct) },
     stepsEl,
     bar,
     h("span", { class: "meta upd-detail" }, detail));
 }
+// updKey is what changes the progress's shape: the step, and whether the
+// download's size is known. Within one key only the bar and text move.
+function updKey(u, pct) { return u.state + (pct >= 0 ? ":sized" : ":run"); }
+
+// patchProgress moves an existing progress in place (bar width, text), so
+// polling doesn't rebuild it: a rebuilt bar starts again from zero and its
+// running animation restarts, which flickers. False when it must be rebuilt.
+function patchProgress(prog, u) {
+  if (!prog) return false;
+  const pct = u.state === "downloading" && u.total > 0 ? Math.min(100, Math.round(u.done * 100 / u.total)) : -1;
+  if (prog.dataset.key !== updKey(u, pct)) return false;
+  const fresh = updProgress(u, !!prog.querySelector(".upd-step"));
+  const bar = prog.querySelector(".pbar > i");
+  if (pct >= 0 && bar) { bar.style.width = pct + "%"; prog.querySelector(".pbar").setAttribute("aria-valuenow", String(pct)); }
+  prog.querySelector(".upd-detail").textContent = fresh.querySelector(".upd-detail").textContent;
+  const step = prog.querySelector(".upd-step");
+  if (step) step.textContent = fresh.querySelector(".upd-step").textContent;
+  return true;
+}
+
 function updatePill() {
   const u = updData, pill = $("upd-pill"), card = $("upd-card");
   const busy = updBusy(u);
   pill.hidden = !(u && u.available && !busy);
   if (!pill.hidden) $("upd-pill-t").textContent = "Update to " + u.latest;
   card.hidden = !busy;
-  if (busy) {
+  if (busy && !u.slow && !card.querySelector(".upd-slow") && patchProgress(card.querySelector(".upd-prog"), u)) {
+    card.firstChild.textContent = u.state === "restarting" ? "Restarting Orbyte" : "Updating Orbyte to " + u.latest;
+  } else if (busy) {
     card.replaceChildren(h("strong", {}, u.state === "restarting" ? "Restarting Orbyte" : "Updating Orbyte to " + u.latest), updProgress(u, true),
-      u.slow ? h("span", { class: "meta" }, "Orbyte is taking longer than usual to come back. If this stays, reload the window, or run: orbyte start") : null,
+      u.slow ? h("span", { class: "meta upd-slow" }, "Orbyte is taking longer than usual to come back. If this stays, reload the window, or run: orbyte start") : null,
       u.slow ? h("button", { class: "btn", type: "button", onclick: () => location.reload() }, "Reload window") : null);
   }
 }
@@ -2265,6 +2287,7 @@ async function installUpdate() {
 function redrawUpdRow() {
   const r = $("s-upd-row");
   if (!r) return;
+  if (updBusy(updData) && patchProgress(r.querySelector(".upd-prog"), updData)) return;
   const sec = updatesSection(null);
   const fresh = sec && sec.querySelector("#s-upd-row");
   if (fresh) r.replaceWith(fresh);
