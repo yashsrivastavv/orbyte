@@ -342,6 +342,8 @@ input[type="checkbox"], input[type="radio"] { height: auto; accent-color: var(--
 .issues li > div { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 3px; }
 .av-face { padding: 1px; }
 .av-face .bot { width: 100%; height: 100%; display: block; }
+.av-face:has(.av-photo) { padding: 0; overflow: hidden; background: none; }
+.av-photo { width: 100%; height: 100%; display: block; object-fit: cover; border-radius: inherit; }
 .issues li > .av { align-self: flex-start; margin-top: 1px; }
 .issues .meta { white-space: pre-wrap; }
 .toast { position: fixed; right: 20px; bottom: 20px; z-index: 20; max-width: min(460px, calc(100vw - 40px)); padding: 10px 14px; border-radius: 9px;

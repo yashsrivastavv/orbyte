@@ -48,9 +48,28 @@ function ago(iso) {
 // role's tint; Core and anything else get a letter.
 function av(name, role) {
   const el = h("span", { class: "av r-" + (role || "dev") + (["dev", "qa", "review"].includes(role) && name ? " av-face" : ""), "aria-hidden": "true" });
-  if (el.classList.contains("av-face")) el.append(botFace(name));
+  if (el.classList.contains("av-face")) {
+    const img = h("img", { class: "av-photo", src: avatarFor(name), alt: "", loading: "lazy" });
+    img.addEventListener("error", () => img.replaceWith(botFace(name)), { once: true });
+    el.append(img);
+  }
   else el.textContent = (name || "?")[0].toUpperCase();
   return el;
+}
+
+// avatarFor: each crew member's portrait (static/avatars/01-30). The default
+// names have their own; any other name gets one picked by its hash, so the
+// same agent always has the same face.
+const AVATAR_OF = { forge: 1, anvil: 4, atlas: 3, bolt: 23, rivet: 14, sentry: 7, probe: 6, warden: 18, lens: 10, prism: 17, optic: 5 };
+function avatarFor(name) {
+  const key = String(name).toLowerCase();
+  let n = AVATAR_OF[key];
+  if (!n) {
+    let x = 2166136261;
+    for (const ch of key) { x ^= ch.codePointAt(0); x = Math.imul(x, 16777619) >>> 0; }
+    n = (x % 30) + 1;
+  }
+  return "/avatars/" + String(n).padStart(2, "0") + ".webp";
 }
 
 // botFace draws a small robot face picked by the name, so every agent looks

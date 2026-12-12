@@ -139,3 +139,5 @@ label { font-size: 13.5px; color: var(--tx2); font-weight: 500; }
 
 .av-face { padding: 1px; }
 .av-face .bot { width: 100%; height: 100%; display: block; }
+.av-face:has(.av-photo) { padding: 0; overflow: hidden; background: none; }
+.av-photo { width: 100%; height: 100%; display: block; object-fit: cover; border-radius: inherit; }

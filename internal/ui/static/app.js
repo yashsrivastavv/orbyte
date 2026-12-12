@@ -159,10 +159,29 @@ const ROLE_CLASS = { dev: "r-dev", qa: "r-qa", review: "r-review", core: "r-core
 function av(x, cls) {
   const face = !x.letter && !cls && x.name && ["dev", "qa", "review"].includes(x.role);
   const el = h("span", { class: "av " + (cls || ROLE_CLASS[x.role] || "r-core") + (face ? " av-face" : ""), "aria-hidden": "true" });
-  if (face) el.append(botFace(x.name));
-  else el.textContent = x.letter || initial(x.name);
+  if (face) {
+    const img = h("img", { class: "av-photo", src: avatarFor(x.name), alt: "", loading: "lazy" });
+    img.addEventListener("error", () => img.replaceWith(botFace(x.name)), { once: true });
+    el.append(img);
+  } else el.textContent = x.letter || initial(x.name);
   return el;
 }
+
+// avatarFor: each crew member's portrait (static/avatars/01-30). The default
+// names have their own; any other name gets one picked by its hash, so the
+// same agent always has the same face.
+const AVATAR_OF = { forge: 1, anvil: 4, atlas: 3, bolt: 23, rivet: 14, sentry: 7, probe: 6, warden: 18, lens: 10, prism: 17, optic: 5 };
+function avatarFor(name) {
+  const key = String(name).toLowerCase();
+  let n = AVATAR_OF[key];
+  if (!n) {
+    let x = 2166136261;
+    for (const ch of key) { x ^= ch.codePointAt(0); x = Math.imul(x, 16777619) >>> 0; }
+    n = (x % 30) + 1;
+  }
+  return "/avatars/" + String(n).padStart(2, "0") + ".webp";
+}
+
 
 // botFace draws a small robot face picked by the name, so every agent looks
 // different and the same agent always looks the same: head shape, eyes,

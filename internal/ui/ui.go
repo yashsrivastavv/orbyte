@@ -69,7 +69,7 @@ func PhoneHandler() http.Handler {
 	shared := http.FileServer(http.FS(static))
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		p := r.URL.Path
-		if strings.HasPrefix(p, "/fonts/") || p == "/mark.svg" || p == "/logo.svg" {
+		if strings.HasPrefix(p, "/fonts/") || strings.HasPrefix(p, "/avatars/") || p == "/mark.svg" || p == "/logo.svg" {
 			shared.ServeHTTP(w, r)
 			return
 		}
