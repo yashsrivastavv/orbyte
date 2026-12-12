@@ -33,10 +33,12 @@ struct Avatar: View {
     var body: some View {
         let c = Role.color(role)
         ZStack {
-            RoundedRectangle(cornerRadius: size * 0.3, style: .continuous).fill(c.opacity(0.16))
             if role == "core" {
-                Image(systemName: "sparkles").font(.system(size: size * 0.45, weight: .semibold)).foregroundStyle(c)
+                // Core is the Orbyte mark on purple, as on the desktop.
+                RoundedRectangle(cornerRadius: size * 0.3, style: .continuous).fill(Color(red: 109.0 / 255.0, green: 91.0 / 255.0, blue: 239.0 / 255.0))
+                Image("CoreMark").resizable().interpolation(.high).scaledToFit().padding(size * 0.1)
             } else {
+                RoundedRectangle(cornerRadius: size * 0.3, style: .continuous).fill(c.opacity(0.16))
                 Text(String(name.prefix(1)).uppercased())
                     .font(.system(size: size * 0.44, weight: .semibold, design: .rounded))
                     .foregroundStyle(c)

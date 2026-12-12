@@ -128,11 +128,14 @@ private struct Welcome: View {
     var body: some View {
         VStack(spacing: 22) {
             Spacer()
-            Image(systemName: "sparkles")
-                .font(.system(size: 44, weight: .semibold))
-                .foregroundStyle(Color.accentColor)
+            // The app's own logo (a copy of the app icon; the icon itself can't be drawn).
+            Image("AppLogo")
+                .resizable()
+                .interpolation(.high)
                 .frame(width: 96, height: 96)
-                .background(Color.accentColor.opacity(0.14), in: RoundedRectangle(cornerRadius: 28, style: .continuous))
+                .clipShape(RoundedRectangle(cornerRadius: 22, style: .continuous))
+                .shadow(color: Color.accentColor.opacity(0.25), radius: 18, y: 6)
+                .accessibilityHidden(true)
             VStack(spacing: 8) {
                 Text("Orbyte").font(.largeTitle.weight(.bold))
                 Text("Your agent crew, in your pocket.").font(.title3).foregroundStyle(.secondary)
