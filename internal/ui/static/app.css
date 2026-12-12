@@ -165,6 +165,7 @@ h1, h2, h3 { margin: 0; }
 .openin .menu-list { min-width: 210px; }
 .menu-list .ed-ico { display: inline-flex; width: 18px; margin-right: 9px; }
 .openin-main .ed-ico { display: inline-flex; }
+.ed-ico .app-ico { display: block; object-fit: contain; }
 .menu-list > .on { font-weight: 600; }
 .menu-list > .menu-sep { height: 1px; padding: 0; margin: 4px 6px; background: var(--line); cursor: default; }
 .menu-list > .menu-sep:hover { background: var(--line); }

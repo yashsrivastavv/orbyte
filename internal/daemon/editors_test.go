@@ -3,6 +3,7 @@ package daemon
 import (
 	"bytes"
 	"context"
+	"encoding/json"
 	"io"
 	"log/slog"
 	"net/http"
@@ -56,7 +57,7 @@ func TestOpenInEditor(t *testing.T) {
 	post := func(body string) int { return postTo("Forge", body) }
 
 	found := false
-	for _, e := range installedEditors() {
+	for _, e := range (&Server{}).installedEditors() {
 		found = found || e.ID == "vscode"
 	}
 	if !found {
@@ -99,5 +100,59 @@ func TestOpenInEditor(t *testing.T) {
 		if code := post(bad); code != 400 {
 			t.Fatalf("%s: %d, want 400", bad, code)
 		}
+	}
+}
+
+// The menu shows the app's own icon: its .desktop entry names it, the icon
+// theme has it.
+func TestEditorIconFromDesktopEntry(t *testing.T) {
+	if runtime.GOOS != "linux" {
+		t.Skip("Linux desktop entries")
+	}
+	dir := t.TempDir()
+	bin := filepath.Join(dir, "bin")
+	os.MkdirAll(bin, 0o755)
+	os.WriteFile(filepath.Join(bin, "code"), []byte("#!/bin/sh\n"), 0o755)
+	share := filepath.Join(dir, "share")
+	os.MkdirAll(filepath.Join(share, "applications"), 0o755)
+	os.WriteFile(filepath.Join(share, "applications", "code.desktop"), []byte("[Desktop Entry]\nName=Visual Studio Code\nIcon=vscode-test\n[Desktop Action new]\nIcon=wrong\n"), 0o644)
+	svg := filepath.Join(share, "icons", "hicolor", "scalable", "apps", "vscode-test.svg")
+	os.MkdirAll(filepath.Dir(svg), 0o755)
+	os.WriteFile(svg, []byte(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1 1"/>`), 0o644)
+	t.Setenv("PATH", bin)
+	t.Setenv("HOME", dir)
+	t.Setenv("XDG_DATA_HOME", filepath.Join(dir, "nothing"))
+	t.Setenv("XDG_DATA_DIRS", share)
+
+	s := &Server{Log: slog.New(slog.NewTextHandler(io.Discard, nil)), DataDir: dir}
+	ts := httptest.NewServer(s.Handler())
+	defer ts.Close()
+	resp, err := http.Get(ts.URL + "/api/v1/editors")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var list []EditorInfo
+	json.NewDecoder(resp.Body).Decode(&list)
+	resp.Body.Close()
+	var vs *EditorInfo
+	for i := range list {
+		if list[i].ID == "vscode" {
+			vs = &list[i]
+		}
+	}
+	if vs == nil || vs.Icon != "/api/v1/editors/vscode/icon" {
+		t.Fatalf("editors: %+v", list)
+	}
+	resp, err = http.Get(ts.URL + vs.Icon)
+	if err != nil {
+		t.Fatal(err)
+	}
+	body, _ := io.ReadAll(resp.Body)
+	resp.Body.Close()
+	if resp.StatusCode != 200 || resp.Header.Get("Content-Type") != "image/svg+xml" || !strings.Contains(string(body), "<svg") {
+		t.Fatalf("icon: %d %q %s", resp.StatusCode, resp.Header.Get("Content-Type"), body)
+	}
+	if resp, _ := http.Get(ts.URL + "/api/v1/editors/zed/icon"); resp.StatusCode != 404 {
+		t.Fatalf("no icon should be 404, got %d", resp.StatusCode)
 	}
 }

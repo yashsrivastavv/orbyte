@@ -1935,9 +1935,17 @@ function strokeIcon(shapes, size) {
   }
   return svg;
 }
-function editorIcon(id, size) {
-  return h("span", { class: "ed-ico", "aria-hidden": "true", style: "color:" + (EDITOR_TINT[id] || "var(--mu)") },
-    strokeIcon(EDITOR_ICON[id] || EDITOR_ICON.code, size || 16));
+// editorIcon: the app's own icon from this computer when the daemon found
+// one, otherwise a plain line icon.
+function editorIcon(id, size, src) {
+  const plain = () => strokeIcon(EDITOR_ICON[id] || EDITOR_ICON.code, size || 16);
+  const span = h("span", { class: "ed-ico", "aria-hidden": "true", style: "color:" + (EDITOR_TINT[id] || "var(--mu)") });
+  if (src) {
+    const img = h("img", { class: "app-ico", src, alt: "", width: size || 16, height: size || 16 });
+    img.addEventListener("error", () => img.replaceWith(plain()), { once: true });
+    span.append(img);
+  } else span.append(plain());
+  return span;
 }
 
 async function openIn(s, e) {
@@ -1959,7 +1967,7 @@ function drawEditors(s) {
   const last = editorList.find((e) => e.id === lastEditor()) || editorList[0];
   const main = $("d-open-main");
   if (last) {
-    main.replaceChildren(editorIcon(last.id));
+    main.replaceChildren(editorIcon(last.id, 16, last.icon));
     main.title = "Open in " + last.label;
     main.setAttribute("aria-label", "Open in " + last.label);
     main.onclick = () => openIn(s, last);
@@ -1969,7 +1977,7 @@ function drawEditors(s) {
     main.onclick = () => copyText(s.worktree, "Path");
   }
   const items = editorList.map((e) =>
-    h("button", { type: "button", class: e === last ? "on" : "", onclick: () => { menu.open = false; openIn(s, e); } }, editorIcon(e.id), e.label));
+    h("button", { type: "button", class: e === last ? "on" : "", onclick: () => { menu.open = false; openIn(s, e); } }, editorIcon(e.id, 18, e.icon), e.label));
   if (items.length) items.push(h("div", { class: "menu-sep", role: "separator" }));
   items.push(h("button", { type: "button", title: s.worktree, onclick: () => { menu.open = false; copyText(s.worktree, "Path"); } }, editorIcon("copy"), "Copy path"));
   $("d-editors").replaceChildren(...items);

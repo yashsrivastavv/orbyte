@@ -69,7 +69,9 @@ model with its conversation kept. Both use `--model`, so your own default is unt
 The folder button at the top of an agent opens its worktree in the app you used last. The ▾ next to
 it lists the rest: Finder or Files, Terminal (iTerm when installed; on Linux GNOME Terminal, Konsole,
 kitty, Alacritty and others), VS Code, Cursor, IntelliJ IDEA, Antigravity, Windsurf and Zed, whichever
-are installed (Toolbox, snap and Homebrew installs included), and **Copy path**. It only ever opens
+are installed (Toolbox, snap and Homebrew installs included), and **Copy path**. Each shows the
+app's own icon, read from the copy installed on your computer (the app bundle on macOS, its desktop
+entry and icon theme on Linux); an app whose icon can't be found keeps a plain one. It only ever opens
 that agent's own folder. Core has no code folder, so it has no such button.
 
 ### Pictures

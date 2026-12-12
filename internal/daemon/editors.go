@@ -156,13 +156,18 @@ func (e editor) command(dir string) *exec.Cmd {
 type EditorInfo struct {
 	ID    string `json:"id"`
 	Label string `json:"label"`
+	Icon  string `json:"icon,omitempty"` // the app's own icon, when found on this computer
 }
 
-func installedEditors() []EditorInfo {
+func (s *Server) installedEditors() []EditorInfo {
 	var out []EditorInfo
 	for _, e := range editors {
 		if e.command(os.TempDir()) != nil {
-			out = append(out, EditorInfo{e.ID, e.Label})
+			info := EditorInfo{ID: e.ID, Label: e.Label}
+			if s.icons.file(e, s.editorIconDir()) != "" {
+				info.Icon = "/api/v1/editors/" + e.ID + "/icon"
+			}
+			out = append(out, info)
 		}
 	}
 	return out
@@ -170,8 +175,9 @@ func installedEditors() []EditorInfo {
 
 func (s *Server) editorRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("GET /api/v1/editors", func(w http.ResponseWriter, r *http.Request) {
-		writeJSON(w, 200, installedEditors())
+		writeJSON(w, 200, s.installedEditors())
 	})
+	mux.HandleFunc("GET /api/v1/editors/{id}/icon", s.serveEditorIcon)
 	mux.HandleFunc("POST /api/v1/sessions/{ref}/open", func(w http.ResponseWriter, r *http.Request) {
 		var req struct {
 			Editor string `json:"editor"`

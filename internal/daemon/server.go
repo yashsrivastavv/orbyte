@@ -145,6 +145,7 @@ type Server struct {
 	// AgentUpdates checks and installs Claude Code and Codex updates (set in tests).
 	AgentUpdates []*claudeUpdater
 	ccOnce       sync.Once
+	icons        editorIcons
 
 	Tracker     Tracker // nil when Jira is not configured
 	TrackerErr  error   // why Tracker is nil
