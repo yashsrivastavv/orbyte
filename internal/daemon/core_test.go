@@ -198,6 +198,15 @@ func TestCoreGetsCrewUpdatesWithYourMessage(t *testing.T) {
 		t.Fatalf("an update was typed into Core's chat on its own:\n%s", screen)
 	}
 
+	// A slash command goes as typed: updates in front would make Claude Code
+	// read it as an ordinary message. They wait for your next message.
+	if _, err := c.Send(ctx, "Core", "/compact"); err != nil {
+		t.Fatal(err)
+	}
+	if screen := waitScreen(t, rt, core.Runtime, "/compact"); strings.Contains(screen, "<crew-updates>") {
+		t.Fatalf("updates were put in front of a slash command:\n%s", screen)
+	}
+
 	// Your message carries what changed, once.
 	if _, err := c.Send(ctx, "Core", "how is it going?"); err != nil {
 		t.Fatal(err)

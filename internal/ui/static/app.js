@@ -146,7 +146,8 @@ function ago(iso) {
   if (!isFinite(d) || d < 0) return "";
   if (d < 60) return Math.round(d) + "s";
   if (d < 3600) return Math.round(d / 60) + " min";
-  return Math.round(d / 3600) + " h";
+  if (d < 48 * 3600) return Math.round(d / 3600) + " h";
+  return Math.round(d / 86400) + " days";
 }
 
 // ----- rendering -----
@@ -1022,6 +1023,24 @@ function missionGroup(s) {
 
 function finished(x) { return x.terminated || x.status === "merged" || (x.activity === "idle" && x.turns > 0); }
 
+// qaVerdict reads QA's result from its last message to the Dev: tests pass,
+// or failures sent back. Null when it has said nothing yet.
+function qaVerdict(qa, dev, group) {
+  if (!qa || !dev) return null;
+  let last = null;
+  for (const x of group) for (const e of x.events || []) {
+    if (e.kind === "message" && e.from === qa.name && x.id === dev.id && (!last || e.at > last.at)) last = e;
+  }
+  if (!last) return null;
+  const t = last.text || "";
+  if (/\b(fail(s|ed|ing|ures?)?|broken|regression|does not work|doesn't work)\b/i.test(t) && !/\b(no|0|zero) fail/i.test(t)) return ["Found failures, sent to " + dev.name, "bad"];
+  if (/\b(all|every)\b[^.]*\bpass|\btests? pass|\bpassed\b|\blooks good\b|\bverified\b/i.test(t)) return ["Tests pass", "ok"];
+  return ["Reported to " + dev.name, "ok"];
+}
+
+// The mission's steps in the order work really moves: Plan, Dev (who opens
+// the PR), your sign-off, then QA and Review with CI side by side, then your
+// merge. One step is "now": where the work waits, yours first.
 function pipeline(s) {
   const group = missionGroup(s);
   const plan = s.mission ? plans.find((p) => p.key === s.mission) : null;
@@ -1029,10 +1048,10 @@ function pipeline(s) {
   const last = (role) => group.filter((x) => x.role === role).slice(-1)[0];
   const dev = last("dev"), qa = last("qa"), rv = last("review");
   const pr = dev && dev.pr;
+  const merged = pr && pr.state === "merged";
   const step = (label, holder, sub, state, mine) => ({ label, holder, sub, state, mine });
-  const agentStep = (x, fallback) => x
-    ? [x, statusLabel(x), x.status === "needs_input" ? "attn" : x.status === "ci_failed" || x.status === "exited" ? "bad" : finished(x) ? "ok" : "active"]
-    : [null, fallback, "none"];
+  const agentState = (x) => x.status === "needs_input" ? "attn" : x.status === "ci_failed" || x.status === "exited" ? "bad" : finished(x) ? "ok" : "active";
+  const you = { name: "You", letter: "Y", cls: "r-you" };
   const steps = [];
   if (plan) {
     const ps = { drafting: ["Planning now", "active"], proposed: ["Needs your approval", "attn"], approved: ["Approved by you", "ok"], done: ["Done", "ok"], failed: ["Failed", "bad"], rejected: ["Cancelled", "bad"] }[plan.status] || [plan.status, "active"];
@@ -1047,23 +1066,65 @@ function pipeline(s) {
   } else {
     steps.push(step("Plan", null, "Started directly", "skip"));
   }
+
+  // Dev, and the pull request it opens when its work is done.
   if (!dev && s.reviewOf) {
     // The Dev whose work this checks was deleted from Orbyte.
     const by = ((s.events || []).find((e) => e.kind === "spawn") || {}).from;
     steps.push(step("Dev", by ? { name: by, role: "dev" } : null, "Deleted from Orbyte", "none"));
-  } else steps.push(step("Dev", ...agentStep(dev, "Not started"), dev && dev.id === s.id));
+  } else if (!dev) {
+    steps.push(step("Dev", null, "Not started", "none"));
+  } else {
+    const prText = pr ? prLabel(pr) + (merged ? " merged" : pr.draft ? " draft" : " open") : finished(dev) ? "No PR yet" : "";
+    const st = dev.status === "sign_off" || dev.status === "pr_ready" || dev.status === "merged" ? "ok" : agentState(dev);
+    steps.push(step("Dev & PR", dev, [dev.status === "sign_off" || dev.status === "pr_ready" ? "Done" : statusLabel(dev), prText].filter(Boolean).join(" · "), st, dev.id === s.id));
+  }
+
+  // Your sign-off on the Dev's changes, before QA and Review.
+  const approved = dev && (dev.approvedHead || qa || rv || merged);
+  if (dev && dev.status === "sign_off") steps.push(step("Sign-off", you, "Approve the changes", "attn"));
+  else if (approved) steps.push(step("Sign-off", you, "Approved", "ok"));
+  else steps.push(step("Sign-off", null, dev ? "When " + dev.name + " is done" : "After Dev", "none"));
+
+  // QA: its verdict once it has reported to the Dev.
   if (skip.includes("qa") && !qa) steps.push(step("QA", null, "Skipped", "skip"));
-  else steps.push(step("QA", ...agentStep(qa, dev ? "Not started" : "After Dev"), qa && qa.id === s.id));
-  steps.push(step("Pull request", pr ? { name: prLabel(pr), letter: "#", cls: "r-ok" } : null,
-    pr ? (pr.state === "merged" ? "Merged" : pr.draft ? "Draft, open" : "Open") : "Opens after Dev", pr ? "ok" : "none"));
-  const ci = pr ? { passing: ["CI passing", "ok"], failing: ["CI failing, sent back", "bad"], pending: ["CI running", "active"], none: ["No CI checks", "none"] }[pr.ci] || [pr.ci, "active"] : null;
-  const rvSub = rv ? statusLabel(rv) : skip.includes("review") ? "Review skipped" : "";
-  steps.push(step("CI & review", rv || null, [ci ? ci[0] : "After the PR", rvSub].filter(Boolean).join(" · "),
-    ci ? ci[1] : rv ? agentStep(rv)[2] : "none", rv && rv.id === s.id));
-  const merged = pr && pr.state === "merged";
-  steps.push(step("Merge", merged ? { name: "Merged", letter: "✓", cls: "r-ok" } : { name: "You", letter: "Y", cls: "r-you" }, merged ? "Done" : "Your approval",
+  else if (!qa) steps.push(step("QA", null, approved ? "Not started" : "After sign-off", "none"));
+  else {
+    const v = finished(qa) ? qaVerdict(qa, dev, group) : null;
+    steps.push(step("QA", qa, v ? v[0] : statusLabel(qa), v ? v[1] : agentState(qa), qa.id === s.id));
+  }
+
+  // Review and CI, which run on the PR at the same time as QA.
+  const ci = pr ? { passing: ["CI passing", "ok"], failing: ["CI failing, sent back", "bad"], pending: ["CI running", "active"], none: ["", "ok"] }[pr.ci || "none"] || [pr.ci, "active"] : null;
+  const rvState = rv ? agentState(rv) : skip.includes("review") ? "skip" : "none";
+  const rvText = rv ? (finished(rv) ? "Reviewed" : statusLabel(rv)) : skip.includes("review") ? "Review skipped" : approved ? "Not started" : "After sign-off";
+  const both = [ci ? ci[1] : "none", rvState];
+  const rvStep = both.includes("bad") ? "bad" : both.includes("attn") ? "attn" : both.includes("active") ? "active"
+    : both.every((x) => x === "ok" || x === "skip") ? "ok" : "none";
+  steps.push(step("Review & CI", rv || null, [rvText, ci && ci[0]].filter(Boolean).join(" · "), rvStep, rv && rv.id === s.id));
+
+  // Checks still running when CI is already green: you can merge, but say so.
+  const running = [qa, rv].filter((x) => x && !finished(x)).map((x) => x.roleLabel);
+  const ready = "Ready: merge " + (pr ? prLabel(pr) : "it") + (running.length ? " (" + running.join(" and ") + " still running)" : "");
+  steps.push(step("Merge", merged ? { name: "Merged", letter: "✓", cls: "r-ok" } : you, merged ? "Done" : dev && dev.status === "pr_ready" ? ready : "Your approval",
     merged ? "ok" : dev && dev.status === "pr_ready" ? "attn" : "none"));
+
+  // "Now": a step waiting on you first, then a step at work, then the first
+  // one not yet done.
+  const now = steps.find((x) => x.state === "attn") || steps.find((x) => x.state === "active" || x.state === "bad")
+    || (merged ? null : steps.find((x) => x.state === "none"));
+  if (now) now.now = true;
   return steps;
+}
+
+// Who the mission waits on, for the header: you, an agent, or nobody.
+function waitingOn(steps) {
+  const now = steps.find((x) => x.now);
+  if (!now) return null;
+  if (now.state === "attn" && now.holder && now.holder.name === "You") return { you: true, text: "Waiting on you: " + now.sub.replace(/^Ready: /, "").replace(/^./, (c) => c.toLowerCase()) };
+  if (now.state === "attn" && now.holder) return { you: true, text: "Waiting on you: " + now.holder.name + " needs your answer" };
+  if (now.holder && now.holder.name !== "You" && now.state !== "none") return { text: "With " + now.holder.name + " · " + now.label, who: now.holder.name };
+  return null;
 }
 
 function timeline(s) {
@@ -1131,7 +1192,9 @@ function fillDrawer() {
   const meta = [];
   if (s.resident) meta.push(h("span", {}, "Tell Core what you want; it assigns the work and watches the crew"));
   else {
-    meta.push(h("span", {}, av(s), s.terminated ? s.name + " has stopped" : "In " + s.name + "'s hands · " + s.roleLabel));
+    meta.push(h("span", {}, av(s), s.name + " · " + s.roleLabel + (s.terminated ? " · stopped" : "")));
+    const w = s.terminated ? null : waitingOn(pipeline(s));
+    if (w && w.who !== s.name) meta.push(h("span", { class: w.you ? "wait-you" : "" }, w.text));
     if (s.mission) meta.push(h("span", { class: "mono" }, s.mission));
     if (s.branch) meta.push(h("span", { class: "mono" }, s.branch));
   }
@@ -1179,12 +1242,11 @@ function fillDrawer() {
     }) : [h("li", { class: "step s-none" }, h("span", { class: "bar" }), h("span", { class: "lbl" }, "Crew"), h("span", { class: "sub" }, "No workers yet. Ask Core to plan a ticket."))]));
   } else {
     pipe.replaceChildren(...pipeline(s).map((st) => {
-      const li = h("li", { class: "step s-" + st.state + (st.mine ? " current" : ""), "aria-current": st.mine ? "step" : null },
+      const li = h("li", { class: "step s-" + st.state + (st.now ? " current" : "") + (st.mine ? " mine" : ""), "aria-current": st.now ? "step" : null },
         h("span", { class: "bar" }),
-        h("span", { class: "lbl" }, st.label + (st.mine ? " · now" : "")),
+        h("span", { class: "lbl" }, st.label + (st.now ? " · now" : "")),
         st.holder ? h("span", { class: "who" }, av(st.holder, st.holder.cls), h("span", {}, st.holder.name)) : null,
         h("span", { class: "sub" }, st.sub));
-      if (st.mine) li.style.setProperty("--accent", "var(--" + ({ dev: "dev", qa: "qa", review: "rev" }[s.role] || "acct") + ")");
       return li;
     }));
   }
@@ -2884,6 +2946,13 @@ $("d-send").addEventListener("submit", async (e) => {
     if (text) remember(to, text);
     upsertSession(x);
     fillDrawer();
+    // A slash command runs in Claude Code's terminal: some print there, some
+    // open a menu (/model, /config, /resume…) that the chat can't show.
+    if (/^\/[a-z][\w:-]*/i.test(text) && view !== "terminal") {
+      if (pending) pending.remove();
+      setView("terminal");
+      flash(text.split(/\s/)[0] + " runs in the terminal: answer any menu there");
+    }
     pollScreen();
     if (view === "chat") pollChat();
   } catch (err) {

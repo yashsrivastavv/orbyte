@@ -182,9 +182,12 @@ h1, h2, h3 { margin: 0; }
 .step { display: flex; flex-direction: column; gap: 6px; min-width: 0; }
 .step .bar { height: 3px; border-radius: 3px; background: var(--line); }
 .step.s-ok .bar { background: var(--ok); } .step.s-bad .bar { background: var(--bad); } .step.s-attn .bar { background: var(--brand); }
-.step.s-active .bar { background: var(--mu); } .step.current .bar { background: var(--accent, var(--brand)); }
+.step.s-active .bar { background: var(--mu); } .step.current .bar { height: 5px; } .step.current.s-none .bar { background: var(--mu); }
 .step .lbl { font-size: 12px; color: var(--mu); }
-.step.current .lbl { color: var(--accent, var(--tx)); }
+.step.current .lbl { color: var(--tx); font-weight: 600; }
+.step.mine .who span { text-decoration: underline; text-decoration-color: var(--line2); text-underline-offset: 3px; }
+.wait-you { color: var(--tx); font-weight: 600; }
+.wait-you::before { content: ""; display: inline-block; width: 7px; height: 7px; border-radius: 99px; background: var(--brand); margin-right: 6px; vertical-align: 1px; }
 .step .who { display: flex; gap: 6px; align-items: center; min-width: 0; }
 .step.current .who { font-weight: 600; }
 .step .who span:last-child { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }

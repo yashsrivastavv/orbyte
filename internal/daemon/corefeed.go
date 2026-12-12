@@ -190,6 +190,11 @@ func (s *Server) withCrewUpdates(ctx context.Context, x domain.Session, from, te
 	if x.Role != domain.RoleCore || !x.Resident || (from != "" && from != "You") || s.coreLive() {
 		return text, noop
 	}
+	// A slash command (/compact, /model …) must stay the first thing typed,
+	// or Claude Code takes it as an ordinary message.
+	if strings.HasPrefix(strings.TrimSpace(text), "/") {
+		return text, noop
+	}
 	s.feedCore(ctx) // pick up anything that changed since the last check
 	s.feed.mu.Lock()
 	pending := append([]string(nil), s.feed.pending...)
