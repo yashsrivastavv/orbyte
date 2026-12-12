@@ -383,6 +383,18 @@ html.desktop .main, html.desktop .m-page, html.desktop .set-wrap { padding-top: 
 html.glass, html.glass body { background: transparent; }
 html.glass .side { background: transparent; }
 html.glass .main, html.glass .mission, html.glass .settings-page { background: var(--glass); }
+/* On the frosted sidebar, cards and buttons are frosted too: a light tint
+   and a soft edge over the material, not the opaque surface colours. */
+html.glass { --gcard: rgba(255, 255, 255, .055); --gline: rgba(255, 255, 255, .10); --ghi: rgba(255, 255, 255, .09); }
+html.glass[data-theme="light"] { --gcard: rgba(255, 255, 255, .50); --gline: rgba(16, 19, 26, .09); --ghi: rgba(255, 255, 255, .70); }
+html.glass .side .core-card, html.glass .side .cc-card, html.glass .side .upd-card, html.glass .side .upd-pill {
+  background: var(--gcard); border-color: var(--gline); box-shadow: none;
+  -webkit-backdrop-filter: saturate(140%); backdrop-filter: saturate(140%); }
+html.glass .side .core-card.on { border-color: color-mix(in srgb, var(--brand) 40%, var(--gline)); }
+html.glass .side .btn { background: var(--ghi); border-color: var(--gline); box-shadow: none; }
+html.glass .side .btn:hover { background: color-mix(in srgb, var(--ghi) 100%, var(--tx) 6%); border-color: var(--gline); }
+html.glass .side .crew-item:hover, html.glass .side .crew-item.on, html.glass .side .side-btn:hover, html.glass .side .side-btn.on { background: var(--ghi); box-shadow: none; }
+html.glass .side .agent-badge, html.glass .side .av { box-shadow: none; }
 @media (prefers-reduced-transparency: reduce) {
   html.glass .side { background: var(--side); }
   html.glass .main, html.glass .mission, html.glass .settings-page { background: var(--bg); }
