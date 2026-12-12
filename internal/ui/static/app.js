@@ -292,7 +292,7 @@ function renderCore(core, workers) {
     core ? h("div", { class: "core-stats" },
       h("span", {}, h("b", {}, String(workers.length)), "in the crew"),
       h("span", {}, h("b", {}, String(waiting)), "need you")) : h("span", { class: "meta" }, "Core plans tickets, hands work to the crew and watches every agent."),
-    h("button", { class: "btn" + (core ? "" : " btn-p"), type: "button", onclick: core ? () => { openDrawer(core.id); setTimeout(() => $("d-msg").focus(), 50); } : startCore },
+    h("button", { class: "btn", type: "button", onclick: core ? () => { openDrawer(core.id); setTimeout(() => $("d-msg").focus(), 50); } : startCore },
       core ? "Talk to Core" : "Start Core"));
 }
 
@@ -1991,6 +1991,11 @@ async function updateAgent(a) {
 // agentMark: the agent's own icon when the app ships one, otherwise a plain badge.
 const AGENT_TINT = { claude: "#D97757", codex: "#8a8f98" };
 function agentMark(a, size) {
+  if (a.icon && a.iconDark) {
+    return h("span", { class: "agent-mark" },
+      h("img", { class: "ico-light", src: a.icon, alt: "", width: size, height: size }),
+      h("img", { class: "ico-dark", src: a.iconDark, alt: "", width: size, height: size }));
+  }
   if (a.icon) return h("img", { class: "agent-mark", src: a.icon, alt: "", width: size, height: size });
   return h("span", { class: "agent-mark agent-badge", "aria-hidden": "true", style: `width:${size}px;height:${size}px;color:${AGENT_TINT[a.id] || "var(--mu)"}` },
     strokeIcon(EDITOR_ICON.terminal, Math.round(size * 0.62)));
@@ -2027,7 +2032,7 @@ function drawClaudeCode() {
           onclick: () => { try { localStorage.setItem("orbyte.skip." + a.id, a.latest); } catch { /* private mode */ } drawClaudeCode(); } }, "×")),
       busy ? h("div", { class: "pbar pbar-run", role: "progressbar", "aria-label": "Updating " + a.label }, h("i", {})) : null,
       h("span", { class: "meta cc-ver" + (a.state === "failed" ? " bad-tx" : "") }, busy ? "Updating to v" + a.latest + "…" : a.state === "failed" ? "Update failed: " + a.message : "Update available · v" + a.installed + " → v" + a.latest),
-      busy ? null : h("button", { class: "btn btn-p", type: "button", onclick: () => updateAgent(a) }, a.state === "failed" ? "Retry" : "Update"));
+      busy ? null : h("button", { class: "btn", type: "button", onclick: () => updateAgent(a) }, a.state === "failed" ? "Retry" : "Update"));
   });
   $("cc-cards").replaceChildren(...cards);
   for (const a of agentUpd) {

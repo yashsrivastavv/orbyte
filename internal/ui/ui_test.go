@@ -28,3 +28,12 @@ func TestNoHTMLInjectionSinks(t *testing.T) {
 		}
 	}
 }
+
+func TestAgentIcon(t *testing.T) {
+	if icon, dark := AgentIcon("claude"); icon != "/agents/claude.svg" || dark != "" {
+		t.Fatalf("claude: %q %q", icon, dark)
+	}
+	if icon, dark := AgentIcon("nope"); icon != "" || dark != "" {
+		t.Fatalf("none: %q %q", icon, dark)
+	}
+}

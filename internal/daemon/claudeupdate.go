@@ -32,7 +32,8 @@ const (
 type ClaudeCodeInfo struct {
 	ID         string    `json:"id"`
 	Label      string    `json:"label"`
-	Icon       string    `json:"icon,omitempty"` // the agent's icon, when the app has one
+	Icon       string    `json:"icon,omitempty"`     // the agent's icon, when the app has one
+	IconDark   string    `json:"iconDark,omitempty"` // its dark-theme version, when it has a pair
 	Installed  string    `json:"installed,omitempty"`
 	Latest     string    `json:"latest,omitempty"`
 	Available  bool      `json:"available"`
@@ -267,7 +268,7 @@ func (s *Server) claudeUpdateRoutes(mux *http.ServeMux) {
 		out := []ClaudeCodeInfo{}
 		for _, u := range s.AgentUpdates {
 			if i := u.check(r.Context(), force); i.Installed != "" || !u.optional {
-				i.Icon = ui.AgentIcon(i.ID)
+				i.Icon, i.IconDark = ui.AgentIcon(i.ID)
 				out = append(out, i)
 			}
 		}

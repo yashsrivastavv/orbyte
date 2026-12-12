@@ -29,15 +29,23 @@ func Handler() http.Handler {
 	})
 }
 
-// AgentIcon is the served path of an agent's icon (static/agents/<id>.svg
-// or .png), or "" when the app has none.
-func AgentIcon(id string) string {
-	for _, ext := range []string{".svg", ".png"} {
-		if _, err := fs.Stat(files, "static/agents/"+id+ext); err == nil {
-			return "/agents/" + id + ext
+// AgentIcon gives the served paths of an agent's icon: static/agents/<id>.svg
+// (or .png) for both themes, or a pair, <id>-light and <id>-dark, for a mark
+// that needs one per theme (a black logo vanishes on a dark window). Empty
+// when the app has none.
+func AgentIcon(id string) (icon, dark string) {
+	find := func(name string) string {
+		for _, ext := range []string{".svg", ".png"} {
+			if _, err := fs.Stat(files, "static/agents/"+name+ext); err == nil {
+				return "/agents/" + name + ext
+			}
 		}
+		return ""
 	}
-	return ""
+	if l, d := find(id+"-light"), find(id+"-dark"); l != "" && d != "" {
+		return l, d
+	}
+	return find(id), ""
 }
 
 // Icon is Orbyte's logo as SVG, for the Linux desktop entry.

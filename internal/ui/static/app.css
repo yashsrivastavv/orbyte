@@ -574,6 +574,7 @@ html.glass .main, html.glass .mission, html.glass .settings-page { background: v
 .cc-ver { font-size: 12px; overflow-wrap: anywhere; }
 .cc-card .btn { height: 28px; width: 100%; }
 .agent-mark { flex: none; border-radius: 6px; display: inline-flex; align-items: center; justify-content: center; object-fit: contain; }
+[data-theme="dark"] .agent-mark .ico-light, [data-theme="light"] .agent-mark .ico-dark { display: none; }
 .agent-badge { background: var(--raised); border: 1px solid var(--line); }
 .agent-row label { display: inline-flex; align-items: center; gap: 8px; }
 .pbar { position: relative; height: 6px; border-radius: 99px; background: var(--raised); border: 1px solid var(--line); overflow: hidden; min-width: 120px; }
