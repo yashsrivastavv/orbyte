@@ -2022,11 +2022,11 @@ function drawClaudeCode() {
     return h("div", { class: "cc-card", id: "cc-" + a.id },
       h("div", { class: "cc-head" },
         agentMark(a, 22),
-        h("strong", {}, a.state === "failed" ? a.label + " update failed" : a.label + " update"),
+        h("strong", {}, a.label),
         busy ? null : h("button", { class: "icon-x", type: "button", "aria-label": "Hide until the next version", title: "Hide until the next version",
           onclick: () => { try { localStorage.setItem("orbyte.skip." + a.id, a.latest); } catch { /* private mode */ } drawClaudeCode(); } }, "×")),
       busy ? h("div", { class: "pbar pbar-run", role: "progressbar", "aria-label": "Updating " + a.label }, h("i", {})) : null,
-      h("span", { class: "mono meta cc-ver" }, busy ? "Updating to v" + a.latest + "…" : a.state === "failed" ? a.message : "v" + a.installed + " → v" + a.latest),
+      h("span", { class: "meta cc-ver" + (a.state === "failed" ? " bad-tx" : "") }, busy ? "Updating to v" + a.latest + "…" : a.state === "failed" ? "Update failed: " + a.message : "Update available · v" + a.installed + " → v" + a.latest),
       busy ? null : h("button", { class: "btn btn-p", type: "button", onclick: () => updateAgent(a) }, a.state === "failed" ? "Retry" : "Update"));
   });
   $("cc-cards").replaceChildren(...cards);

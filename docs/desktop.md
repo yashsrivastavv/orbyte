@@ -90,8 +90,8 @@ When a newer Claude Code or Codex is out, a card in the sidebar shows the agent 
 installed. Settings › Updates has a row per agent with **Check now**. Running agents keep their
 version until you restart them; new agents start with the new one. The newest versions are read from
 npm (`ORBYTE_CLAUDE_LATEST_URL` and `ORBYTE_CODEX_LATEST_URL` point them at a company mirror). The
-cards show each agent's own icon when `internal/ui/static/agents/claude.svg` or `codex.svg` is
-present.
+Claude Code card shows the Claude mark; Codex shows a plain badge until OpenAI's icon is added as
+`internal/ui/static/agents/codex.svg`.
 
 ### Permission requests
 
