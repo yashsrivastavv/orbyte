@@ -161,7 +161,7 @@ private struct TaskRow: View {
         VStack(alignment: .leading, spacing: 8) {
             Button { withAnimation(.easeInOut(duration: 0.15)) { open.toggle() } } label: {
                 HStack(alignment: .top, spacing: 10) {
-                    Avatar(name: Role.label(task.role), role: task.role, size: 28)
+                    Avatar(name: Role.label(task.role), role: task.role, size: 28, portrait: false)
                     VStack(alignment: .leading, spacing: 3) {
                         Text(task.title).font(.subheadline.weight(.medium)).foregroundStyle(Color.primary)
                         HStack(spacing: 6) {

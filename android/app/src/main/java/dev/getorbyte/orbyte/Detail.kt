@@ -366,7 +366,7 @@ fun PlanScreen(live: Live, key: String, back: () -> Unit) {
                 Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)) {
                     Column(Modifier.padding(14.dp)) {
                         Row(verticalAlignment = Alignment.CenterVertically) {
-                            Avatar(Roles.label(t.role), t.role, size = 26.dp)
+                            Avatar(Roles.label(t.role), t.role, size = 26.dp, portrait = false)
                             Spacer(Modifier.width(8.dp))
                             Text("${i + 1}. ${t.title}", fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
                             Text(t.status.replaceFirstChar { it.uppercase() }, style = MaterialTheme.typography.labelMedium, color = Muted)

@@ -25,15 +25,40 @@ enum Role {
     }
 }
 
+/// A crew member's portrait (Crew01-30), the same one the desktop shows:
+/// the default names have their own, any other name gets one by its hash
+/// (FNV-1a, as in the desktop's app.js).
+enum Portrait {
+    static let byName: [String: Int] = ["forge": 1, "anvil": 4, "atlas": 3, "bolt": 23, "rivet": 14,
+                                        "sentry": 7, "probe": 6, "warden": 18, "lens": 10, "prism": 17, "optic": 5]
+
+    static func asset(for name: String) -> String {
+        let key = name.lowercased()
+        var n = byName[key] ?? 0
+        if n == 0 {
+            var x: UInt32 = 2_166_136_261
+            for u in key.unicodeScalars { x ^= u.value; x = x &* 16_777_619 }
+            n = Int(x % 30) + 1
+        }
+        return String(format: "Crew%02d", n)
+    }
+}
+
 struct Avatar: View {
     var name: String
     var role: String?
     var size: CGFloat = 36
+    /// false for a role rather than an agent (a plan's tasks): a letter.
+    var portrait: Bool = true
 
     var body: some View {
         let c = Role.color(role)
         ZStack {
-            if role == "core" {
+            if portrait, !name.isEmpty, ["dev", "qa", "review"].contains(role ?? "dev") {
+                Image(Portrait.asset(for: name)).resizable().interpolation(.high).scaledToFill()
+                    .frame(width: size, height: size)
+                    .clipShape(RoundedRectangle(cornerRadius: size * 0.3, style: .continuous))
+            } else if role == "core" {
                 // Core is the Orbyte mark on purple, as on the desktop.
                 RoundedRectangle(cornerRadius: size * 0.3, style: .continuous).fill(Color(red: 109.0 / 255.0, green: 91.0 / 255.0, blue: 239.0 / 255.0))
                 Image("CoreMark").resizable().interpolation(.high).scaledToFit().padding(size * 0.1)
