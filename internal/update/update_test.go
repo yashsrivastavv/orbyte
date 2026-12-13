@@ -195,3 +195,59 @@ func TestInstallDebUsesDpkgFirst(t *testing.T) {
 		t.Fatalf("apt fallback: %v %q", err, calls)
 	}
 }
+
+// When GitHub's API refuses (60 requests an hour per network without
+// signing in), the newest release is found from github.com's own pages: the
+// releases/latest redirect for the tag, its SHA256SUMS for the files. The
+// result downloads and checks like any other.
+func TestLatestWhenTheAPIIsRateLimited(t *testing.T) {
+	name := Asset(MethodBinary, "0.5.9")
+	bin := []byte("#!/bin/sh\necho new\n")
+	tgz := tarball(t, "orbyte_0.5.9", bin)
+	h := sha256.Sum256(tgz)
+	sums := hex.EncodeToString(h[:]) + "  " + name + "\n" + strings.Repeat("1", 64) + " *orbyte_0.5.9_amd64.deb\n"
+	api := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("X-RateLimit-Remaining", "0")
+		http.Error(w, `{"message":"API rate limit exceeded"}`, 403)
+	}))
+	defer api.Close()
+	web := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		base := "/" + Repo + "/releases"
+		switch r.URL.Path {
+		case base + "/latest":
+			http.Redirect(w, r, base+"/tag/v0.5.9", http.StatusFound)
+		case base + "/download/v0.5.9/SHA256SUMS":
+			w.Write([]byte(sums))
+		case base + "/download/v0.5.9/" + name:
+			w.Write(tgz)
+		default:
+			http.NotFound(w, r)
+		}
+	}))
+	defer web.Close()
+
+	c := Checker{API: api.URL, Web: web.URL}
+	rel, err := c.Latest(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if rel.Version != "0.5.9" || rel.Tag != "v0.5.9" || !strings.HasSuffix(rel.URL, "/releases/tag/v0.5.9") {
+		t.Fatalf("release %+v", rel)
+	}
+	if _, ok := rel.Assets["orbyte_0.5.9_amd64.deb"]; !ok || len(rel.Assets) != 3 {
+		t.Fatalf("assets %v", rel.Assets)
+	}
+	got, err := c.Download(context.Background(), rel, name, t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if b, _ := os.ReadFile(got); !bytes.Equal(b, tgz) {
+		t.Fatal("downloaded file differs")
+	}
+
+	// Both refusing: say what happened, plainly.
+	web.Close()
+	if _, err := c.Latest(context.Background()); err == nil || !strings.Contains(err.Error(), "limiting requests from your network") {
+		t.Fatalf("error %v", err)
+	}
+}

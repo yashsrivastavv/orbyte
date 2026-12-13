@@ -2504,7 +2504,10 @@ function updatesSection(f, row, toggle) {
   // Release notes open with "What's new"; the install steps after it are for
   // people downloading by hand, so they are left out here.
   const whatsNew = (u.notes || "").split(/^##\s+Install\b/m)[0].replace(/^##\s+What's new\s*$/m, "").trim();
-  const notes = u.available && whatsNew ? h("details", { class: "upd-notes", open: true }, h("summary", {}, "What's new in " + u.latest), md(whatsNew)) : null;
+  // Without notes (found through github.com's page when the API was busy),
+  // point at the release page instead.
+  const notes = u.available && whatsNew ? h("details", { class: "upd-notes", open: true }, h("summary", {}, "What's new in " + u.latest), md(whatsNew))
+    : u.available && u.url ? h("a", { class: "meta", href: u.url, target: "_blank", rel: "noopener" }, "What's new in " + u.latest + " (on GitHub)") : null;
   const rows = [
     h("div", { class: "set-row", id: "s-upd-row" },
       h("div", { class: "lbl" }, h("label", {}, "Orbyte " + u.current),

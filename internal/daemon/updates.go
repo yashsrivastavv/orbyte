@@ -21,7 +21,9 @@ import (
 // The daemon looks for a newer release a few seconds after it starts and every
 // hour, and again when you open Settings if the last look is older than ten
 // minutes (Settings › Updates › Check for updates, ORBYTE_UPDATE_CHECK=0 turns
-// it off). One look is a single small GitHub request (well under a second). Installing downloads the release file for how Orbyte was installed,
+// it off). One look is a single small GitHub API request (well under a second); when
+// the API refuses (its hourly limit per network), github.com's release page
+// and the release's SHA256SUMS are read instead. Installing downloads the release file for how Orbyte was installed,
 // checks it against the release's SHA256SUMS, puts it in place while this
 // daemon keeps running, then restarts in place into the new version.
 

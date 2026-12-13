@@ -67,7 +67,10 @@ type Release struct {
 
 // Checker reads releases. API defaults to GitHub; tests point it elsewhere.
 type Checker struct {
-	API    string // e.g. https://api.github.com
+	API string // e.g. https://api.github.com
+	// Web is github.com itself, for when the API refuses (tests point it
+	// elsewhere). Empty is https://github.com.
+	Web    string
 	Client *http.Client
 	// Progress, when set, hears how much of a release file has arrived
 	// (total is -1 when the server does not say).
@@ -98,6 +101,17 @@ func (c Checker) Latest(ctx context.Context) (Release, error) {
 		return Release{}, err
 	}
 	defer resp.Body.Close()
+	if resp.StatusCode == 403 || resp.StatusCode == 429 {
+		// GitHub allows 60 API requests an hour per network address without
+		// signing in, shared by everyone behind it (an office network uses
+		// it up fast). github.com's own release pages are not limited that
+		// way, so ask them instead.
+		r, err := c.latestFromWeb(ctx)
+		if err != nil {
+			return Release{}, fmt.Errorf("GitHub is limiting requests from your network (%s), and its release page did not answer either: %v", resp.Status, err)
+		}
+		return r, nil
+	}
 	if resp.StatusCode != 200 {
 		return Release{}, fmt.Errorf("release check: %s", resp.Status)
 	}
@@ -118,6 +132,61 @@ func (c Checker) Latest(ctx context.Context) (Release, error) {
 		At: raw.Published, Assets: map[string]string{}}
 	for _, a := range raw.Assets {
 		r.Assets[a.Name] = a.URL
+	}
+	return r, nil
+}
+
+// latestFromWeb finds the newest release without GitHub's API: the
+// /releases/latest page redirects to the newest tag, and that release's
+// SHA256SUMS names every file in it (the files have fixed addresses). The
+// release notes are not there; the release page has them.
+func (c Checker) latestFromWeb(ctx context.Context) (Release, error) {
+	web := c.Web
+	if web == "" {
+		web = "https://github.com"
+	}
+	base := web + "/" + Repo + "/releases"
+	req, err := http.NewRequestWithContext(ctx, "GET", base+"/latest", nil)
+	if err != nil {
+		return Release{}, err
+	}
+	req.Header.Set("User-Agent", "orbyte-updater")
+	cl := *c.client()
+	cl.CheckRedirect = func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }
+	resp, err := cl.Do(req)
+	if err != nil {
+		return Release{}, err
+	}
+	resp.Body.Close()
+	loc := resp.Header.Get("Location")
+	_, tag, ok := strings.Cut(loc, "/releases/tag/")
+	if resp.StatusCode/100 != 3 || !ok || tag == "" {
+		return Release{}, fmt.Errorf("releases/latest: %s", resp.Status)
+	}
+	if t, err := url.PathUnescape(tag); err == nil {
+		tag = t
+	}
+	if strings.ContainsAny(tag, "/?#") {
+		return Release{}, fmt.Errorf("releases/latest: odd tag %q", tag)
+	}
+	dl := base + "/download/" + url.PathEscape(tag) + "/"
+	r := Release{Tag: tag, Version: strings.TrimPrefix(tag, "v"), URL: base + "/tag/" + url.PathEscape(tag),
+		Assets: map[string]string{"SHA256SUMS": dl + "SHA256SUMS"}}
+	err = c.get(ctx, dl+"SHA256SUMS", func(body io.Reader) error {
+		sc := bufio.NewScanner(io.LimitReader(body, 1<<20))
+		for sc.Scan() {
+			f := strings.Fields(sc.Text())
+			if len(f) == 2 {
+				name := strings.TrimPrefix(f[1], "*")
+				if name != "" && !strings.ContainsAny(name, "/\\") {
+					r.Assets[name] = dl + url.PathEscape(name)
+				}
+			}
+		}
+		return sc.Err()
+	})
+	if err != nil {
+		return Release{}, err
 	}
 	return r, nil
 }
