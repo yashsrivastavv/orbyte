@@ -845,7 +845,8 @@ func (m Manager) Handoff(ctx context.Context, devRef string, role domain.Role, n
 	fmt.Fprintf(&b, "\nYour worktree starts at that branch. See the change with: git diff origin/%s...HEAD (or %s...HEAD if there is no remote).\n", base, base)
 	fmt.Fprintf(&b, "\nThe task %s was given:\n%s\n", dev.Name, dev.Prompt)
 	if role == domain.RoleQA {
-		fmt.Fprintf(&b, "\nWrite tests that prove the change works, including edge cases, and run the whole test suite. Do not fix product code yourself. You may commit new tests on your own branch.\n")
+		fmt.Fprintf(&b, "\nWrite tests that prove the change works, including edge cases, and run the whole test suite. Do not fix product code yourself.\n")
+		fmt.Fprintf(&b, "Commit your new tests on your own branch before you send your results, in commits that contain tests only: Orbyte passes those commits to %s, who adds them to the pull request so the tests ship with the change.\n", dev.Name)
 		fmt.Fprintf(&b, "\nWhen you are done, send the results to %s in one message with:\n  orbyte send %s \"<failing tests: name, command, the relevant output, and what you expected>\"\n", dev.Name, dev.Name)
 		fmt.Fprintf(&b, "If everything passes, send: orbyte send %s \"QA by $ORBYTE_AGENT_NAME: all tests pass.\"\n", dev.Name)
 	} else {

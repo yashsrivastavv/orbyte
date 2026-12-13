@@ -124,6 +124,29 @@ func BranchChanges(ctx context.Context, dir, base string) (Changes, error) {
 }
 
 // HeadCommit returns HEAD's commit in dir.
+// Commit is one commit: its id and subject line.
+type Commit struct{ SHA, Subject string }
+
+// NotIn lists the commits on dir's HEAD whose changes upstream does not have
+// yet (git cherry: a commit already cherry-picked there does not count),
+// oldest first.
+func NotIn(ctx context.Context, dir, upstream string) ([]Commit, error) {
+	out, err := git(ctx, dir, "cherry", "-v", upstream, "HEAD")
+	if err != nil {
+		return nil, err
+	}
+	var cs []Commit
+	for _, l := range strings.Split(out, "\n") {
+		rest, ok := strings.CutPrefix(l, "+ ")
+		if !ok {
+			continue
+		}
+		sha, subject, _ := strings.Cut(rest, " ")
+		cs = append(cs, Commit{SHA: sha, Subject: subject})
+	}
+	return cs, nil
+}
+
 func HeadCommit(ctx context.Context, dir string) (string, error) {
 	return git(ctx, dir, "rev-parse", "HEAD")
 }

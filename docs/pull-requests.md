@@ -29,6 +29,14 @@ thread included; start a new comment for new feedback). Agents need `gh` and, fo
 installed and logged in (`glab auth login --hostname gitlab.yourco.com` for self-hosted GitLab).
 If the PR or MR has merge conflicts, the agent is asked to rebase.
 
+## QA's tests
+
+A QA agent starts from the Dev's branch, writes tests for the change, and runs the whole test suite. It never fixes product code. It commits its tests on its own branch, in commits that contain tests only, and sends its results to the Dev.
+
+When it does, Orbyte adds those commits to the message, with the `git cherry-pick` command that puts them on the Dev's branch. Every worktree shares one repository, so the commits are already there to pick. The Dev adds them, fixes the product code if a test fails, and pushes. The tests then ship in the same pull request as the change. Commits that the Dev's branch already has are never asked for again.
+
+Orbyte only finds a PR for a Dev on its own branch, on another origin branch that points at its latest commit, or (on GitHub and GitLab) through any PR that contains that commit. So a PR that someone else opened for the Dev's work is picked up too, and so is a new PR, such as a revert, after its last one was merged.
+
 ## Which branch the work merges into
 
 Every agent knows the branch its work merges into: the target of its PR or MR once it has one;

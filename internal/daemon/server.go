@@ -394,6 +394,7 @@ func (s *Server) Handler() http.Handler {
 		msg, sent := req.Message, func() {}
 		if to, err := s.Sessions.Resolve(r.Context(), r.PathValue("ref")); err == nil {
 			msg, sent = s.withCrewUpdates(r.Context(), to, from, req.Message)
+			msg = s.withQATests(r.Context(), to, from, msg)
 		}
 		x, err := s.Sessions.SendLogged(r.Context(), r.PathValue("ref"), from, msg, req.Message)
 		if err != nil {
