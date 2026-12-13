@@ -2354,13 +2354,19 @@ function limitMeter(l) {
   const pct = Math.max(0, Math.min(100, Math.round(main.usedPercent)));
   const label = l.agent === "claude" ? "Claude Code" : l.agent === "codex" ? "Codex" : l.agent;
   const line = (name, w) => w ? name + ": " + Math.round(w.usedPercent) + "% used" + (w.resetsAt ? ", resets in " + until(w.resetsAt) : "") : null;
-  const tip = [label + " plan usage", line("5-hour", l.fiveHour), line("Weekly", l.week)].filter(Boolean).join("\n");
+  // The numbers come with an agent's reply, so with every agent idle they
+  // stand still: say how old they are, and why.
+  const age = l.at ? Date.now() - Date.parse(l.at) : 0;
+  const old = age > 10 * 60 * 1000;
+  const tip = [label + " plan usage", line("5-hour", l.fiveHour), line("Weekly", l.week),
+    l.at ? "\nAs of " + ago(l.at) + " ago, the last time an agent got a reply. " + label + " only reports usage with a reply, so what you use elsewhere (claude.ai, your own " + label + ") shows up after the next one." : null].filter(Boolean).join("\n");
   const known = (agentUpd || []).find((a) => a.id === l.agent);
   const bar = h("span", { class: "lim-bar", role: "meter", "aria-valuemin": "0", "aria-valuemax": "100", "aria-valuenow": String(pct), "aria-label": label + " " + (l.fiveHour ? "5-hour" : "weekly") + " usage" }, h("i", {}));
   bar.firstChild.style.width = pct + "%";
-  return h("div", { class: "lim" + (pct >= 90 ? " lim-bad" : pct >= 75 ? " lim-warn" : ""), title: tip },
+  return h("div", { class: "lim" + (pct >= 90 ? " lim-bad" : pct >= 75 ? " lim-warn" : "") + (old ? " lim-old" : ""), title: tip },
     agentMark({ id: l.agent, icon: known ? known.icon : l.agent === "claude" ? "/agents/claude.svg" : "" }, 14),
-    bar, h("span", { class: "lim-pct" }, pct + "%"));
+    bar, h("span", { class: "lim-pct" }, pct + "%"),
+    old ? h("span", { class: "lim-age" }, ago(l.at) + " ago") : null);
 }
 async function refreshLimits() {
   let res;
