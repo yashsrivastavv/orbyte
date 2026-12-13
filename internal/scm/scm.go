@@ -54,6 +54,13 @@ type Provider interface {
 	Comment(ctx context.Context, repo Repo, pr domain.PullRequest, path string, line int, body string) error
 }
 
+// CommitFinder is a provider that can list the PRs/MRs containing a commit,
+// newest first: how Orbyte finds a PR opened from a branch the agent did
+// not name (someone else pushed its work and opened the PR).
+type CommitFinder interface {
+	PRsForCommit(ctx context.Context, repo Repo, sha string) ([]int, error)
+}
+
 // Resolver is a provider that can mark a review thread (GitHub) or
 // discussion (GitLab) resolved.
 type Resolver interface {

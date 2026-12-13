@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"net/http"
 	"net/url"
+	"sort"
 	"strings"
 	"time"
 
@@ -95,6 +96,20 @@ func (p *Provider) FindPR(ctx context.Context, r scm.Repo, branch string) (domai
 		return domain.PullRequest{}, scm.ErrNoPR
 	}
 	return p.Observe(ctx, r, mrs[0].IID)
+}
+
+// PRsForCommit lists the MRs that contain sha, newest first.
+func (p *Provider) PRsForCommit(ctx context.Context, r scm.Repo, sha string) ([]int, error) {
+	var mrs []glMR
+	if err := p.c.JSON(ctx, "GET", p.project(r, "/repository/commits/"+url.PathEscape(sha)+"/merge_requests"), nil, &mrs); err != nil {
+		return nil, err
+	}
+	out := make([]int, 0, len(mrs))
+	for _, x := range mrs {
+		out = append(out, x.IID)
+	}
+	sort.Sort(sort.Reverse(sort.IntSlice(out)))
+	return out, nil
 }
 
 // OpenPR creates an MR, or returns the open one for the same branch.

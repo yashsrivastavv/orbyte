@@ -8,9 +8,11 @@ import (
 	"fmt"
 	"log/slog"
 	"net/url"
+	"os/exec"
 	"strconv"
 	"strings"
 	"sync"
+	"time"
 
 	"github.com/yashsrivastavv/orbyte/internal/domain"
 	"github.com/yashsrivastavv/orbyte/internal/lifecycle"
@@ -38,6 +40,14 @@ type Observer struct {
 	OnNewPR func(ctx context.Context, s domain.Session, pr domain.PullRequest)
 	// NoResolve leaves answered review threads open (ORBYTE_RESOLVE_THREADS=0).
 	NoResolve bool
+	// Head reads an agent's worktree: its current commit and the origin
+	// branches that point at it. Nil reads it with git.
+	Head func(ctx context.Context, worktree string) (sha string, branches []string, err error)
+	// OnBase reports whether the worktree's commit is already on origin's
+	// base branch (nothing of the agent's own). Nil asks git.
+	OnBase func(ctx context.Context, worktree, base string) bool
+	// Now is the clock (tests); nil is time.Now.
+	Now func() time.Time
 
 	mu    sync.Mutex
 	watch map[domain.SessionID]Watch
@@ -49,6 +59,9 @@ type Watch struct {
 	Problem string `json:"problem,omitempty"`
 	// Held says what feedback is waiting because the agent is busy with you.
 	Held string `json:"held,omitempty"`
+	// looked is the commit last searched for a PR, and when.
+	looked   string
+	lookedAt time.Time
 }
 
 // Watch returns the observer's notes on a session.
@@ -110,12 +123,14 @@ func (o *Observer) Tick(ctx context.Context) {
 }
 
 func (o *Observer) observe(ctx context.Context, s domain.Session) error {
-	if s.RemoteURL == "" || s.Branch == "" {
-		return nil
+	if s.RemoteURL == "" || s.Branch == "" || s.Archived || s.Terminated && s.PR == nil {
+		return nil // finished sessions without a PR need no polling
 	}
+	// A merged or closed PR needs no polling, unless the agent is still
+	// running and may have new work in a new PR (a revert, a follow-up).
 	settled := s.PR != nil && s.PR.State != domain.PROpen
-	if settled || s.Archived || (s.Terminated && s.PR == nil) {
-		return nil // merged/closed PRs and finished sessions without a PR need no polling
+	if settled && s.Terminated {
+		return nil
 	}
 	repo, err := scm.ParseRemote(s.RemoteURL)
 	if err != nil {
@@ -126,19 +141,38 @@ func (o *Observer) observe(ctx context.Context, s domain.Session) error {
 		return err
 	}
 	var pr domain.PullRequest
-	if s.PR == nil {
+	adopt := false
+	switch {
+	case s.PR == nil:
 		pr, err = prov.FindPR(ctx, repo, s.RemoteBranch())
+		if errors.Is(err, scm.ErrNoPR) {
+			// Someone else may have pushed the agent's work to another
+			// branch and opened the PR there (Core, or you by hand).
+			pr, err = o.discover(ctx, s, prov, repo)
+			adopt = true
+		}
 		if errors.Is(err, scm.ErrNoPR) {
 			return nil
 		}
-	} else {
+	case settled:
+		if pr, err = o.discover(ctx, s, prov, repo); errors.Is(err, scm.ErrNoPR) {
+			return nil
+		}
+		adopt = true
+	default:
 		pr, err = prov.Observe(ctx, repo, s.PR.Number)
 	}
 	if err != nil {
 		return err
 	}
-	isNew := s.PR == nil
-	if s, err = o.Lifecycle.ApplyPR(ctx, s.ID, pr); err != nil {
+	isNew := s.PR == nil || adopt
+	if adopt {
+		o.Log.Info("found the agent's PR", "session", s.ID, "name", s.Name, "pr", pr.Number, "branch", pr.HeadBranch)
+		s, err = o.Lifecycle.AdoptPR(ctx, s.ID, pr)
+	} else {
+		s, err = o.Lifecycle.ApplyPR(ctx, s.ID, pr)
+	}
+	if err != nil {
 		return err
 	}
 	if isNew && o.OnNewPR != nil {
@@ -154,6 +188,127 @@ func (o *Observer) observe(ctx context.Context, s domain.Session) error {
 		return err
 	}
 	return o.reactReviews(ctx, s, prov, repo, pr)
+}
+
+// lookEvery is how often the same commit is searched again for a PR.
+const lookEvery = 2 * time.Minute
+
+// discover finds a PR for the agent's work that its own branch name does not
+// lead to: an origin branch pointing at the worktree's commit, or (on hosts
+// that can say) any PR containing that commit. With the session's PR already
+// merged or closed, only a different, newer PR counts. ErrNoPR when none.
+func (o *Observer) discover(ctx context.Context, s domain.Session, prov scm.Provider, repo scm.Repo) (domain.PullRequest, error) {
+	if s.Worktree == "" {
+		return domain.PullRequest{}, scm.ErrNoPR
+	}
+	head := o.Head
+	if head == nil {
+		head = gitHead
+	}
+	sha, branches, err := head(ctx, s.Worktree)
+	if err != nil || sha == "" || sha == s.BaseCommit || s.PR != nil && sha == s.PR.HeadSHA {
+		return domain.PullRequest{}, scm.ErrNoPR // no work of its own yet, or nothing new since its PR
+	}
+	now := time.Now()
+	if o.Now != nil {
+		now = o.Now()
+	}
+	if w := o.Watch(s.ID); w.looked == sha && now.Sub(w.lookedAt) < lookEvery {
+		return domain.PullRequest{}, scm.ErrNoPR
+	}
+	o.note(s.ID, func(w *Watch) { w.looked, w.lookedAt = sha, now })
+	base := s.Target
+	if s.PR != nil && s.PR.BaseBranch != "" {
+		base = s.PR.BaseBranch
+	}
+	onBase := o.OnBase
+	if onBase == nil {
+		onBase = gitOnBase
+	}
+	if base != "" && onBase(ctx, s.Worktree, base) {
+		return domain.PullRequest{}, scm.ErrNoPR // it only has what the base branch has (e.g. it pulled main)
+	}
+
+	ok := func(pr domain.PullRequest) bool {
+		if s.PR != nil && pr.Number == s.PR.Number {
+			return false
+		}
+		return pr.HeadSHA == sha || pr.State == domain.PROpen && s.PR == nil
+	}
+	skip := map[string]bool{"": true, "HEAD": true, s.Target: true}
+	if s.PR != nil {
+		skip[s.PR.BaseBranch] = true
+	}
+	if s.PR == nil {
+		skip[s.RemoteBranch()] = true // already searched
+	}
+	for _, b := range branches {
+		if skip[b] {
+			continue
+		}
+		pr, err := prov.FindPR(ctx, repo, b)
+		if err == nil && ok(pr) {
+			return pr, nil
+		}
+		if err != nil && !errors.Is(err, scm.ErrNoPR) {
+			return domain.PullRequest{}, err
+		}
+	}
+	if cf, can := prov.(scm.CommitFinder); can {
+		nums, err := cf.PRsForCommit(ctx, repo, sha)
+		if err != nil {
+			var he *scm.HTTPError
+			if errors.As(err, &he) && he.Status == 404 {
+				return domain.PullRequest{}, scm.ErrNoPR // commit not pushed
+			}
+			return domain.PullRequest{}, err
+		}
+		for i, n := range nums {
+			if i == 3 {
+				break
+			}
+			if s.PR != nil && n == s.PR.Number {
+				continue
+			}
+			pr, err := prov.Observe(ctx, repo, n)
+			if err != nil {
+				return domain.PullRequest{}, err
+			}
+			if ok(pr) {
+				return pr, nil
+			}
+		}
+	}
+	return domain.PullRequest{}, scm.ErrNoPR
+}
+
+// gitOnBase reports whether HEAD is already in origin/<base>.
+func gitOnBase(ctx context.Context, dir, base string) bool {
+	ctx, cancel := context.WithTimeout(ctx, 10*time.Second)
+	defer cancel()
+	return exec.CommandContext(ctx, "git", "-C", dir, "merge-base", "--is-ancestor", "HEAD", "refs/remotes/origin/"+base).Run() == nil
+}
+
+// gitHead reads the worktree's commit and the origin branches at it.
+func gitHead(ctx context.Context, dir string) (string, []string, error) {
+	ctx, cancel := context.WithTimeout(ctx, 10*time.Second)
+	defer cancel()
+	out, err := exec.CommandContext(ctx, "git", "-C", dir, "rev-parse", "HEAD").Output()
+	if err != nil {
+		return "", nil, err
+	}
+	sha := strings.TrimSpace(string(out))
+	out, err = exec.CommandContext(ctx, "git", "-C", dir, "for-each-ref", "--points-at", sha, "--format=%(refname)", "refs/remotes/origin").Output()
+	if err != nil {
+		return sha, nil, nil
+	}
+	var branches []string
+	for _, l := range strings.Split(string(out), "\n") {
+		if b, ok := strings.CutPrefix(strings.TrimSpace(l), "refs/remotes/origin/"); ok && b != "HEAD" {
+			branches = append(branches, b)
+		}
+	}
+	return sha, branches, nil
 }
 
 // free reports whether automation may type into the agent right now.

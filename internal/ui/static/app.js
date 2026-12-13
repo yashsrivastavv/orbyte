@@ -78,6 +78,16 @@ function column(s) {
   return "dev";
 }
 
+// folded: a QA or Review agent whose part is over, because it stopped or
+// its Dev's work is merged, has no card of its own: the Dev's mission card
+// carries its result (in the mission's steps), so one story is one card.
+function folded(s) {
+  if (!s.reviewOf) return false;
+  if (s.terminated) return true;
+  const dev = sessions.find((x) => x.id === s.reviewOf);
+  return !!dev && column(dev) === "done";
+}
+
 const COLUMNS = [
   ["plan", "Planning", "core"], ["dev", "Dev", "dev"], ["qa", "QA", "qa"], ["review", "Review & CI", "rev"],
   ["ready", "Ready to merge", "ok"], ["done", "Done", "mu"],
@@ -392,7 +402,7 @@ function render() {
 
   // Board.
   const shown = visible();
-  const hasDone = shown.some((x) => column(x) === "done" && x.role !== "core");
+  const hasDone = shown.some((x) => column(x) === "done" && x.role !== "core" && !folded(x));
   // Each column scrolls on its own; keep where you were across live updates.
   const scrolled = {};
   for (const b of $("board").querySelectorAll(".col-body")) scrolled[b.parentElement.dataset.col] = b.scrollTop;
@@ -402,7 +412,7 @@ function render() {
     if (key === "plan") {
       items = plans.filter((p) => p.status === "drafting" || p.status === "proposed" || p.status === "approved").reverse().map(planCard);
     } else {
-      let ss = shown.filter((s) => column(s) === key && s.role !== "core");
+      let ss = shown.filter((s) => column(s) === key && s.role !== "core" && !folded(s));
       if (key === "done") ss = ss.slice(-12).reverse();
       items = ss.map(card);
     }
@@ -1004,8 +1014,11 @@ function handOver(id, role) {
 }
 
 async function archiveDone() {
-  const done = visible().filter((x) => column(x) === "done" && x.role !== "core");
-  for (const x of done) {
+  const done = visible().filter((x) => column(x) === "done" && x.role !== "core" && !folded(x));
+  // Their stopped QA and Review agents go with them.
+  const ids = new Set(done.map((x) => x.id));
+  const helpers = visible().filter((x) => x.terminated && folded(x) && ids.has(x.reviewOf));
+  for (const x of [...done, ...helpers]) {
     try { await api("POST", `/api/v1/sessions/${x.id}/archive`, { archived: true }); } catch (e) { return flash(e.message, true); }
   }
   flash(done.length + (done.length === 1 ? " agent archived" : " agents archived"));

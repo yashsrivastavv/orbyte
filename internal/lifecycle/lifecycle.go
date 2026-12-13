@@ -157,6 +157,23 @@ func (m Manager) ApplyPR(ctx context.Context, id domain.SessionID, pr domain.Pul
 	})
 }
 
+// AdoptPR makes pr the session's PR in place of the one it had (or none):
+// a PR opened for the agent's work from another branch, or a new PR after
+// its last one was merged or closed. Its branch becomes where the agent's
+// work goes.
+func (m Manager) AdoptPR(ctx context.Context, id domain.SessionID, pr domain.PullRequest) (domain.Session, error) {
+	return m.Store.Update(ctx, id, func(s *domain.Session) error {
+		p := pr
+		prEvents(s, nil, &p)
+		if p.HeadBranch != "" && !p.Fork && p.HeadBranch != s.Branch {
+			s.PushTo = p.HeadBranch
+		}
+		s.PR, s.UpdatedAt = &p, m.now()
+		s.LastNudge, s.LastConflict = "", ""
+		return nil
+	})
+}
+
 // RecordNudge remembers the signature of a CI failure already sent to the agent.
 func (m Manager) RecordNudge(ctx context.Context, id domain.SessionID, sig string) error {
 	_, err := m.Store.Update(ctx, id, func(s *domain.Session) error {
