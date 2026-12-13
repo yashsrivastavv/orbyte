@@ -65,6 +65,7 @@ type Server struct {
 	Observer     *observe.Observer
 	ObserveEvery time.Duration
 
+	stats statsCache
 	// CodeHosts lists enabled code hosts for the UI ("github", "gitlab").
 	CodeHosts []string
 	// Shutdown, when set, stops the daemon (POST /api/v1/shutdown).
@@ -569,6 +570,7 @@ func (s *Server) Handler() http.Handler {
 		s.Log.Info("pr opened", "session", x.ID, "name", x.Name, "url", x.PR.URL)
 		writeJSON(w, 200, s.dto(x))
 	})
+	mux.HandleFunc("GET /api/v1/stats", s.handleStats)
 	mux.HandleFunc("GET /api/v1/info", func(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, 200, map[string]any{"version": Version, "jira": s.Tracker != nil, "codeHosts": s.CodeHosts,
 			"autoReview": s.autoReview(), "maxAgents": s.Sessions.MaxAgents(), "issues": s.connectionIssues(r.Context())})

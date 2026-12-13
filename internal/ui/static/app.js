@@ -2349,6 +2349,13 @@ function until(t) {
   if (d < 48 * 60) return Math.floor(d / 60) + " h " + Math.round(d % 60) + " min";
   return Math.round(d / 1440) + " days";
 }
+// left: time until t, short ("2h 48m", "4d 6h", "12m").
+function left(t) {
+  const m = Math.max(0, Math.round((Date.parse(t) - Date.now()) / 60000));
+  if (m < 60) return m + "m";
+  if (m < 48 * 60) return Math.floor(m / 60) + "h " + (m % 60) + "m";
+  return Math.floor(m / 1440) + "d " + Math.floor((m % 1440) / 60) + "h";
+}
 function limitMeter(l) {
   const main = l.fiveHour || l.week;
   const pct = Math.max(0, Math.min(100, Math.round(main.usedPercent)));
@@ -2363,9 +2370,17 @@ function limitMeter(l) {
   const known = (agentUpd || []).find((a) => a.id === l.agent);
   const bar = h("span", { class: "lim-bar", role: "meter", "aria-valuemin": "0", "aria-valuemax": "100", "aria-valuenow": String(pct), "aria-label": label + " " + (l.fiveHour ? "5-hour" : "weekly") + " usage" }, h("i", {}));
   bar.firstChild.style.width = pct + "%";
+  // "42% 2h 48m · 59% 4d 6h": each window's use and the time to its reset.
+  const win = (w, cls) => h("span", { class: "lim-w " + cls }, Math.round(w.usedPercent) + "%" + (w.resetsAt ? " " + left(w.resetsAt) : ""));
+  const wins = [];
+  if (l.fiveHour) wins.push(win(l.fiveHour, "lim-w1"));
+  if (l.week) {
+    if (wins.length) wins.push(h("span", { class: "lim-sep lim-w2" }, "·"));
+    wins.push(win(l.week, wins.length ? "lim-w2" : "lim-w1"));
+  }
   return h("div", { class: "lim" + (pct >= 90 ? " lim-bad" : pct >= 75 ? " lim-warn" : "") + (old ? " lim-old" : ""), title: tip },
     agentMark({ id: l.agent, icon: known ? known.icon : l.agent === "claude" ? "/agents/claude.svg" : "" }, 14),
-    bar, h("span", { class: "lim-pct" }, pct + "%"),
+    bar, ...wins,
     old ? h("span", { class: "lim-age" }, ago(l.at) + " ago") : null);
 }
 async function refreshLimits() {
@@ -2382,8 +2397,44 @@ async function refreshLimits() {
       agentMark({ id: "claude", icon: "/agents/claude.svg" }, 14),
       h("span", { class: "lim-why" }, res.claude === "no-plan-limits" ? "No plan limits" : "No usage reported yet")));
   }
-  box.hidden = !rows.length;
   box.replaceChildren(...rows);
+}
+
+// ---- Status bar, right side: what is running.
+let statsData = {};
+async function refreshStats() {
+  try { statsData = await api("GET", "/api/v1/stats"); } catch { return; }
+  drawStatusBar();
+}
+function fmtBytes(n) {
+  if (n >= 1 << 30) return (n / (1 << 30)).toFixed(1) + " GB";
+  if (n >= 1 << 20) return Math.round(n / (1 << 20)) + " MB";
+  return Math.round(n / 1024) + " KB";
+}
+function sbItem(id, text, tip, warn) {
+  const el = $(id);
+  el.hidden = text === null;
+  if (text === null) return;
+  el.lastElementChild.textContent = text;
+  el.title = tip;
+  el.classList.toggle("sb-warn", !!warn);
+}
+function drawStatusBar() {
+  const live = visible().filter((x) => !x.terminated);
+  const working = live.filter((x) => x.status === "working" || x.activity === "active").length;
+  const core = live.some((x) => x.role === "core");
+  sbItem("sb-agents", live.length ? String(live.length) : null,
+    live.length + (live.length === 1 ? " agent" : " agents") + " running" + (core ? ", Core included" : "") + " · " + working + " working right now");
+  const wts = visible().filter((x) => x.role !== "core" && x.worktree).length;
+  sbItem("sb-wt", wts ? String(wts) : null, wts + (wts === 1 ? " worktree" : " worktrees") + ": each agent works in its own copy of the repository");
+  const mem = statsData.memBytes || 0;
+  sbItem("sb-mem", mem ? fmtBytes(mem) : null,
+    "Memory used by the agents and everything they started (builds, tests, servers): " + fmtBytes(mem) + " across " + (statsData.processes || 0) + " processes");
+  const hosts = (info.codeHosts || []).map((x) => x === "gitlab" ? "GitLab" : x === "github" ? "GitHub" : x);
+  if (info.jira) hosts.push("Jira");
+  const issues = info.issues || [];
+  sbItem("sb-hosts", hosts.length ? hosts.length + (hosts.length === 1 ? " host" : " hosts") : null,
+    "Connected: " + hosts.join(", ") + (issues.length ? "\n" + issues.map((x) => x.text).join("\n") : ""), issues.length);
 }
 
 async function refreshUpdate(force) {
@@ -3286,15 +3337,17 @@ function connect() {
   const es = new EventSource("/api/v1/events");
   es.addEventListener("sessions", (e) => {
     sessions = JSON.parse(e.data);
-    $("foot").textContent = "Daemon running" + (info.jira ? " · Jira connected" : "");
+    $("foot").textContent = info.version ? "v" + String(info.version).replace(/^v/, "") : "Running";
+    $("foot").parentElement.title = "Daemon running";
     $("daemon-dot").className = "dot up";
     render();
+    drawStatusBar();
   });
   es.addEventListener("plans", (e) => {
     plans = JSON.parse(e.data);
     render();
   });
-  es.onerror = () => { $("foot").textContent = "Daemon not reachable, retrying…"; $("daemon-dot").className = "dot down"; };
+  es.onerror = () => { $("foot").textContent = "Daemon not reachable, retrying…"; $("foot").parentElement.title = ""; $("daemon-dot").className = "dot down"; };
 }
 
 showPage("board");
@@ -3313,7 +3366,15 @@ showPage("board");
   refreshClaudeCode(false);
   setInterval(() => refreshClaudeCode(false), 30 * 60 * 1000);
   refreshLimits();
-  setInterval(refreshLimits, 60 * 1000);
+  setInterval(refreshLimits, 60 * 1000); // also keeps the reset times counting down
+  refreshStats();
+  setInterval(refreshStats, 15 * 1000);
+  $("lim-refresh").addEventListener("click", async (ev) => {
+    const b = ev.currentTarget;
+    b.classList.add("spin");
+    await Promise.all([refreshLimits(), refreshStats(), new Promise((r) => setTimeout(r, 500))]);
+    b.classList.remove("spin");
+  });
 })();
 
 // The pill and the progress card open Settings › Updates.

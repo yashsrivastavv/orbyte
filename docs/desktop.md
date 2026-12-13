@@ -81,14 +81,20 @@ Click a sent picture to see it full size over the app; Esc, ✕ or a click besid
 **Plan with Core**, **Add picture** (or paste / drop into the notes) gives the planner mock-ups and
 screenshots: they are copied into its folder and named in its task.
 
-### Plan usage
+### Status bar and plan usage
 
-At the bottom of the sidebar, a meter per agent shows how much of your plan's usage limit is used:
-the 5-hour window, with the weekly one and both reset times on hover. It turns amber at 75% and red
-at 90%. Claude Code reports these numbers to its status line on Pro and Max plans; Orbyte gives its
-agents a status line command (`orbyte statusline`) that saves them, then runs your own status line,
-if you have one, as before. Codex writes them into its session files, which Orbyte reads. No account
-tokens are read. With an API key or a company gateway there is no plan limit, so no meter shows.
+A bar runs along the bottom of the window.
+
+On the left, each agent has its plan usage: a meter for the 5-hour window, then each window's use and the time left until it resets, such as `42% 2h 48m · 59% 4d 6h` (5-hour, then weekly). The meter turns amber at 75% and red at 90%. Hover over it for the exact reset times. The refresh button checks again.
+
+Claude Code reports these numbers to its status line on Pro and Max plans, with each reply an agent gets. Orbyte gives its agents a status line command (`orbyte statusline`) that saves them, then runs your own status line, if you have one, as before. Codex writes them into its session files, which Orbyte reads. No account tokens are read. Because the numbers arrive with a reply, they stand still while every agent is idle. A reading older than 10 minutes is dimmed and says how old it is. With an API key or a company gateway there is no plan limit, so no meter shows.
+
+On the right are:
+- how many agents are running, and how many of them are working right now;
+- their worktrees;
+- the memory used by the agents and everything they started, such as builds, test runs and servers;
+- the connected hosts (GitHub, GitLab, Jira), shown amber when one needs attention;
+- the daemon's version, with a green dot while it is running.
 
 ### Updates
 

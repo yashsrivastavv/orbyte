@@ -337,3 +337,20 @@ func styleCount(line string) (faint, plain int) {
 	}
 	return faint, plain
 }
+
+// PanePIDs maps each session on this server to the process id of its pane:
+// the agent's own process, under which everything it runs is started.
+func (r Runtime) PanePIDs(ctx context.Context) (map[string]int, error) {
+	out, err := r.run(ctx, "list-panes", "-a", "-F", "#{pane_pid} #{session_name}")
+	if err != nil {
+		return nil, err
+	}
+	pids := map[string]int{}
+	for _, l := range strings.Split(out, "\n") {
+		pid, name, ok := strings.Cut(strings.TrimSpace(l), " ")
+		if n, err := strconv.Atoi(pid); ok && err == nil {
+			pids[name] = n
+		}
+	}
+	return pids, nil
+}
