@@ -286,7 +286,10 @@ function needCard(n) {
 function changeLine(so) {
   if (!so) return "";
   const n = (so.commits || []).length + (so.more || 0), f = (so.files || []).length;
-  return n + " commit" + (n === 1 ? "" : "s") + " · " + f + " file" + (f === 1 ? "" : "s") + " · +" + so.added + " −" + so.deleted;
+  // A merge (the agent merging the latest base in) is not its work: what it
+  // brought in is not counted, and it is named apart.
+  const m = (so.merges || []).length;
+  return n + " commit" + (n === 1 ? "" : "s") + (m ? (m === 1 ? " and a merge" : " and " + m + " merges") : "") + " · " + f + " file" + (f === 1 ? "" : "s") + " · +" + so.added + " −" + so.deleted;
 }
 
 // A finished Dev's changes on the mission page: approve or send back.

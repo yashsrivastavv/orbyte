@@ -611,7 +611,10 @@ function planCard(p) {
 
 function changeLine(so) {
   const n = (so.commits || []).length + (so.more || 0), f = (so.files || []).length;
-  return n + " commit" + (n === 1 ? "" : "s") + " · " + f + " file" + (f === 1 ? "" : "s") + " · +" + so.added + " −" + so.deleted;
+  // A merge (the agent merging the latest base in) is not its work: what it
+  // brought in is not counted, and it is named apart.
+  const m = (so.merges || []).length;
+  return n + " commit" + (n === 1 ? "" : "s") + (m ? (m === 1 ? " and a merge" : " and " + m + " merges") : "") + " · " + f + " file" + (f === 1 ? "" : "s") + " · +" + so.added + " −" + so.deleted;
 }
 
 // A finished Dev's changes: approve them (and choose QA and Review), or send
@@ -643,7 +646,8 @@ function signOffDialog(id) {
     so.summary ? h("div", { class: "so-summary" }, md(so.summary)) : h("p", { class: "meta" }, s.name + " did not write a summary. The commits and files are below."),
     // Commits and files fold away: the summary is what you read first.
     h("details", { class: "so-fold" }, h("summary", {}, h("h3", { class: "so-h" }, "Commits · " + ((so.commits || []).length + (so.more || 0)))),
-      h("ul", { class: "so-list" }, (so.commits || []).map((c) => h("li", { class: "mono" }, c)), so.more ? h("li", { class: "meta" }, "and " + so.more + " more") : null)),
+      h("ul", { class: "so-list" }, (so.commits || []).map((c) => h("li", { class: "mono" }, c)), so.more ? h("li", { class: "meta" }, "and " + so.more + " more") : null,
+        ...(so.merges || []).map((c) => h("li", { class: "mono meta", title: "A merge: what it brought in is not counted as this agent's work" }, c + "  (merge, not counted)")))),
     h("details", { class: "so-fold", open: files.length <= 6 }, h("summary", {}, h("h3", { class: "so-h" }, "Files · " + files.length)),
       h("ul", { class: "so-list" }, files)),
     s.inPlan
@@ -2719,11 +2723,15 @@ function renderSettings(savedNote) {
   const conn = (ok, title, lines) => h("div", { class: "conn" }, h("span", { class: "dot " + (ok === null ? "" : ok ? "up" : "down") }),
     h("div", {}, h("span", {}, title), ...lines.map((l) => h("span", { class: "meta" }, ...[].concat(l)))));
   const gh = c.github || {}, gl = c.gitlab || {}, jr = c.jira || {}, cl = c.claude || {};
+  const secretsAt = c.secrets || {};
   const jira = h("section", { class: "set-sec", "aria-labelledby": "s-jira-h" },
     h("header", {}, h("h2", { id: "s-jira-h" }, "Jira"), h("span", { class: "meta" }, "Site, email and search take effect when Orbyte restarts; the rest at once.")),
     jiraStatus(jr),
     row("s-jira-url", "Site", "Your Atlassian address.", text("s-jira-url", f.jira.url, "https://yourco.atlassian.net", (x) => { f.jira.url = x; }), "jira.url"),
     row("s-jira-email", "Email", "The account the API token belongs to.", text("s-jira-email", f.jira.email, "you@yourco.com", (x) => { f.jira.email = x; }), "jira.email"),
+    tokenBox("jira", "Jira", { connected: jr.connected, tokenSet: jr.tokenSet, from: jr.from }, secretsAt.jira,
+      jr.tokenSet ? "API token " + (jr.from === "orbyte" ? "saved here" : "from your shell") : "No API token yet. Save the site and email above first.",
+      "https://id.atlassian.com/manage-profile/security/api-tokens", "An Atlassian API token for the email above."),
     row("s-jira-jql", "Which tickets", "A JQL search for Import from Jira.", text("s-jira-jql", f.jira.jql, v.defaults["jira.jql"], (x) => { f.jira.jql = x; }), "jira.jql"),
     row("s-jira-sync", "Keep Jira in sync", "Orbyte comments approved plans, your sign-offs (with the agent's summary and files), PRs and merges on the ticket. Comments people add to the ticket, and edits to its description, go to the Dev agent working on it. You are told if someone closes a ticket an agent is still on.", toggle("s-jira-sync", f.jira.sync ?? v.effective["jira.sync"], (x) => { f.jira.sync = x; }), "jira.sync", true),
     row("s-jira-start", "When a Dev starts", "Move the ticket to this status and comment the branch. Empty: leave the status alone.", text("s-jira-start", f.jira.startStatus, "In Progress", (x) => { f.jira.startStatus = x; }), "jira.startStatus"),
@@ -2731,13 +2739,17 @@ function renderSettings(savedNote) {
     row("s-jira-done", "When merged", "Move the ticket to this status. Empty: leave it.", text("s-jira-done", f.jira.doneStatus, "Done", (x) => { f.jira.doneStatus = x; }), "jira.doneStatus"),
     row("s-jira-auto", "Plan new tickets", "Every few minutes, tickets that newly match the search go to Core to plan in their repository. Tickets already there when you turn this on are left alone; every plan still waits for your approval.", toggle("s-jira-auto", f.jira.autoPlan ?? v.effective["jira.autoPlan"], (x) => { f.jira.autoPlan = x; }), "jira.autoPlan", true));
 
+  const ghWeb = /api\.github\.com/.test(gh.api || "") || !gh.api ? "https://github.com" : String(gh.api).replace(/\/api\/v3\/?$/, "");
+  const glWeb = String(gl.url || "https://gitlab.com").replace(/\/$/, "");
   const hosts = h("section", { class: "set-sec", "aria-labelledby": "s-hosts-h" },
-    h("header", {}, h("h2", { id: "s-hosts-h" }, "GitHub and GitLab"), h("span", { class: "meta" }, "Sign-ins come from gh and glab or your shell; Orbyte keeps no tokens. Address changes take effect on restart.")),
-    conn(gh.connected, gh.connected ? "GitHub connected" : "GitHub not connected",
-      [gh.connected ? ["Using " + (gh.from === "gh auth token" ? "your gh login" : "a token from your shell") + " · " + gh.api] : ["Run ", h("code", {}, "gh auth login"), ", then restart Orbyte."]]),
+    h("header", {}, h("h2", { id: "s-hosts-h" }, "GitHub and GitLab"), h("span", { class: "meta" }, "Paste a token here and Orbyte checks it, keeps it in your system keychain (never in its settings) and restarts to use it. Your agents keep running. Address changes take effect on restart.")),
+    tokenBox("github", "GitHub", gh, secretsAt.github,
+      gh.connected ? "Using " + ({ orbyte: "the token saved here", "gh auth token": "your gh login", environment: "a token from your shell" }[gh.from] || "a token") + " · " + gh.api : "Add a token, or sign in with gh auth login.",
+      ghWeb + "/settings/tokens/new?scopes=repo,read:org,workflow&description=Orbyte", "A classic token with the repo scope (read:org for organisation repositories)."),
     row("s-gh-api", "GitHub Enterprise API", "Leave empty for github.com.", text("s-gh-api", f.githubApiUrl, "https://github.yourco.com/api/v3", (x) => { f.githubApiUrl = x; }), "githubApiUrl"),
-    conn(gl.connected, gl.connected ? "GitLab connected" : "GitLab not connected",
-      [gl.connected ? [gl.url] : ["Add ", h("code", {}, "export ORBYTE_GITLAB_TOKEN=…"), " to " + RC_FILE + ", then restart Orbyte."]]),
+    tokenBox("gitlab", "GitLab", gl, secretsAt.gitlab,
+      gl.connected ? "Using " + ({ orbyte: "the token saved here", environment: "a token from your shell" }[gl.from] || "a token") + " · " + gl.url : "Add a token for " + (gl.url || "https://gitlab.com") + ".",
+      glWeb + "/-/user_settings/personal_access_tokens?name=Orbyte&scopes=api", "A personal access token with the api scope. For self-hosted GitLab, set its address below first."),
     row("s-gl-url", "GitLab address", "For self-hosted GitLab. Leave empty for gitlab.com.", text("s-gl-url", f.gitlabUrl, "https://gitlab.yourco.com", (x) => { f.gitlabUrl = x; }), "gitlabUrl"),
     conn(cl.found, cl.found ? "Claude Code found" : "Claude Code not found",
       [cl.found ? [h("code", {}, cl.command)] : [h("code", {}, cl.command), " is not on the daemon's PATH. Install Claude Code, then restart Orbyte."]]),
@@ -2828,8 +2840,8 @@ function renderSettings(savedNote) {
       desc: "What happens between a Dev agent finishing and a merge.",
       groups: [group("Checks", null, pick(ag.rows, ["s-signoff", "s-review"])), group("Repositories", rp.desc, rp.rows)] },
     { id: "connections", title: "Connections", icon: "M10 14a4 4 0 0 0 5.7 0l3-3a4 4 0 0 0-5.7-5.7l-1 1M14 10a4 4 0 0 0-5.7 0l-3 3a4 4 0 0 0 5.7 5.7l1-1",
-      desc: hs.desc, groups: [group("GitHub", "Pull requests, CI checks and reviews, through your gh login.", hs.rows.slice(0, 2)),
-        group("GitLab", "Merge requests, pipelines and reviews, through a token in your shell.", hs.rows.slice(2, 4)),
+      desc: hs.desc, groups: [group("GitHub", "Pull requests, CI checks and reviews. A token saved here, or your gh login.", hs.rows.slice(0, 2)),
+        group("GitLab", "Merge requests, pipelines and reviews, with a personal access token.", hs.rows.slice(2, 4)),
         group("Coding agents", "The CLIs the crew runs in.", hs.rows.slice(4))] },
     { id: "jira", title: "Jira", icon: "M12 3 4 11l8 8 8-8zM12 8l3 3-3 3-3-3z", desc: jp.desc, groups: [group(null, null, jp.rows)] },
     { id: "notifications", title: "Notifications", icon: "M6 8a6 6 0 1 1 12 0c0 7 3 8 3 8H3s3-1 3-8M10 20a2 2 0 0 0 4 0", desc: nt.desc, groups: [group(null, null, nt.rows)] },
@@ -2929,8 +2941,8 @@ function jiraStatus(jr) {
   } else if (!jr.connected) {
     lines.push(["Everything is filled in. Test it, then restart Orbyte to connect."]);
   }
-  lines.push(jr.tokenSet ? ["API token: set in your shell (", h("code", {}, "ORBYTE_JIRA_TOKEN"), ")"]
-    : ["API token: add ", h("code", {}, "export ORBYTE_JIRA_TOKEN=…"), " to " + RC_FILE + ", then restart Orbyte. Tokens are never saved here."]);
+  lines.push(jr.tokenSet ? ["API token: " + (jr.from === "orbyte" ? "saved here" : "from your shell (ORBYTE_JIRA_TOKEN)") + ". Change it below."]
+    : ["API token: add it below."]);
   if (jr.error) lines.push([jr.error]);
   const result = h("span", { class: "meta" });
   const test = h("button", { class: "btn", type: "button" }, "Test connection");
@@ -2948,6 +2960,50 @@ function jiraStatus(jr) {
   return h("div", { class: "conn" }, h("span", { class: "dot " + (jr.connected ? "up" : "down") }),
     h("div", {}, h("span", {}, title), ...lines.map((l) => h("span", { class: "meta" }, ...l)),
       h("span", { class: "row", style: "margin-top: 6px" }, test, result)));
+}
+
+// tokenBox: one service's sign-in, with a way to add, change or remove its
+// token. The token is checked against the service before it is saved, and is
+// never shown again (the daemon does not hand it back).
+function tokenBox(name, label, st, savedIn, status, createURL, scopeHelp) {
+  const saved = st.from === "orbyte";
+  const input = h("input", { id: "s-tok-" + name, type: "password", autocomplete: "off", spellcheck: "false", placeholder: "Paste your " + label + " token", "aria-label": label + " token" });
+  const result = h("span", { class: "meta tok-result", role: "status" });
+  const save = h("button", { class: "btn btn-p", type: "button" }, "Check and save");
+  const cancel = h("button", { class: "btn", type: "button" }, "Cancel");
+  const form = h("div", { class: "tok-form", hidden: true },
+    h("span", { class: "meta" }, scopeHelp + " ", h("a", { href: createURL, target: "_blank", rel: "noopener" }, "Create one on " + label + " ↗")),
+    h("span", { class: "row tok-row" }, input, save, cancel), result);
+  const open = h("button", { class: "btn", type: "button", id: "s-tok-" + name + "-open" }, st.connected || st.tokenSet ? "Change token" : "Add token");
+  const remove = saved ? h("button", { class: "btn btn-danger", type: "button" }, "Remove") : null;
+  open.addEventListener("click", () => { form.hidden = false; open.hidden = true; input.focus(); });
+  cancel.addEventListener("click", () => { form.hidden = true; open.hidden = false; input.value = ""; result.textContent = ""; });
+  const go = async () => {
+    save.disabled = true;
+    result.className = "meta tok-result";
+    result.textContent = "Checking with " + label + "…";
+    try {
+      const r = await api("PUT", "/api/v1/settings/tokens/" + name, { token: input.value });
+      input.value = "";
+      if (!r.ok) { result.className = "meta tok-result bad-tx"; result.textContent = r.error; save.disabled = false; return; }
+      result.className = "meta tok-result ok-tx";
+      result.textContent = "Signed in as " + r.user + ". Saved in " + r.where + ". Restarting Orbyte to use it…";
+      setTimeout(restartDaemon, 1200);
+    } catch (e) { result.className = "meta tok-result bad-tx"; result.textContent = e.message; save.disabled = false; }
+  };
+  save.addEventListener("click", go);
+  input.addEventListener("keydown", (e) => { if (e.key === "Enter") { e.preventDefault(); go(); } });
+  if (remove) remove.addEventListener("click", () => act(async () => {
+    if (!confirm("Remove the " + label + " token saved in Orbyte? Orbyte restarts, then uses a token from your shell if you have one.")) return;
+    await api("DELETE", "/api/v1/settings/tokens/" + name);
+    flash(label + " token removed. Restarting Orbyte…");
+    setTimeout(restartDaemon, 800);
+  }));
+  const where = saved && savedIn ? " Kept in " + savedIn + "." : "";
+  return h("div", { class: "conn", id: "s-conn-" + name }, h("span", { class: "dot " + (st.connected ? "up" : "down") }),
+    h("div", {}, h("span", {}, st.connected ? label + " connected" : label + " not connected"),
+      h("span", { class: "meta" }, status + where),
+      h("span", { class: "row", style: "margin-top: 6px; gap: 6px" }, open, remove), form));
 }
 
 // The daemon runs on this computer, so the browser's OS is the daemon's.

@@ -33,7 +33,7 @@ type Provider struct {
 // New returns a GitLab provider, or an error if no token is set.
 func New(cfg Config, hc *http.Client) (*Provider, error) {
 	if cfg.Token == "" {
-		return nil, errors.New("gitlab: no token (set ORBYTE_GITLAB_TOKEN)")
+		return nil, errors.New("gitlab: no token (add one in Settings › GitHub and GitLab)")
 	}
 	base := strings.TrimRight(cfg.BaseURL, "/")
 	if base == "" {

@@ -67,7 +67,7 @@ func (e *APIError) Error() string {
 	msg := strings.Join(e.Messages, "; ")
 	switch e.Status {
 	case http.StatusUnauthorized:
-		return "jira: authentication failed (check ORBYTE_JIRA_EMAIL and ORBYTE_JIRA_TOKEN)"
+		return "jira: authentication failed (check the email and API token in Settings › Jira)"
 	case http.StatusNotFound:
 		if msg == "" {
 			msg = "not found or no permission"

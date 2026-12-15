@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"github.com/yashsrivastavv/orbyte/internal/secrets"
 	"log/slog"
 	"net"
 	"net/http"
@@ -75,6 +76,8 @@ type Server struct {
 	Restart func()
 	// JiraToken lets Settings test a Jira site and email without a restart.
 	JiraToken string
+	// Secrets keeps the tokens set in Settings (nil: not offered).
+	Secrets *secrets.Store
 	// Connections and StartedWith feed the Settings page.
 	Connections Connections
 	StartedWith map[string]string
@@ -625,6 +628,7 @@ func (s *Server) Handler() http.Handler {
 	})
 	s.planRoutes(mux)
 	s.settingsRoutes(mux)
+	s.tokenRoutes(mux)
 	s.chatRoutes(mux)
 	s.signOffRoutes(mux)
 	s.focusRoutes(mux)

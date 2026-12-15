@@ -9,6 +9,7 @@ import (
 	"errors"
 	"flag"
 	"fmt"
+	"github.com/yashsrivastavv/orbyte/internal/secrets"
 	"io"
 	"log/slog"
 	"net/http"
@@ -1042,6 +1043,8 @@ func runStart(cfg config.Config) error {
 		return err
 	}
 	applySettings(&cfg, prefs)
+	sec := &secrets.Store{File: filepath.Join(cfg.DataDir, "secrets.json")}
+	applySecrets(&cfg, sec)
 	lc := lifecycle.Manager{Store: st}
 	if n := lc.ClearStaleWaiting(context.Background()); n > 0 {
 		log.Info("cleared stale needs-you flags", "sessions", n)
@@ -1132,6 +1135,7 @@ func runStart(cfg config.Config) error {
 	phoneAddr := prefs.Value("remote.addr", "")
 	srv.Connections = connections(cfg, srv, agent)
 	srv.JiraToken = cfg.Jira.Token
+	srv.Secrets = sec
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
 	srv.Shutdown = stop
@@ -1315,6 +1319,22 @@ func applySettings(cfg *config.Config, prefs *settings.Store) {
 	cfg.MaxAgents = prefs.MaxAgents()
 }
 
+// applySecrets uses the tokens saved in Settings (kept in the system
+// keychain). A token saved there wins over one exported in your shell: you
+// set it in Orbyte more recently, on purpose.
+func applySecrets(cfg *config.Config, sec *secrets.Store) {
+	ctx := context.Background()
+	if v, _ := sec.Get(ctx, secrets.GitHub); v != "" {
+		cfg.SCM.GitHubToken, cfg.SCM.GitHubTokenFrom = v, "orbyte"
+	}
+	if v, _ := sec.Get(ctx, secrets.GitLab); v != "" {
+		cfg.SCM.GitLabToken, cfg.SCM.GitLabTokenFrom = v, "orbyte"
+	}
+	if v, _ := sec.Get(ctx, secrets.Jira); v != "" {
+		cfg.Jira.Token, cfg.Jira.TokenFrom = v, "orbyte"
+	}
+}
+
 // connections reports, for the Settings page, which services the daemon
 // could reach at startup. No token leaves the daemon.
 func connections(cfg config.Config, srv *daemon.Server, agent claudecode.Adapter) daemon.Connections {
@@ -1323,6 +1343,16 @@ func connections(cfg config.Config, srv *daemon.Server, agent claudecode.Adapter
 	c.GitHub.From = firstNonEmpty(cfg.SCM.GitHubTokenFrom, map[bool]string{true: "environment"}[c.GitHub.Connected])
 	c.GitHub.API = firstNonEmpty(cfg.SCM.GitHubAPIURL, "https://api.github.com")
 	c.GitLab.Connected = cfg.SCM.GitLabToken != ""
+	c.GitLab.From = firstNonEmpty(cfg.SCM.GitLabTokenFrom, map[bool]string{true: "environment"}[c.GitLab.Connected])
+	c.Jira.From = firstNonEmpty(cfg.Jira.TokenFrom, map[bool]string{true: "environment"}[cfg.Jira.Token != ""])
+	if srv.Secrets != nil {
+		c.Secrets = map[string]string{}
+		for _, n := range []string{secrets.GitHub, secrets.GitLab, secrets.Jira} {
+			if _, where := srv.Secrets.Get(context.Background(), n); where != "" {
+				c.Secrets[n] = where
+			}
+		}
+	}
 	c.GitLab.URL = firstNonEmpty(cfg.SCM.GitLabURL, "https://gitlab.com")
 	c.Jira.Connected = srv.Tracker != nil
 	c.Jira.Site = cfg.Jira.URL

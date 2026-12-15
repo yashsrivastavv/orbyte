@@ -33,7 +33,7 @@ addresses and Start Core apply when Orbyte restarts (Settings has a Restart butt
 | `ORBYTE_TMUX_SOCKET` | `orbyte` | tmux socket name |
 | `ORBYTE_JIRA_URL` | | `https://your-site.atlassian.net` |
 | `ORBYTE_JIRA_EMAIL` | | your Atlassian account email |
-| `ORBYTE_JIRA_TOKEN` | | Atlassian API token |
+| `ORBYTE_JIRA_TOKEN` | | Atlassian API token (or save it in Settings › Jira, which wins) |
 | `ORBYTE_JIRA_JQL` | `labels = orbyte AND statusCategory != Done ...` | which tickets `jira ls` shows |
 | `ORBYTE_JIRA_START_STATUS` | off | e.g. `In Progress`: move the ticket and comment when a Dev agent starts |
 | `ORBYTE_JIRA_AUTO_PLAN` | off | `1`: tickets that newly match the JQL go to Core to plan |
@@ -43,8 +43,8 @@ addresses and Start Core apply when Orbyte restarts (Settings has a Restart butt
 | `ORBYTE_REMOTE_ADDR` | off | phone app address, e.g. `100.64.0.5:7734` (a Tailscale address) |
 | `ORBYTE_PHONE_URL` | `http://` + the address | how phones reach it, e.g. the `https://….ts.net` address from Tailscale Serve |
 | `ORBYTE_GITLAB_URL` | `https://gitlab.com` | your GitLab instance (self-hosted supported) |
-| `ORBYTE_GITLAB_TOKEN` | `GITLAB_TOKEN` | GitLab personal or project access token, scope `api` |
-| `ORBYTE_GITHUB_TOKEN` | `GH_TOKEN`, `GITHUB_TOKEN` | GitHub token |
+| `ORBYTE_GITLAB_TOKEN` | `GITLAB_TOKEN` | GitLab personal or project access token, scope `api` (or save it in Settings, which wins) |
+| `ORBYTE_GITHUB_TOKEN` | `GH_TOKEN`, `GITHUB_TOKEN` | GitHub token (or save it in Settings, which wins) |
 | `ORBYTE_GITHUB_API_URL` | `https://api.github.com` | GitHub Enterprise: `https://ghe.example.com/api/v3` |
 | `ORBYTE_MAX_AGENTS` | `6` | how many worker agents may run at once (`0` = no limit); Core does not count |
 | `ORBYTE_MODEL` | Claude's default | model for every agent (`opus`, `sonnet`, `haiku`, `fable` or an id), passed as `--model` so your own Claude Code default is untouched |

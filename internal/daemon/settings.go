@@ -21,17 +21,19 @@ import (
 type Connections struct {
 	GitHub struct {
 		Connected bool   `json:"connected"`
-		From      string `json:"from,omitempty"` // "gh auth token" or "environment"
+		From      string `json:"from,omitempty"` // "orbyte", "gh auth token" or "environment"
 		API       string `json:"api"`
 	} `json:"github"`
 	GitLab struct {
 		Connected bool   `json:"connected"`
+		From      string `json:"from,omitempty"` // "orbyte" or "environment"
 		URL       string `json:"url"`
 	} `json:"gitlab"`
 	Jira struct {
 		Connected bool   `json:"connected"`
 		Site      string `json:"site,omitempty"`
 		TokenSet  bool   `json:"tokenSet"`
+		From      string `json:"from,omitempty"` // "orbyte" or "environment"
 		Error     string `json:"error,omitempty"`
 		// Missing lists what Jira still needs (site, email, token), from the
 		// values in force now, so a fix shows before a restart.
@@ -45,6 +47,9 @@ type Connections struct {
 		Command string `json:"command"`
 		Found   bool   `json:"found"`
 	} `json:"codex"`
+	// Secrets is where tokens saved in Settings are kept ("your macOS
+	// Keychain"), saved or not, for the page to say.
+	Secrets map[string]string `json:"secrets,omitempty"`
 }
 
 // RestartKeys are settings read once when the daemon starts.

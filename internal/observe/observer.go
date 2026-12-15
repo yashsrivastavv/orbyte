@@ -95,9 +95,9 @@ func Problem(err error) string {
 	case err == nil:
 		return ""
 	case strings.Contains(err.Error(), "no code host configured"):
-		return "No code host login: run `gh auth login` (or set GH_TOKEN / ORBYTE_GITLAB_TOKEN), then restart Orbyte"
+		return "No code host login: add a GitHub or GitLab token in Settings › GitHub and GitLab"
 	case errors.As(err, &he) && (he.Status == 401):
-		return "The " + he.Host + " token was rejected (401): log in again, then restart Orbyte"
+		return "The " + he.Host + " token was rejected (401): it may have expired. Change it in Settings › GitHub and GitLab"
 	case errors.As(err, &he) && (he.Status == 403 || he.Status == 429):
 		return "The " + he.Host + " API refused or rate-limited Orbyte (" + strconv.Itoa(he.Status) + "); it will retry"
 	case errors.As(err, &he) && he.Status == 404:

@@ -89,10 +89,13 @@ type Asking struct {
 
 // SignOff is a Dev agent's finished work, summarised for your approval.
 type SignOff struct {
-	Head    string       `json:"head"`
-	Summary string       `json:"summary,omitempty"` // the Dev's own last message
-	Commits []string     `json:"commits,omitempty"`
-	More    int          `json:"more,omitempty"` // commits not listed
+	Head    string   `json:"head"`
+	Summary string   `json:"summary,omitempty"` // the Dev's own last message
+	Commits []string `json:"commits,omitempty"`
+	More    int      `json:"more,omitempty"` // commits not listed
+	// Merges are merge commits (the agent merging the latest base in, say);
+	// what they brought in is not counted in Commits or the lines.
+	Merges  []string     `json:"merges,omitempty"`
 	Files   []FileChange `json:"files,omitempty"`
 	Added   int          `json:"added"`
 	Deleted int          `json:"deleted"`
@@ -402,4 +405,37 @@ func (s Session) RemoteBranch() string {
 		return s.PushTo
 	}
 	return s.Branch
+}
+
+// Line says what a sign-off holds, in words: "1 commit and a merge, 6 files,
+// +120 −30". files < 0 leaves the file count out.
+func (so SignOff) Line(files int) string {
+	n := len(so.Commits) + so.More
+	var b strings.Builder
+	switch n {
+	case 0:
+		b.WriteString("No commits")
+	case 1:
+		b.WriteString("1 commit")
+	default:
+		fmt.Fprintf(&b, "%d commits", n)
+	}
+	switch len(so.Merges) {
+	case 0:
+	case 1:
+		b.WriteString(" and a merge")
+	default:
+		fmt.Fprintf(&b, " and %d merges", len(so.Merges))
+	}
+	if so.Dirty {
+		b.WriteString(", some not committed")
+	}
+	switch {
+	case files == 1:
+		b.WriteString(", 1 file")
+	case files > 1:
+		fmt.Fprintf(&b, ", %d files", files)
+	}
+	fmt.Fprintf(&b, ", +%d −%d", so.Added, so.Deleted)
+	return b.String()
 }

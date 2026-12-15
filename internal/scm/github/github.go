@@ -32,7 +32,7 @@ type Provider struct {
 // New returns a GitHub provider, or an error if no token is set.
 func New(cfg Config, hc *http.Client) (*Provider, error) {
 	if cfg.Token == "" {
-		return nil, errors.New("github: no token (set ORBYTE_GITHUB_TOKEN or GH_TOKEN)")
+		return nil, errors.New("github: no token (add one in Settings › GitHub and GitLab, or run gh auth login)")
 	}
 	api := strings.TrimRight(cfg.APIURL, "/")
 	if api == "" {

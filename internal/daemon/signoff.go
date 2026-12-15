@@ -44,7 +44,7 @@ func (s *Server) signOffs(ctx context.Context, all []domain.Session) {
 		if err != nil || (len(ch.Commits) == 0 && len(ch.Files) == 0) {
 			continue // nothing done yet
 		}
-		so := &domain.SignOff{Head: head, Summary: s.lastWords(x), Commits: ch.Commits, More: ch.More,
+		so := &domain.SignOff{Head: head, Summary: s.lastWords(x), Commits: ch.Commits, More: ch.More, Merges: ch.Merges,
 			Added: ch.Added, Deleted: ch.Deleted, Dirty: ch.Dirty, At: time.Now()}
 		for _, f := range ch.Files {
 			so.Files = append(so.Files, domain.FileChange{Path: f.Path, Added: f.Added, Deleted: f.Deleted, Binary: f.Binary})
@@ -55,7 +55,7 @@ func (s *Server) signOffs(ctx context.Context, all []domain.Session) {
 			}
 			cur.SignOff = so
 			cur.ActivityAt = so.At
-			cur.AddEvent("signoff", "", fmt.Sprintf("Finished: %d commit(s), %d file(s) changed. Waiting for your sign-off before QA or Review", len(so.Commits)+so.More, len(ch.Files)))
+			cur.AddEvent("signoff", "", "Finished: "+so.Line(len(ch.Files))+". Waiting for your sign-off before QA or Review")
 			return nil
 		})
 	}

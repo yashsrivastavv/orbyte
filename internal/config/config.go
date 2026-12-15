@@ -33,7 +33,9 @@ type Config struct {
 type SCM struct {
 	GitHubToken, GitHubAPIURL string
 	// GitHubTokenFrom says where the token came from when not from env.
-	GitHubTokenFrom        string
+	GitHubTokenFrom string
+	// GitLabTokenFrom is "orbyte" when the token was saved in Settings.
+	GitLabTokenFrom        string
 	GitLabURL, GitLabToken string
 }
 
@@ -49,7 +51,9 @@ func firstEnv(keys ...string) string {
 // Jira settings. The token stays in the daemon and is never logged.
 type Jira struct {
 	URL, Email, Token string
-	JQL               string // ORBYTE_JIRA_JQL or DefaultJQL
+	// TokenFrom is "orbyte" when the token was saved in Settings.
+	TokenFrom string
+	JQL       string // ORBYTE_JIRA_JQL or DefaultJQL
 	// StartStatus, when set (e.g. "In Progress"), moves a ticket there and adds
 	// a comment when a Dev agent starts on it. Off by default.
 	StartStatus string

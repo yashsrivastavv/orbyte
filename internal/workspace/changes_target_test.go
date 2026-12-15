@@ -68,3 +68,61 @@ func TestChangesToMeasuresAgainstTheTargetBranch(t *testing.T) {
 		t.Fatalf("stale since used: %d commits", len(ch.Commits))
 	}
 }
+
+// Continuing an existing MR, the agent merged the latest release into its
+// branch (release had moved on, and this copy of origin/release is older than
+// what was merged), then committed one fix. Its work is that one commit and a
+// merge: not the release commits the merge brought in, and not their lines.
+func TestChangesToLeavesOutWhatAMergeBroughtIn(t *testing.T) {
+	ctx := context.Background()
+	dir := t.TempDir()
+	run := func(args ...string) string {
+		t.Helper()
+		out, err := exec.Command("git", append([]string{"-C", dir, "-c", "user.email=t@t", "-c", "user.name=t"}, args...)...).CombinedOutput()
+		if err != nil {
+			t.Fatalf("git %v: %v %s", args, err, out)
+		}
+		return strings.TrimSpace(string(out))
+	}
+	write := func(name, body string) { os.WriteFile(filepath.Join(dir, name), []byte(body), 0o644) }
+	run("init", "-q", "-b", "release")
+	write("a.txt", "a\n")
+	run("add", ".")
+	run("commit", "-qm", "base")
+	run("checkout", "-q", "-b", "orbyte/mr")
+	write("mr.go", "package mr\n// earlier MR work\n")
+	run("add", ".")
+	run("commit", "-qm", "earlier MR commit")
+	since := run("rev-parse", "HEAD") // where this agent picked the MR up
+	run("checkout", "-q", "release")
+	run("branch", "-f", "stale-release") // the target ref as this clone knows it
+	for i := 0; i < 3; i++ {
+		write(fmt.Sprintf("rel%d.txt", i), strings.Repeat("r\n", 300))
+		run("add", ".")
+		run("commit", "-qm", fmt.Sprintf("someone else's release work %d", i))
+	}
+	run("checkout", "-q", "orbyte/mr")
+	run("merge", "-q", "--no-edit", "release")
+	write("mr.go", "package mr\n// earlier MR work\n// review fix\n")
+	run("add", ".")
+	run("commit", "-qm", "Address review")
+
+	for _, target := range []string{"release", "stale-release"} {
+		ch, err := ChangesTo(ctx, dir, target, since)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if len(ch.Commits) != 1 || !strings.HasSuffix(ch.Commits[0], "Address review") || len(ch.Merges) != 1 {
+			t.Fatalf("%s: commits %v merges %v", target, ch.Commits, ch.Merges)
+		}
+		if len(ch.Files) != 1 || ch.Files[0].Path != "mr.go" || ch.Added != 1 || ch.Deleted != 0 {
+			t.Fatalf("%s: files %+v +%d -%d", target, ch.Files, ch.Added, ch.Deleted)
+		}
+	}
+	// Not committed yet counts too.
+	write("mr.go", "package mr\n// earlier MR work\n// review fix\n// more\n")
+	ch, _ := ChangesTo(ctx, dir, "release", since)
+	if ch.Added != 2 || !ch.Dirty {
+		t.Fatalf("uncommitted: +%d dirty=%v", ch.Added, ch.Dirty)
+	}
+}

@@ -109,7 +109,7 @@ func TestProblemSentences(t *testing.T) {
 		t.Error(p)
 	}
 	_, err := scm.Router{}.For(scm.Repo{Host: "github.com"})
-	if p := Problem(err); !strings.Contains(p, "gh auth login") {
+	if p := Problem(err); !strings.Contains(p, "Settings › GitHub and GitLab") {
 		t.Error(p)
 	}
 }

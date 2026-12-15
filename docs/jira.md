@@ -4,8 +4,12 @@ Connect Jira, import and plan tickets, and keep tickets and agents in step. Back
 
 ## Jira
 
-Create an [Atlassian API token](https://id.atlassian.com/manage-profile/security/api-tokens), then
-start the daemon with:
+In **Settings › Jira**, fill in your site and email, save, then choose **Add token** and paste an
+[Atlassian API token](https://id.atlassian.com/manage-profile/security/api-tokens). Orbyte signs in
+with it before saving it in your system keychain (see
+[Pull requests](pull-requests.md#pull-requests-merge-requests-and-ci)), then restarts to connect.
+
+Or set them in your shell before starting the daemon:
 
 ```sh
 export ORBYTE_JIRA_URL=https://your-site.atlassian.net
