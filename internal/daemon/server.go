@@ -485,6 +485,15 @@ func (s *Server) Handler() http.Handler {
 		}
 		writeJSON(w, 200, s.dto(x))
 	})
+	// The menu on an agent's screen right now, if any (what /model opens).
+	mux.HandleFunc("GET /api/v1/sessions/{ref}/menu", func(w http.ResponseWriter, r *http.Request) {
+		menu, err := s.Sessions.Menu(r.Context(), r.PathValue("ref"))
+		if err != nil {
+			writeErr(w, err)
+			return
+		}
+		writeJSON(w, 200, map[string]any{"menu": menu})
+	})
 	// Answer the menu on an agent's screen: allow, always, deny, or an
 	// option's number. Refused when no question is open, so a late click is
 	// never typed into the agent's message box.

@@ -82,9 +82,11 @@ func (a Activity) NeedsInput() bool { return a == ActivityWaiting || a == Activi
 // is running (folder trust, a new MCP server, a sign-in method...), read from
 // the screen because Claude's hooks only report once a session has started.
 type Asking struct {
-	Question string    `json:"question"`
-	Options  []string  `json:"options"` // option n is chosen by pressing the digit n
-	At       time.Time `json:"at"`
+	Question string   `json:"question"`
+	Options  []string `json:"options"` // option n is chosen by pressing the digit n
+	// Cursor is the option Claude Code has highlighted (1-based; 0: unknown).
+	Cursor int       `json:"cursor,omitempty"`
+	At     time.Time `json:"at"`
 }
 
 // SignOff is a Dev agent's finished work, summarised for your approval.

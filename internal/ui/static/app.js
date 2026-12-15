@@ -1081,6 +1081,7 @@ function enter(el) {
 
 function openDrawer(id) {
   const fresh = openId !== id;
+  if (fresh) hideMenu();
   openId = id;
   lastScreen = null;
   $("d-more").open = false;
@@ -1500,7 +1501,13 @@ async function pollScreen() {
       const menu = MENU.test(tail) && !(s && s.status === "needs_input" && /permission|wants to use/i.test(s.attention || ""));
       menuOpen = menu;
       const kb = $("d-keys");
-      kb.hidden = !menu;
+      kb.hidden = true;
+      if (!menu && inlineMenu && inlineMenu.id === id) hideMenu();
+      if (menu) readMenu(id).then((m) => {
+        if (id !== openId) return;
+        if (m && m.options && m.options.length) { kb.hidden = true; showMenu(id, m); }
+        else if (!inlineMenu) kb.hidden = false; // a menu Orbyte cannot read: the key buttons
+      });
       if (menu) {
         const key = (k, label) => h("button", { class: "btn", type: "button", title: "Press " + k,
           onclick: async () => { try { await api("POST", `/api/v1/sessions/${id}/keys`, { key: k }); setTimeout(pollScreen, 250); } catch (e) { flash(e.message, true); } } }, label || k);
@@ -1849,11 +1856,20 @@ function modal(titleText, body, okText, onSubmit) {
   $("m-ok").hidden = !onSubmit;
   $("m-err").textContent = "";
   modalSubmit = onSubmit;
+  modalOnClose = null;
   $("modal").hidden = false;
   const first = $("m-body").querySelector("input, textarea, select, button");
   if (first) first.focus();
 }
-function closeModal() { $("modal").hidden = true; $("modal").classList.remove("wide"); modalSubmit = null; }
+// modalOnClose runs once when the dialog is closed without its OK button
+// (Close, Esc, a click outside): a command menu presses Esc in the agent.
+let modalOnClose = null;
+function closeModal() {
+  $("modal").hidden = true; $("modal").classList.remove("wide", "cmd-menu"); modalSubmit = null;
+  $("m-cancel").textContent = "Close";
+  const f = modalOnClose; modalOnClose = null;
+  if (f) f();
+}
 
 function field(id, label, input, hint) {
   return h("div", { class: "field" }, h("label", { for: id }, label), input, hint ? h("small", {}, hint) : null);
@@ -3263,12 +3279,12 @@ $("d-send").addEventListener("submit", async (e) => {
     if (text) remember(to, text);
     upsertSession(x);
     fillDrawer();
-    // A slash command runs in Claude Code's terminal: some print there, some
-    // open a menu (/model, /config, /resume…) that the chat can't show.
-    if (/^\/[a-z][\w:-]*/i.test(text) && view !== "terminal") {
+    // A slash command runs in Claude Code itself: some open a menu (/model,
+    // /resume…), shown here as a popup to click; the rest print in its
+    // terminal.
+    if (/^\/[a-z][\w:-]*/i.test(text)) {
       if (pending) pending.remove();
-      setView("terminal");
-      flash(text.split(/\s/)[0] + " runs in the terminal: answer any menu there");
+      watchMenu(to, text.split(/\s/)[0]);
     }
     pollScreen();
     if (view === "chat") pollChat();
@@ -3324,6 +3340,158 @@ $("d-msg").addEventListener("keydown", async (e) => {
     $("d-send").requestSubmit();
   }
 });
+
+// ---- Claude Code's menus, in the message box as Claude Code draws them.
+// A menu the agent opens (/model's "Select model", /resume, any choice)
+// takes the place of the message box, as in Claude Code: ❯ marks the option,
+// ↑ ↓ move, Enter confirms, a digit picks, Esc closes it. The choice is
+// pressed in the agent. A menu that leads to another keeps going.
+async function readMenu(id) {
+  try { return (await api("GET", `/api/v1/sessions/${id}/menu`)).menu; } catch { return null; }
+}
+async function watchMenu(id, cmd, ms = 4000, after = "") {
+  const until = Date.now() + ms;
+  while (Date.now() < until) {
+    await new Promise((r) => setTimeout(r, 300));
+    if (id !== openId) return;
+    const menu = await readMenu(id);
+    if (menu && menu.options && menu.options.length) { showMenu(id, menu); return; }
+  }
+  if (after) { flash(after); return; }
+  if (cmd) flash(cmd + " ran in Claude Code. What it printed is in the Terminal tab.");
+}
+let inlineMenu = null; // { id, menu, sel, sig }
+function menuSig(m) { return m.question + "|" + m.options.join("|"); }
+function showMenu(id, menu) {
+  if (inlineMenu && inlineMenu.id === id && inlineMenu.sig === menuSig(menu)) return; // already shown
+  inlineMenu = { id, menu, sel: Math.max(0, (menu.cursor || 1) - 1), sig: menuSig(menu), busy: false };
+  drawMenu();
+  $("d-menu").focus();
+}
+function hideMenu() {
+  inlineMenu = null;
+  $("d-menu").hidden = true;
+  $("d-send").classList.remove("menu-on");
+}
+function drawMenu() {
+  const m = inlineMenu, box = $("d-menu");
+  if (!m) { hideMenu(); return; }
+  $("d-send").classList.add("menu-on");
+  box.hidden = false;
+  const rows = m.menu.options.map((o, i) => {
+    // Claude Code draws a description after the name, in its own column,
+    // and ✔ beside the one in use.
+    const [main, ...rest] = o.replace(/\s*✔\s*/g, "  ").trim().split(/\s{2,}/);
+    return h("div", { class: "cm-row" + (i === m.sel ? " on" : ""), role: "option", "aria-selected": String(i === m.sel),
+      onmousemove: () => { if (m.sel !== i) { m.sel = i; drawMenu(); } }, onclick: () => pickMenu(i + 1) },
+      h("span", { class: "cm-cur" }, i === m.sel ? "❯" : " "),
+      h("span", { class: "cm-n" }, (i + 1) + "."),
+      h("span", { class: "cm-name" }, main),
+      h("span", { class: "cm-desc" }, rest.join(" ")),
+      /✔/.test(o) ? h("span", { class: "cm-tick" }, "✔") : h("span", {}));
+  });
+  // One column width for every name, so the descriptions line up.
+  const longest = Math.max(...m.menu.options.map((o) => o.replace(/\s*✔\s*/g, "  ").trim().split(/\s{2,}/)[0].length));
+  box.style.setProperty("--cm-name", Math.min(longest, 40) + "ch");
+  box.replaceChildren(
+    h("div", { class: "cm-title" }, m.menu.question),
+    h("div", { class: "cm-list", role: "listbox", "aria-label": m.menu.question }, ...rows),
+    h("div", { class: "cm-hint" }, m.busy ? "…" : "Enter to confirm · Esc to exit"));
+}
+async function pickMenu(n) {
+  const m = inlineMenu;
+  if (!m || m.busy) return;
+  m.busy = true;
+  drawMenu();
+  try {
+    await api("POST", `/api/v1/sessions/${m.id}/answer`, { choice: String(n) });
+    hideMenu();
+    $("d-msg").focus();
+    pollScreen();
+    watchMenu(m.id, "", 1500, ""); // a menu that leads to another
+  } catch (e) {
+    m.busy = false;
+    hideMenu();
+    flash(e.message, true);
+  }
+}
+async function escMenu() {
+  const m = inlineMenu;
+  if (!m) return;
+  hideMenu();
+  $("d-msg").focus();
+  try { await api("POST", `/api/v1/sessions/${m.id}/keys`, { key: "Escape" }); } catch { /* it closed already */ }
+  pollScreen();
+}
+$("d-menu").addEventListener("keydown", (e) => {
+  const m = inlineMenu;
+  if (!m || e.metaKey || e.ctrlKey || e.altKey) return;
+  const n = m.menu.options.length;
+  if (e.key === "ArrowDown" || e.key === "ArrowUp") { m.sel = (m.sel + (e.key === "ArrowDown" ? 1 : n - 1)) % n; drawMenu(); }
+  else if (e.key === "Enter") pickMenu(m.sel + 1);
+  else if (e.key === "Escape") escMenu();
+  else if (/^[1-9]$/.test(e.key) && +e.key <= n) pickMenu(+e.key);
+  else return;
+  e.preventDefault(); e.stopPropagation();
+});
+
+// ---- / command suggestions, as in Claude Code: typing / in the message box
+// lists its commands; ↑ ↓ to move, Tab or Enter to take one, Esc to close.
+const SLASH = [
+  ["model", "Choose the model"], ["clear", "Start a fresh conversation"], ["compact", "Summarise the conversation to free up context"],
+  ["context", "What fills the context window"], ["cost", "What this session has cost"], ["usage", "Plan usage limits"],
+  ["config", "Claude Code settings"], ["permissions", "Allow and deny rules for tools"], ["resume", "Pick an earlier conversation"],
+  ["review", "Review a pull request"], ["init", "Write a CLAUDE.md for this repository"], ["memory", "Edit CLAUDE.md memory files"],
+  ["agents", "Manage subagents"], ["mcp", "MCP servers"], ["hooks", "Hooks"], ["status", "Version, model and account"],
+  ["doctor", "Check the installation"], ["export", "Export the conversation"], ["rewind", "Go back to an earlier point"],
+  ["add-dir", "Add a folder it can work in"], ["output-style", "How it writes replies"], ["help", "All commands"],
+];
+let slashSel = 0;
+function slashMatches() {
+  const v = $("d-msg").value;
+  const m = /^\/([\w:-]*)$/.exec(v);
+  if (!m) return [];
+  const q = m[1].toLowerCase();
+  const starts = SLASH.filter(([c]) => c.startsWith(q)), has = SLASH.filter(([c, d]) => !c.startsWith(q) && (c.includes(q) || d.toLowerCase().includes(q)));
+  return [...starts, ...has].slice(0, 8);
+}
+function drawSlash() {
+  const box = $("d-slash");
+  const list = slashMatches();
+  box.hidden = !list.length;
+  if (!list.length) return;
+  slashSel = Math.min(slashSel, list.length - 1);
+  box.replaceChildren(...list.map(([c, d], i) => h("button", { class: "slash-it" + (i === slashSel ? " on" : ""), type: "button", role: "option", "aria-selected": String(i === slashSel),
+    onmousedown: (e) => { e.preventDefault(); takeSlash(c); } }, h("span", { class: "mono" }, "/" + c), h("span", { class: "meta" }, d))));
+}
+function takeSlash(c) {
+  $("d-msg").value = "/" + c;
+  $("d-slash").hidden = true;
+  $("d-msg").focus();
+}
+$("d-msg").addEventListener("input", () => { slashSel = 0; drawSlash(); });
+$("d-msg").addEventListener("blur", () => setTimeout(() => { $("d-slash").hidden = true; }, 150));
+$("d-msg").addEventListener("keydown", (e) => {
+  if ($("d-slash").hidden || e.isComposing) return;
+  const list = slashMatches();
+  if (!list.length) return;
+  if (e.key === "ArrowDown" || e.key === "ArrowUp") {
+    e.preventDefault(); e.stopImmediatePropagation();
+    slashSel = (slashSel + (e.key === "ArrowDown" ? 1 : list.length - 1)) % list.length;
+    drawSlash();
+  } else if (e.key === "Tab") {
+    e.preventDefault(); e.stopImmediatePropagation();
+    takeSlash(list[slashSel][0] + " ");
+  } else if (e.key === "Enter" && !e.shiftKey) {
+    // As in Claude Code: Enter runs the highlighted command.
+    e.preventDefault(); e.stopImmediatePropagation();
+    takeSlash(list[slashSel][0]);
+    $("d-send").requestSubmit();
+  } else if (e.key === "Escape") {
+    e.preventDefault(); e.stopImmediatePropagation();
+    $("d-slash").hidden = true;
+  }
+}, true);
 
 // Esc, as in Claude Code: stops what the agent is doing; it keeps the
 // conversation and waits for you.

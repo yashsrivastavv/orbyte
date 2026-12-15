@@ -22,6 +22,12 @@ const boxChars = "│┃╭╮╰╯─━┌┐└┘├┤┬┴┼║═"
 // pressing a digit. It returns nil when there is none.
 func DetectMenu(screen string) *domain.Asking {
 	lines := strings.Split(strings.ReplaceAll(screen, "\r", ""), "\n")
+	// The top of a dialog's frame: its title is never above it.
+	top := make([]bool, len(lines))
+	for i, l := range lines {
+		t := strings.TrimSpace(l)
+		top[i] = strings.HasPrefix(t, "╭") || strings.HasPrefix(t, "┌")
+	}
 	for i := range lines {
 		lines[i] = strings.TrimSpace(strings.Trim(strings.TrimSpace(lines[i]), boxChars))
 	}
@@ -37,6 +43,7 @@ func DetectMenu(screen string) *domain.Asking {
 		return nil
 	}
 	var opts []string
+	cursor := 0
 	start, gap := end, 0
 	for i := end; i >= 0; i-- {
 		m := optionLine.FindStringSubmatch(lines[i])
@@ -47,6 +54,9 @@ func DetectMenu(screen string) *domain.Asking {
 			continue
 		}
 		opts = append([]string{m[2]}, opts...)
+		if strings.HasPrefix(lines[i], "❯") || strings.HasPrefix(lines[i], "›") || strings.HasPrefix(lines[i], ">") {
+			cursor = int(m[1][0] - '0')
+		}
 		start, gap = i, 0
 		if m[1] == "1" {
 			break
@@ -74,6 +84,9 @@ func DetectMenu(screen string) *domain.Asking {
 	// "?"; failing that, the paragraph right above the options.
 	q := ""
 	for i := start - 1; i >= 0 && start-i <= 16; i-- {
+		if top[i] {
+			break
+		}
 		if k := strings.Index(lines[i], "?"); k >= 0 {
 			q = lines[i][:k+1]
 			break
@@ -84,6 +97,9 @@ func DetectMenu(screen string) *domain.Asking {
 		// options, up to two blank lines or ten lines up.
 		blank := 0
 		for i := start - 1; i >= 0 && start-i <= 10; i-- {
+			if top[i] {
+				break
+			}
 			if lines[i] == "" {
 				if blank++; blank >= 2 && q != "" {
 					break
@@ -103,7 +119,7 @@ func DetectMenu(screen string) *domain.Asking {
 	if r := []rune(q); len(r) > 200 {
 		q = string(r[:200]) + "…"
 	}
-	return &domain.Asking{Question: q, Options: opts}
+	return &domain.Asking{Question: q, Options: opts, Cursor: cursor}
 }
 
 // watchStartup reads the terminal of an agent that has not reported in yet

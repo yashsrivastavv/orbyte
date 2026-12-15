@@ -11,6 +11,23 @@ import (
 	"github.com/yashsrivastavv/orbyte/internal/domain"
 )
 
+// Menu is the menu the agent shows right now (nil: none), read from its
+// screen: what a command like /model opens, for the app to show as a popup.
+func (m Manager) Menu(ctx context.Context, ref string) (*domain.Asking, error) {
+	s, err := m.Resolve(ctx, ref)
+	if err != nil {
+		return nil, err
+	}
+	if s.Terminated || m.Runtime == nil {
+		return nil, nil
+	}
+	screen, err := m.Runtime.Screen(ctx, s.Runtime)
+	if err != nil {
+		return nil, err
+	}
+	return openMenu(screen, s.IsCodex()), nil
+}
+
 // ErrNoMenu means the agent is not showing a question to answer: it was
 // answered already (in the terminal, or by an earlier click), or it moved on.
 var ErrNoMenu = errors.New("no question is open")

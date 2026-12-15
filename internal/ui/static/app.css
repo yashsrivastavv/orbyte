@@ -820,3 +820,29 @@ html.no-motion *, html.no-motion *::before, html.no-motion *::after { animation:
 .btn-ink { background: var(--tx); border-color: var(--tx); color: var(--bg); }
 .btn-ink:hover { background: var(--tx2); border-color: var(--tx2); color: var(--bg); }
 @media (max-width: 640px) { .conn.tok { grid-template-columns: auto minmax(0, 1fr); } .tok-acts { grid-column: 2; justify-self: start; } }
+
+/* / command suggestions above the message box. */
+.prompt { position: relative; }
+.slash { position: absolute; left: 12px; right: 12px; bottom: calc(100% + 6px); z-index: 8; display: flex; flex-direction: column; padding: 4px;
+  border: 1px solid var(--line2); border-radius: 10px; background: var(--surf); box-shadow: 0 10px 28px rgba(0, 0, 0, .18); max-height: 300px; overflow: auto; }
+.slash[hidden] { display: none; }
+.slash-it { display: flex; align-items: baseline; gap: 12px; padding: 6px 10px; border: 0; border-radius: 6px; background: none; color: var(--tx); text-align: left; cursor: pointer; font: inherit; }
+.slash-it .mono { min-width: 120px; }
+.slash-it:hover { background: color-mix(in srgb, var(--tx) 5%, transparent); }
+.slash-it.on { background: color-mix(in srgb, var(--tx) 9%, transparent); }
+
+/* A Claude Code menu (/model …) in place of the message box, drawn as
+   Claude Code draws it. */
+#d-send.menu-on .prompt-row, #d-send.menu-on .prompt-hint, #d-send.menu-on .prompt-images { display: none; }
+.cmenu { display: flex; flex-direction: column; gap: 2px; padding: 12px 14px; font-family: var(--mono, ui-monospace, SFMono-Regular, Menlo, monospace); font-size: 13px; outline: none; }
+.cmenu[hidden] { display: none; }
+.cm-title { font-weight: 600; margin-bottom: 6px; }
+.cm-list { display: flex; flex-direction: column; }
+.cm-row { display: grid; grid-template-columns: 1.4ch 3ch var(--cm-name, 24ch) minmax(0, 1fr) 2ch; column-gap: 1ch; padding: 2px 0; cursor: pointer; color: var(--tx2); white-space: nowrap; }
+.cm-row.on { color: color-mix(in srgb, var(--brand) 55%, var(--tx)); font-weight: 600; }
+.cm-row.on .cm-cur, .cm-row.on .cm-n { color: color-mix(in srgb, var(--brand) 75%, var(--tx)); }
+.cm-row .cm-desc { color: var(--mu); overflow: hidden; text-overflow: ellipsis; }
+.cm-row.on .cm-desc { color: inherit; opacity: .8; }
+.cm-tick { color: var(--ok); }
+.cm-hint { margin-top: 8px; color: var(--mu); font-size: 12px; }
+.cm-row .cm-name { overflow: hidden; text-overflow: ellipsis; }
