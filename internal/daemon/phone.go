@@ -793,6 +793,11 @@ func (s *Server) phoneMission(w http.ResponseWriter, r *http.Request) {
 			items, _, _ := l.Snapshot(phoneChatTail)
 			senders(items, x)
 			out["chat"] = items
+			// Where the tail starts in the whole conversation: the phone
+			// numbers rows from it, so a row keeps its identity as new items
+			// push the window along (rows numbered by place in the window
+			// all changed at once, and the list could draw blank).
+			out["chatStart"] = max(0, l.Len()-len(items))
 		}
 	}
 	writeJSON(w, 200, out)

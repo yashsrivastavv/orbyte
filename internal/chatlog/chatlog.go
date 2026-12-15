@@ -131,6 +131,13 @@ func (l *Log) Snapshot(max int) ([]Item, int64, bool) {
 	return append([]Item(nil), items...), l.rev, more
 }
 
+// Len is how many items the conversation has in all.
+func (l *Log) Len() int {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	return len(l.items)
+}
+
 // Rev is the current revision.
 func (l *Log) Rev() int64 {
 	l.mu.Lock()

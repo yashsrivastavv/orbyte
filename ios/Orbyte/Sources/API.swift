@@ -175,6 +175,8 @@ struct Mission: Decodable {
     var inPlan: String?
     var checks: [String]?
     var chat: [ChatItem]
+    /// Where `chat` starts in the whole conversation (it is the tail).
+    var chatStart: Int?
 }
 
 // MARK: - Client

@@ -17,6 +17,10 @@ struct AgentView: View {
     @FocusState private var typing: Bool
 
     private var agent: Agent? { mission?.agent }
+    private var numbered: [(n: Int, item: ChatItem)] {
+        let start = mission?.chatStart ?? 0
+        return (mission?.chat ?? []).enumerated().map { (n: start + $0.offset, item: $0.element) }
+    }
     private var needsPermission: Bool {
         guard agent?.status == "needs_input" else { return false }
         return mission?.activity == "blocked" || (mission?.attention ?? "").lowercased().contains("wants to use")
@@ -25,7 +29,10 @@ struct AgentView: View {
     var body: some View {
         ScrollViewReader { proxy in
             ScrollView {
-                LazyVStack(alignment: .leading, spacing: 10) {
+                // A plain VStack: the phone gets at most the last 40 items,
+                // and a lazy stack estimating their heights could leave the
+                // view scrolled past its content, drawing blank.
+                VStack(alignment: .leading, spacing: 10) {
                     if let mission { MissionHeader(mission: mission, safari: $safari) }
                     if let so = mission?.signOff {
                         Card {
@@ -42,8 +49,10 @@ struct AgentView: View {
                         Text("No conversation yet.").font(.subheadline).foregroundStyle(.secondary)
                             .frame(maxWidth: .infinity).padding(.top, 40)
                     }
-                    ForEach(Array((mission?.chat ?? []).enumerated()), id: \.offset) { _, item in
-                        ChatRow(item: item, agentName: name, role: agent?.role)
+                    // Rows are numbered by their place in the whole conversation,
+                    // so a row stays the same row as new ones arrive.
+                    ForEach(numbered, id: \.n) { row in
+                        ChatRow(item: row.item, agentName: name, role: agent?.role)
                     }
                     Color.clear.frame(height: 1).id("end")
                 }
@@ -52,8 +61,8 @@ struct AgentView: View {
             }
             .scrollDismissesKeyboard(.interactively)
             .background(Color(.systemGroupedBackground))
-            .onChange(of: mission?.chat.count ?? 0) { _ in
-                withAnimation { proxy.scrollTo("end", anchor: .bottom) }
+            .onChange(of: (mission?.chatStart ?? 0) + (mission?.chat.count ?? 0)) { _ in
+                proxy.scrollTo("end", anchor: .bottom)
             }
             .onChange(of: typing) { focused in
                 if focused { withAnimation { proxy.scrollTo("end", anchor: .bottom) } }
@@ -179,7 +188,14 @@ struct AgentView: View {
     private func load() async {
         guard let api = live.api else { return }
         do {
-            mission = try await api.mission(agentID)
+            let m = try await api.mission(agentID)
+            // Keep what is on screen when nothing changed: redrawing an
+            // unchanged conversation every 2.5 s is what made it flicker.
+            if m.chat != mission?.chat || m.chatStart != mission?.chatStart || m.agent.status != mission?.agent.status
+                || m.attention != mission?.attention || m.activity != mission?.activity || (m.signOff == nil) != (mission?.signOff == nil)
+                || (m.asking == nil) != (mission?.asking == nil) {
+                mission = m
+            }
             error = nil
         } catch is CancellationError {
         } catch {

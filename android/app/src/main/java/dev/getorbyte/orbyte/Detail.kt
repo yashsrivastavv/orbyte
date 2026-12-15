@@ -116,7 +116,10 @@ fun AgentScreen(live: Live, id: String, back: () -> Unit) {
             verticalArrangement = Arrangement.spacedBy(8.dp),
         ) {
             if (chat.isEmpty()) item { Empty("No conversation yet", "It appears here once the agent has started.") }
-            itemsIndexed(chat) { _, c -> ChatRow(c) }
+            // Keyed by place in the whole conversation, so a row stays the
+            // same row as new ones push the tail along.
+            val start = m.chatStart
+            itemsIndexed(chat, key = { i, _ -> start + i }) { _, c -> ChatRow(c) }
         }
 
         // What it needs from you sits right above the message box.

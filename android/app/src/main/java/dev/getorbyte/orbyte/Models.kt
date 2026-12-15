@@ -172,6 +172,8 @@ data class Mission(
     val inPlan: String? = null,
     val checks: List<String> = emptyList(),
     val chat: List<ChatItem> = emptyList(),
+    /** Where [chat] starts in the whole conversation (it is the tail). */
+    val chatStart: Int = 0,
 )
 
 object Roles {
