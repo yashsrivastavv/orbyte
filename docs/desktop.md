@@ -110,6 +110,18 @@ npm (`ORBYTE_CLAUDE_LATEST_URL` and `ORBYTE_CODEX_LATEST_URL` point them at a co
 Claude Code card shows the Claude mark; Codex shows a plain badge until OpenAI's icon is added as
 `internal/ui/static/agents/codex.svg`.
 
+### Themes
+
+**Settings › Appearance › Theme** shows a small preview of each theme: Orbyte Dark and Light, Graphite,
+Midnight, Nord, Dracula, Catppuccin Mocha and Latte, Solarized Dark and Light, and Paper. Your choice is
+remembered on this computer. The moon and sun in the sidebar switch back to Orbyte Dark and Light.
+
+### Claude Code commands
+
+Type `/` in an agent's message box to list Claude Code's commands. ↑ ↓ move, Enter runs one, Tab
+fills it in. A command that opens a menu, such as `/model` or `/resume`, shows that menu in place
+of the message box, as Claude Code does: ↑ ↓ and Enter, a number, or a click picks; Esc closes it.
+
 ### Animations
 
 Small animations show what changed. Cards glide to their new column, and pages fade in as they open. Steps fill in as they finish, counts pop when they change, and a pull request that gets merged earns a short burst of confetti. Switching between light and dark reveals the new theme in a circle from where you clicked.

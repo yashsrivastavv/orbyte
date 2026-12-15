@@ -2800,12 +2800,25 @@ function renderSettings(savedNote) {
     store.set("orbyte.motion", motionBox.checked ? "on" : "off");
     document.documentElement.classList.toggle("no-motion", !motionBox.checked);
   });
-  const themeSel = h("select", { id: "s-theme" }, h("option", { value: "dark" }, "Dark"), h("option", { value: "light" }, "Light"));
-  themeSel.value = document.documentElement.getAttribute("data-theme");
-  themeSel.addEventListener("change", () => switchTheme(themeSel.value, { currentTarget: themeSel }));
+  // Each theme as a small preview of itself: its background, a card, a line
+  // of text and its accent.
+  const themeSel = h("div", { class: "theme-grid", id: "s-theme", role: "group", "aria-label": "Theme" },
+    ...THEMES.map((t) => {
+      const b = h("button", { class: "theme-tile", type: "button", "data-tid": t.id, "aria-pressed": String(currentTheme() === t.id), title: t.name,
+        onclick: (e) => switchTheme(t.id, e) },
+        h("span", { class: "tt-prev" }, h("span", { class: "tt-card" }, h("span", { class: "tt-l1" }), h("span", { class: "tt-l2" }), h("span", { class: "tt-acc" }))),
+        h("span", { class: "tt-name" }, t.name));
+      const p = b.firstChild, c = p.firstChild;
+      p.style.background = t.bg;
+      c.style.background = t.surf;
+      c.children[0].style.background = t.tx;
+      c.children[1].style.background = t.tx;
+      c.children[2].style.background = t.brand;
+      return b;
+    }));
   const look = h("section", { class: "set-sec", "aria-labelledby": "s-look-h" },
     h("header", {}, h("h2", { id: "s-look-h" }, "Appearance"), h("span", { class: "meta" }, "Saved in this window, applied at once.")),
-    row("s-theme", "Theme", null, themeSel),
+    h("div", { class: "set-row theme-row" }, h("div", { class: "lbl" }, h("span", {}, "Theme"), h("span", { class: "meta" }, "The moon and sun in the sidebar switch between Orbyte Dark and Light.")), themeSel),
     row("s-motion", "Animations", "Cards glide between columns, open into their mission, steps fill as they finish, and a merged PR gets a little confetti. Off when your system asks for less motion.", motionBox, null, true),
     desktopApp() ? row("s-glass", "Translucent window", "The sidebar shows the desktop through macOS's frosted material.", translucent, null, true) : null);
 
@@ -3055,14 +3068,26 @@ async function restartDaemon() {
     h("p", {}, "Start it with ", h("code", { class: "code" }, "orbyte start"), " and reload this page.")));
 }
 
-// Theme: Light or Dark, remembered in this browser.
-function setTheme(t) {
-  document.documentElement.setAttribute("data-theme", t);
-  store.set("orbyte.theme", t);
+// Themes, remembered in this browser. Orbyte Light and Dark, and palettes
+// that each sit on a light or dark base (their colours are in app.css): the
+// base is what the rest of the page, and the desktop window, go by.
+const THEMES = [
+  { id: "dark", name: "Orbyte Dark", base: "dark", bg: "#0B0E14", surf: "#11151D", tx: "#E7EAF0", acc: "#6D5BEF", brand: "#A99EFF", ok: "#3DDC97" },
+  { id: "light", name: "Orbyte Light", base: "light", bg: "#F6F7F9", surf: "#FFFFFF", tx: "#10131A", acc: "#6D5BEF", brand: "#5B49E0", ok: "#0B7A50" },
+  ...[{"id": "graphite", "name": "Graphite", "base": "dark", "bg": "#0E0F11", "surf": "#16181B", "tx": "#E8E9EB", "acc": "#2563EB", "brand": "#8AB4F8", "ok": "#3DDC97"}, {"id": "midnight", "name": "Midnight", "base": "dark", "bg": "#0A1020", "surf": "#0F172E", "tx": "#E6EDF7", "acc": "#0F766E", "brand": "#5EEAD4", "ok": "#34D399"}, {"id": "nord", "name": "Nord", "base": "dark", "bg": "#2E3440", "surf": "#3B4252", "tx": "#ECEFF4", "acc": "#4C6A92", "brand": "#88C0D0", "ok": "#A3BE8C"}, {"id": "dracula", "name": "Dracula", "base": "dark", "bg": "#282A36", "surf": "#2F3241", "tx": "#F8F8F2", "acc": "#7A4FD0", "brand": "#BD93F9", "ok": "#50FA7B"}, {"id": "mocha", "name": "Catppuccin Mocha", "base": "dark", "bg": "#1E1E2E", "surf": "#24243A", "tx": "#CDD6F4", "acc": "#7646D6", "brand": "#CBA6F7", "ok": "#A6E3A1"}, {"id": "solarized-dark", "name": "Solarized Dark", "base": "dark", "bg": "#002B36", "surf": "#073642", "tx": "#EEE8D5", "acc": "#1F6FA8", "brand": "#8F93DC", "ok": "#A4BA1C"}, {"id": "paper", "name": "Paper", "base": "light", "bg": "#F7F4EE", "surf": "#FFFDF9", "tx": "#1F1B16", "acc": "#A94E17", "brand": "#A94E17", "ok": "#0B7A50"}, {"id": "solarized-light", "name": "Solarized Light", "base": "light", "bg": "#FDF6E3", "surf": "#FFFBEF", "tx": "#073642", "acc": "#1F6FA8", "brand": "#5458B0", "ok": "#5E6E00"}, {"id": "latte", "name": "Catppuccin Latte", "base": "light", "bg": "#EFF1F5", "surf": "#FFFFFF", "tx": "#4C4F69", "acc": "#7A2FE0", "brand": "#7A2FE0", "ok": "#2F7A1F"}],
+];
+function themeOf(id) { return THEMES.find((x) => x.id === id) || THEMES[0]; }
+function currentTheme() { return document.documentElement.getAttribute("data-palette") || document.documentElement.getAttribute("data-theme"); }
+function setTheme(id) {
+  const t = themeOf(id), root = document.documentElement;
+  root.setAttribute("data-theme", t.base);
+  if (t.id === t.base) root.removeAttribute("data-palette"); else root.setAttribute("data-palette", t.id);
+  store.set("orbyte.theme", t.id);
   const app = window.webkit && window.webkit.messageHandlers && window.webkit.messageHandlers.orbyte;
-  if (app) { try { app.postMessage({ theme: t }); } catch { /* older app */ } }
-  $("theme-light").setAttribute("aria-pressed", String(t === "light"));
-  $("theme-dark").setAttribute("aria-pressed", String(t === "dark"));
+  if (app) { try { app.postMessage({ theme: t.base }); } catch { /* older app */ } }
+  $("theme-light").setAttribute("aria-pressed", String(t.base === "light"));
+  $("theme-dark").setAttribute("aria-pressed", String(t.base === "dark"));
+  for (const b of document.querySelectorAll(".theme-tile")) b.setAttribute("aria-pressed", String(b.dataset.tid === t.id));
 }
 $("archived-btn").addEventListener("click", archivedDialog);
 $("settings-btn").addEventListener("click", openSettings);
@@ -3073,7 +3098,7 @@ $("nav-usage").addEventListener("click", openUsage);
 // from where you clicked over the old one. Instant where the browser has no
 // view transitions, and when you ask your system for less motion.
 function switchTheme(t, ev) {
-  if (document.documentElement.getAttribute("data-theme") === t) return;
+  if (currentTheme() === t) return;
   const calm = window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
   if (!document.startViewTransition || calm) { setTheme(t); return; }
   const r = ev && ev.currentTarget && ev.currentTarget.getBoundingClientRect ? ev.currentTarget.getBoundingClientRect() : null;
@@ -3091,7 +3116,7 @@ function switchTheme(t, ev) {
 }
 $("theme-light").addEventListener("click", (e) => switchTheme("light", e));
 $("theme-dark").addEventListener("click", (e) => switchTheme("dark", e));
-setTheme(document.documentElement.getAttribute("data-theme") === "light" ? "light" : "dark");
+setTheme(currentTheme());
 document.addEventListener("click", (e) => {
   for (const m of document.querySelectorAll("details.menu[open]")) if (!m.contains(e.target)) m.open = false;
 });
