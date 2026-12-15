@@ -170,6 +170,9 @@ func TestSwapApp(t *testing.T) {
 }
 
 func TestInstallDebUsesDpkgFirst(t *testing.T) {
+	oldMissing := missingRecommends
+	missingRecommends = func(context.Context, string) []string { return nil }
+	defer func() { missingRecommends = oldMissing }()
 	if _, err := exec.LookPath("pkexec"); err != nil {
 		dir := t.TempDir()
 		os.WriteFile(filepath.Join(dir, "pkexec"), []byte("#!/bin/sh\n"), 0o755)
@@ -193,6 +196,13 @@ func TestInstallDebUsesDpkgFirst(t *testing.T) {
 	fail["/usr/bin/dpkg"] = true
 	if err := InstallDeb(context.Background(), "/tmp/o.deb"); err != nil || len(calls) != 2 || !strings.HasPrefix(calls[1], "/usr/bin/apt-get install -y") {
 		t.Fatalf("apt fallback: %v %q", err, calls)
+	}
+	// A recommended package is missing (libsecret-tools): straight to apt,
+	// which installs it too, with one password prompt.
+	missingRecommends = func(context.Context, string) []string { return []string{"libsecret-tools"} }
+	calls, fail = nil, map[string]bool{}
+	if err := InstallDeb(context.Background(), "/tmp/o.deb"); err != nil || len(calls) != 1 || !strings.HasPrefix(calls[0], "/usr/bin/apt-get install -y") {
+		t.Fatalf("missing recommends: %v %q", err, calls)
 	}
 }
 

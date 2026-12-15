@@ -803,8 +803,20 @@ html.no-motion *, html.no-motion *::before, html.no-motion *::after { animation:
   .step.just-done .bar, .step.current .bar { animation: none; }
 }
 
-/* Token forms in Settings › Connections. */
-.tok-form { display: flex; flex-direction: column; gap: 6px; margin-top: 8px; }
-.tok-form[hidden] { display: none; }
-.tok-row { gap: 6px; flex-wrap: wrap; }
-.tok-row input { flex: 1; min-width: 220px; font-family: var(--mono, ui-monospace, monospace); }
+/* Token rows in Settings › Connections and Jira: status left, actions right,
+   the form below them across the row. Neutral colours, like the other fields. */
+.conn.tok { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; align-items: center; column-gap: 10px; row-gap: 10px; }
+.conn.tok > .dot { align-self: start; margin-top: 6px; }
+.tok-info { display: flex; flex-direction: column; gap: 3px; min-width: 0; }
+.conn.tok > .tok-acts { display: flex; flex-direction: row; align-items: center; gap: 6px; justify-self: end; }
+.tok-acts [hidden] { display: none; }
+.tok-get { gap: 4px; color: var(--tx2); }
+.tok-get:hover { color: var(--tx); }
+.conn.tok > .tok-form { grid-column: 2 / -1; display: flex; flex-direction: column; gap: 6px; }
+.conn.tok > .tok-form[hidden] { display: none; }
+.conn.tok .tok-row { display: flex; flex-direction: row; align-items: center; gap: 6px; }
+.tok-input { flex: 1; min-width: 0; height: 30px; font: inherit; font-size: 13px; letter-spacing: normal; }
+.tok-input:focus { outline: none; border-color: var(--tx2); box-shadow: 0 0 0 3px color-mix(in srgb, var(--tx2) 16%, transparent); }
+.btn-ink { background: var(--tx); border-color: var(--tx); color: var(--bg); }
+.btn-ink:hover { background: var(--tx2); border-color: var(--tx2); color: var(--bg); }
+@media (max-width: 640px) { .conn.tok { grid-template-columns: auto minmax(0, 1fr); } .tok-acts { grid-column: 2; justify-self: start; } }

@@ -53,6 +53,7 @@ Architecture: $arch
 Maintainer: Yash Srivastava <noreply@getorbyte.dev>
 Installed-Size: $size
 Depends: tmux, git, python3-gi, gir1.2-gtk-3.0, gir1.2-webkit2-4.1 | gir1.2-webkit2-4.0
+Recommends: libsecret-tools
 Suggests: gh, glab
 Section: devel
 Priority: optional

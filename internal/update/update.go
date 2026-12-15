@@ -444,6 +444,27 @@ var privileged = func(ctx context.Context, args ...string) ([]byte, error) {
 // package list (the slow part) is only needed when dpkg reports one missing
 // or the package database is busy; then apt finishes the job, waiting up to a
 // minute for the database.
+// missingRecommends lists the packages deb recommends that are not
+// installed. Any doubt (no dpkg-deb, no dpkg-query) counts as none missing.
+var missingRecommends = func(ctx context.Context, deb string) []string {
+	out, err := exec.CommandContext(ctx, "dpkg-deb", "-f", deb, "Recommends").Output()
+	if err != nil {
+		return nil
+	}
+	var missing []string
+	for _, alt := range strings.Split(strings.TrimSpace(string(out)), ",") {
+		name := strings.Fields(strings.TrimSpace(strings.Split(alt, "|")[0]))
+		if len(name) == 0 {
+			continue
+		}
+		st, err := exec.CommandContext(ctx, "dpkg-query", "-W", "-f=${Status}", name[0]).Output()
+		if err != nil || !strings.Contains(string(st), "install ok installed") {
+			missing = append(missing, name[0])
+		}
+	}
+	return missing
+}
+
 func InstallDeb(ctx context.Context, deb string) error {
 	if _, err := exec.LookPath("pkexec"); err != nil {
 		return fmt.Errorf("pkexec is not installed; install the update with: sudo apt install %s", ShellQuote(deb))
@@ -452,15 +473,22 @@ func InstallDeb(ctx context.Context, deb string) error {
 		var ee *exec.ExitError
 		return errors.As(err, &ee) && (ee.ExitCode() == 126 || ee.ExitCode() == 127)
 	}
-	out, err := privileged(ctx, "/usr/bin/dpkg", "-i", deb)
-	if err == nil {
-		return nil
-	}
-	if cancelled(err) {
-		return fmt.Errorf("the password dialog was cancelled or could not open; install the update with: sudo apt install %s", ShellQuote(deb))
-	}
-	if ctx.Err() != nil {
-		return ctx.Err()
+	// dpkg is fastest, but it installs nothing else: when the new version
+	// recommends a package you do not have yet (libsecret-tools, for keeping
+	// tokens in your keyring), go through apt, which installs it too.
+	var out []byte
+	err := errors.New("apt first")
+	if missing := missingRecommends(ctx, deb); len(missing) == 0 {
+		out, err = privileged(ctx, "/usr/bin/dpkg", "-i", deb)
+		if err == nil {
+			return nil
+		}
+		if cancelled(err) {
+			return fmt.Errorf("the password dialog was cancelled or could not open; install the update with: sudo apt install %s", ShellQuote(deb))
+		}
+		if ctx.Err() != nil {
+			return ctx.Err()
+		}
 	}
 	out, err = privileged(ctx, "/usr/bin/apt-get", "install", "-y", "--allow-downgrades", "-o", "DPkg::Lock::Timeout=60", deb)
 	if err != nil {

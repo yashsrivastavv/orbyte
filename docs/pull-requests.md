@@ -59,8 +59,9 @@ from whatever branch your checkout is on, so your own unpushed commits never end
 
 ## Pull requests, merge requests and CI
 
-Give Orbyte a token for your code host in **Settings › GitHub and GitLab**. Choose **Add token**,
-paste it and choose **Check and save**:
+Give Orbyte a token for your code host in **Settings › Connections**. **Get token** opens the page
+where that host's tokens are made and managed; then choose **Add token**, paste it and choose
+**Check and save**:
 
 - GitLab: a personal access token with the `api` scope. For self-hosted GitLab, set its address
   first. The form links to the page that creates the token.
@@ -70,7 +71,8 @@ paste it and choose **Check and save**:
 
 Orbyte signs in with the token before saving it, so a wrong or expired one is caught straight
 away. It keeps the token in your system keychain: macOS Keychain, or your login keyring on Linux
-(through `secret-tool`). Only when there is no keyring does it go into `~/.orbyte/secrets.json`,
+(through `secret-tool`, which the Linux package installs as `libsecret-tools`). Only when there
+is no keyring does it go into `~/.orbyte/secrets.json`,
 which only you can read. Tokens are never written to Orbyte's settings and never shown again;
 **Change token** replaces one and **Remove** deletes it. Orbyte restarts to use the new token, and
 your agents keep running.

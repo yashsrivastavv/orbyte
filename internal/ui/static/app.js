@@ -2731,7 +2731,7 @@ function renderSettings(savedNote) {
     row("s-jira-email", "Email", "The account the API token belongs to.", text("s-jira-email", f.jira.email, "you@yourco.com", (x) => { f.jira.email = x; }), "jira.email"),
     tokenBox("jira", "Jira", { connected: jr.connected, tokenSet: jr.tokenSet, from: jr.from }, secretsAt.jira,
       jr.tokenSet ? "API token " + (jr.from === "orbyte" ? "saved here" : "from your shell") : "No API token yet. Save the site and email above first.",
-      "https://id.atlassian.com/manage-profile/security/api-tokens", "An Atlassian API token for the email above."),
+      "https://id.atlassian.com/manage-profile/security/api-tokens", "Use an Atlassian API token made with the email above."),
     row("s-jira-jql", "Which tickets", "A JQL search for Import from Jira.", text("s-jira-jql", f.jira.jql, v.defaults["jira.jql"], (x) => { f.jira.jql = x; }), "jira.jql"),
     row("s-jira-sync", "Keep Jira in sync", "Orbyte comments approved plans, your sign-offs (with the agent's summary and files), PRs and merges on the ticket. Comments people add to the ticket, and edits to its description, go to the Dev agent working on it. You are told if someone closes a ticket an agent is still on.", toggle("s-jira-sync", f.jira.sync ?? v.effective["jira.sync"], (x) => { f.jira.sync = x; }), "jira.sync", true),
     row("s-jira-start", "When a Dev starts", "Move the ticket to this status and comment the branch. Empty: leave the status alone.", text("s-jira-start", f.jira.startStatus, "In Progress", (x) => { f.jira.startStatus = x; }), "jira.startStatus"),
@@ -2745,11 +2745,11 @@ function renderSettings(savedNote) {
     h("header", {}, h("h2", { id: "s-hosts-h" }, "GitHub and GitLab"), h("span", { class: "meta" }, "Paste a token here and Orbyte checks it, keeps it in your system keychain (never in its settings) and restarts to use it. Your agents keep running. Address changes take effect on restart.")),
     tokenBox("github", "GitHub", gh, secretsAt.github,
       gh.connected ? "Using " + ({ orbyte: "the token saved here", "gh auth token": "your gh login", environment: "a token from your shell" }[gh.from] || "a token") + " · " + gh.api : "Add a token, or sign in with gh auth login.",
-      ghWeb + "/settings/tokens/new?scopes=repo,read:org,workflow&description=Orbyte", "A classic token with the repo scope (read:org for organisation repositories)."),
+      ghWeb + "/settings/tokens", "Use a classic token with the repo scope (and read:org for organisation repositories)."),
     row("s-gh-api", "GitHub Enterprise API", "Leave empty for github.com.", text("s-gh-api", f.githubApiUrl, "https://github.yourco.com/api/v3", (x) => { f.githubApiUrl = x; }), "githubApiUrl"),
     tokenBox("gitlab", "GitLab", gl, secretsAt.gitlab,
       gl.connected ? "Using " + ({ orbyte: "the token saved here", environment: "a token from your shell" }[gl.from] || "a token") + " · " + gl.url : "Add a token for " + (gl.url || "https://gitlab.com") + ".",
-      glWeb + "/-/user_settings/personal_access_tokens?name=Orbyte&scopes=api", "A personal access token with the api scope. For self-hosted GitLab, set its address below first."),
+      glWeb + "/-/user_settings/personal_access_tokens?name=Orbyte&scopes=api", "Use a personal access token with the api scope. For self-hosted GitLab, set its address below first."),
     row("s-gl-url", "GitLab address", "For self-hosted GitLab. Leave empty for gitlab.com.", text("s-gl-url", f.gitlabUrl, "https://gitlab.yourco.com", (x) => { f.gitlabUrl = x; }), "gitlabUrl"),
     conn(cl.found, cl.found ? "Claude Code found" : "Claude Code not found",
       [cl.found ? [h("code", {}, cl.command)] : [h("code", {}, cl.command), " is not on the daemon's PATH. Install Claude Code, then restart Orbyte."]]),
@@ -2962,22 +2962,27 @@ function jiraStatus(jr) {
       h("span", { class: "row", style: "margin-top: 6px" }, test, result)));
 }
 
-// tokenBox: one service's sign-in, with a way to add, change or remove its
-// token. The token is checked against the service before it is saved, and is
-// never shown again (the daemon does not hand it back).
-function tokenBox(name, label, st, savedIn, status, createURL, scopeHelp) {
+// tokenBox: one service's sign-in. Status on the left; on the right, a link
+// to where that service's tokens are made and managed, and Add / Change /
+// Remove. The token is checked against the service before it is saved, and
+// is never shown again (the daemon does not hand it back).
+function tokenBox(name, label, st, savedIn, status, manageURL, scopeHelp) {
   const saved = st.from === "orbyte";
-  const input = h("input", { id: "s-tok-" + name, type: "password", autocomplete: "off", spellcheck: "false", placeholder: "Paste your " + label + " token", "aria-label": label + " token" });
+  const input = h("input", { id: "s-tok-" + name, class: "tok-input", type: "password", autocomplete: "off", spellcheck: "false", placeholder: "Paste your " + label + " token", "aria-label": label + " token" });
   const result = h("span", { class: "meta tok-result", role: "status" });
-  const save = h("button", { class: "btn btn-p", type: "button" }, "Check and save");
+  const save = h("button", { class: "btn btn-ink", type: "button" }, "Check and save");
   const cancel = h("button", { class: "btn", type: "button" }, "Cancel");
   const form = h("div", { class: "tok-form", hidden: true },
-    h("span", { class: "meta" }, scopeHelp + " ", h("a", { href: createURL, target: "_blank", rel: "noopener" }, "Create one on " + label + " ↗")),
-    h("span", { class: "row tok-row" }, input, save, cancel), result);
+    h("div", { class: "tok-row" }, input, save, cancel),
+    h("span", { class: "meta" }, scopeHelp), result);
+  const get = h("a", { class: "btn btn-q tok-get", href: manageURL, target: "_blank", rel: "noopener", title: "Opens the page where your " + label + " tokens are made and managed" },
+    "Get token", h("span", { "aria-hidden": "true" }, "↗"));
   const open = h("button", { class: "btn", type: "button", id: "s-tok-" + name + "-open" }, st.connected || st.tokenSet ? "Change token" : "Add token");
-  const remove = saved ? h("button", { class: "btn btn-danger", type: "button" }, "Remove") : null;
-  open.addEventListener("click", () => { form.hidden = false; open.hidden = true; input.focus(); });
-  cancel.addEventListener("click", () => { form.hidden = true; open.hidden = false; input.value = ""; result.textContent = ""; });
+  const remove = saved ? h("button", { class: "btn btn-q btn-danger", type: "button" }, "Remove") : null;
+  const acts = h("div", { class: "tok-acts" }, get, open, remove);
+  const show = (on) => { form.hidden = !on; open.hidden = on; if (!on) { input.value = ""; result.textContent = ""; } };
+  open.addEventListener("click", () => { show(true); input.focus(); });
+  cancel.addEventListener("click", () => show(false));
   const go = async () => {
     save.disabled = true;
     result.className = "meta tok-result";
@@ -2992,7 +2997,7 @@ function tokenBox(name, label, st, savedIn, status, createURL, scopeHelp) {
     } catch (e) { result.className = "meta tok-result bad-tx"; result.textContent = e.message; save.disabled = false; }
   };
   save.addEventListener("click", go);
-  input.addEventListener("keydown", (e) => { if (e.key === "Enter") { e.preventDefault(); go(); } });
+  input.addEventListener("keydown", (e) => { if (e.key === "Enter") { e.preventDefault(); go(); } if (e.key === "Escape") show(false); });
   if (remove) remove.addEventListener("click", () => act(async () => {
     if (!confirm("Remove the " + label + " token saved in Orbyte? Orbyte restarts, then uses a token from your shell if you have one.")) return;
     await api("DELETE", "/api/v1/settings/tokens/" + name);
@@ -3000,10 +3005,9 @@ function tokenBox(name, label, st, savedIn, status, createURL, scopeHelp) {
     setTimeout(restartDaemon, 800);
   }));
   const where = saved && savedIn ? " Kept in " + savedIn + "." : "";
-  return h("div", { class: "conn", id: "s-conn-" + name }, h("span", { class: "dot " + (st.connected ? "up" : "down") }),
-    h("div", {}, h("span", {}, st.connected ? label + " connected" : label + " not connected"),
-      h("span", { class: "meta" }, status + where),
-      h("span", { class: "row", style: "margin-top: 6px; gap: 6px" }, open, remove), form));
+  return h("div", { class: "conn tok", id: "s-conn-" + name }, h("span", { class: "dot " + (st.connected ? "up" : "down") }),
+    h("div", { class: "tok-info" }, h("span", {}, st.connected ? label + " connected" : label + " not connected"), h("span", { class: "meta" }, status + where)),
+    acts, form);
 }
 
 // The daemon runs on this computer, so the browser's OS is the daemon's.
