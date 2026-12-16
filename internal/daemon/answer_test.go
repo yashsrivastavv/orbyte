@@ -61,6 +61,10 @@ dialog() {
     fi
   done
 }
+# Raw keys the whole time, as Claude Code's terminal is: otherwise keys that
+# arrive while the dialog redraws meet the line editor, which eats Backspace
+# itself (and the test flaked on busy machines).
+stty -icanon -echo 2>/dev/null
 clear; box
 while IFS= read -r line; do
   case "$line" in
