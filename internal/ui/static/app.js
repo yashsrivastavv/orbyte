@@ -2728,6 +2728,7 @@ function renderSettings(savedNote) {
       sel.addEventListener("change", () => { f.permissionMode = sel.value; changed(); });
       return row("s-perm", "Permission mode", "How Dev, QA and Review agents start (--permission-mode); agents already running keep their mode. Auto lets Claude approve safe steps itself. It still asks before reading files outside the agent's folder, for risky actions, and after it blocks 3 steps in a row. If your Claude account or gateway doesn't offer auto, Claude Code starts in Manual. Switch a running agent with the Mode button or Shift+Tab in its message box.", sel, "permissionMode");
     })(),
+    row("s-wrapup", "Wrap up agents when their PR merges", "Two minutes after a merge, once the Dev is quiet, Orbyte stops it and its QA and Review agents and removes their worktrees if nothing is uncommitted. Branches stay. A Dev you or Core gave more to do after the merge keeps running.", toggle("s-wrapup", f.wrapUp ?? v.effective.wrapUp, (x) => { f.wrapUp = x; }), "wrapUp", true),
     row("s-signoff", "Approve Dev work before QA and Review", "When a Dev agent finishes, you see its summary, commits and files and approve them before QA or Review starts, or send it back with notes.", toggle("s-signoff", f.signOff ?? v.effective.signOff, (x) => { f.signOff = x; }), "signOff", true),
     row("s-review", "Review every new PR", "Start a Review agent when a Dev agent opens a pull request.", toggle("s-review", f.autoReview ?? v.effective.autoReview, (x) => { f.autoReview = x; }), "autoReview", true),
     row("s-core", "Start Core with Orbyte", "Core starts when the daemon starts. Takes effect on restart.", toggle("s-core", f.coreAutostart ?? v.effective.coreAutostart, (x) => { f.coreAutostart = x; }), "coreAutostart", true),
@@ -2881,8 +2882,8 @@ function renderSettings(savedNote) {
         group("Models", "Passed to Claude Code as --model; your own Claude Code default is unchanged.", pick(ag.rows, modelIds)),
         group("Coding agent", "Dev, QA and Review can run on Claude Code or Codex.", pick(ag.rows, ["s-agent-dev", "s-agent-qa", "s-agent-review", "s-codex-model"]))] },
     { id: "workflow", title: "Workflow", icon: "M5 6h4v4H5zM15 14h4v4h-4zM9 8h6v8",
-      desc: "What happens between a Dev agent finishing and a merge.",
-      groups: [group("Checks", null, pick(ag.rows, ["s-signoff", "s-review"])), group("Repositories", rp.desc, rp.rows)] },
+      desc: "What happens between a Dev agent finishing and a merge, and after it.",
+      groups: [group("Checks", null, pick(ag.rows, ["s-signoff", "s-review", "s-wrapup"])), group("Repositories", rp.desc, rp.rows)] },
     { id: "connections", title: "Connections", icon: "M10 14a4 4 0 0 0 5.7 0l3-3a4 4 0 0 0-5.7-5.7l-1 1M14 10a4 4 0 0 0-5.7 0l-3 3a4 4 0 0 0 5.7 5.7l1-1",
       desc: hs.desc, groups: [group("GitHub", "Pull requests, CI checks and reviews. A token saved here, or your gh login.", hs.rows.slice(0, 2)),
         group("GitLab", "Merge requests, pipelines and reviews, with a personal access token.", hs.rows.slice(2, 4)),

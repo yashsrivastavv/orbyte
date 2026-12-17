@@ -51,6 +51,7 @@ addresses and Start Core apply when Orbyte restarts (Settings has a Restart butt
 | `ORBYTE_MODEL_DEV`, `_QA`, `_REVIEW`, `_CORE` | `ORBYTE_MODEL` | model for one role, e.g. `ORBYTE_MODEL_REVIEW=sonnet` |
 | `ORBYTE_AUTO_REVIEW` | off | `1`: start a Review agent whenever a Dev agent's PR/MR opens (with sign-off on, you choose when you approve) |
 | `ORBYTE_SIGN_OFF` | on | `0`: finished Dev work goes on to QA and Review without your approval |
+| `ORBYTE_WRAP_UP` | on | `0`: agents keep running after their PR merges (no automatic wrap-up) |
 | `ORBYTE_PERMISSION_MODE` | Claude's default | permission mode for Dev, QA and Review (`default`, `acceptEdits`, `plan`, `auto`) |
 | `ORBYTE_UPDATE_CHECK` | on | `0`: never look for new releases |
 | `ORBYTE_CLAUDE_LATEST_URL` | npm | Where the newest Claude Code version is read (a JSON `{"version": …}`), for a company mirror |

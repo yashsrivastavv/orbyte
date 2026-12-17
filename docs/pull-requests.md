@@ -29,6 +29,15 @@ thread included; start a new comment for new feedback). Agents need `gh` and, fo
 installed and logged in (`glab auth login --hostname gitlab.yourco.com` for self-hosted GitLab).
 If the PR or MR has merge conflicts, the agent is asked to rebase.
 
+## When a pull request merges
+
+Two minutes after a Dev's PR or MR merges, once the Dev is quiet, Orbyte wraps it up: it stops the
+Dev and its QA and Review agents and removes their worktrees when nothing in them is uncommitted.
+The branches stay, and the card stays in Done with a line saying what was stopped. A Dev that you or
+Core gave more to do after the merge (a revert, a follow-up) keeps running and is not wrapped up.
+Turn this off in **Settings › Workflow › Wrap up agents when their PR merges** (or
+`ORBYTE_WRAP_UP=0`).
+
 ## QA's tests
 
 A QA agent starts from the Dev's branch, writes tests for the change, and runs the whole test suite. It never fixes product code. It commits its tests on its own branch, in commits that contain tests only, and sends its results to the Dev.

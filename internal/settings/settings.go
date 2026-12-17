@@ -42,6 +42,9 @@ type File struct {
 	// SignOff makes a finished Dev agent's changes wait for your approval
 	// before QA or Review (on unless set to false).
 	SignOff *bool `json:"signOff,omitempty"`
+	// WrapUp stops a Dev agent and its QA and Review agents once its pull
+	// request is merged, and removes a clean worktree (on unless false).
+	WrapUp *bool `json:"wrapUp,omitempty"`
 	// UpdateCheck looks for new Orbyte releases (on unless false).
 	UpdateCheck  *bool           `json:"updateCheck,omitempty"`
 	Jira         Jira            `json:"jira,omitempty"`
@@ -114,6 +117,7 @@ var Env = map[string]string{
 	"coreAutostart":     "ORBYTE_CORE",
 	"coreLive":          "ORBYTE_CORE_LIVE",
 	"signOff":           "ORBYTE_SIGN_OFF",
+	"wrapUp":            "ORBYTE_WRAP_UP",
 	"updateCheck":       "ORBYTE_UPDATE_CHECK",
 	"jira.url":          "ORBYTE_JIRA_URL",
 	"jira.email":        "ORBYTE_JIRA_EMAIL",
@@ -484,6 +488,16 @@ func (st *Store) CoreLive() bool {
 	}
 	f := st.File()
 	return f.CoreLive == nil || *f.CoreLive
+}
+
+// WrapUp reports whether agents are wrapped up when their PR merges (on by
+// default).
+func (st *Store) WrapUp() bool {
+	if v, ok := st.env("wrapUp"); ok {
+		return !(v == "0" || strings.EqualFold(v, "false"))
+	}
+	f := st.File()
+	return f.WrapUp == nil || *f.WrapUp
 }
 
 // SignOff reports whether a finished Dev's changes wait for your approval

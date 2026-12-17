@@ -810,6 +810,7 @@ func (s *Server) Run(ctx context.Context, addr string) error {
 	}
 	srv := &http.Server{Handler: guard(s.Handler()), ReadHeaderTimeout: 5 * time.Second}
 	go s.updateLoop(ctx)
+	go s.wrapUpLoop(ctx)
 	every := s.ReapEvery
 	if every <= 0 {
 		every = 5 * time.Second
