@@ -35,14 +35,29 @@ function h(tag, attrs, ...kids) {
   return el;
 }
 
+// API_WAIT: a request that has not answered by then is given up on. Without
+// it, one request that never came back (the daemon restarting under it, a
+// dead connection, which WebKitGTK keeps around) stopped the panel waiting on
+// it for good, until the window was reloaded.
+const API_WAIT = { GET: 20000, other: 90000 };
 async function api(method, path, body) {
-  const opts = { method, headers: {} };
+  const ctl = new AbortController();
+  const opts = { method, headers: {}, cache: "no-store", signal: ctl.signal };
   if (method !== "GET") {
     opts.headers["Content-Type"] = "application/json";
     opts.body = JSON.stringify(body || {});
   }
-  const res = await fetch(path, opts);
-  const text = await res.text();
+  const timer = setTimeout(() => ctl.abort(), method === "GET" ? API_WAIT.GET : API_WAIT.other);
+  let res, text;
+  try {
+    res = await fetch(path, opts);
+    text = await res.text();
+  } catch (e) {
+    if (e.name === "AbortError") throw new Error("Orbyte did not answer in time. Trying again…");
+    throw e;
+  } finally {
+    clearTimeout(timer);
+  }
   const data = text ? JSON.parse(text) : {};
   if (!res.ok) {
     const e = new Error(data.error || res.statusText);

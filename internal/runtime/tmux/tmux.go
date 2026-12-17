@@ -37,7 +37,16 @@ func New() Runtime {
 // SessionName is the tmux session used for an Orbyte session id.
 func SessionName(id string) string { return "orbyte-" + id }
 
+// tmuxWait bounds one tmux command: a tmux that stops answering must not
+// hold a request (and the app panel waiting on it) open for ever.
+const tmuxWait = 15 * time.Second
+
 func (r Runtime) run(ctx context.Context, args ...string) (string, error) {
+	if _, ok := ctx.Deadline(); !ok {
+		var cancel context.CancelFunc
+		ctx, cancel = context.WithTimeout(ctx, tmuxWait)
+		defer cancel()
+	}
 	cmd := exec.CommandContext(ctx, "tmux", append([]string{"-L", r.Socket}, args...)...)
 	var out, errb bytes.Buffer
 	cmd.Stdout, cmd.Stderr = &out, &errb
