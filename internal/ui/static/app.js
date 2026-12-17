@@ -75,6 +75,13 @@ const store = {
 
 // ----- derived display -----
 
+// The coding CLI an agent runs on, by name. Terminal agents (no hooks, no
+// transcript) are followed from their screen.
+const AGENT_LABEL = { claude: "Claude Code", codex: "Codex", antigravity: "Antigravity CLI", gemini: "Gemini CLI", opencode: "OpenCode", copilot: "GitHub Copilot CLI", grok: "Grok Build" };
+const TERMINAL_AGENTS = new Set(["antigravity", "gemini", "opencode", "copilot", "grok"]);
+function agentLabel(a) { return AGENT_LABEL[a || "claude"] || a; }
+function shortAgent(a) { return a && a !== "claude" ? " · " + agentLabel(a).replace(/ CLI$/, "").replace("GitHub ", "") : ""; }
+
 const STATUS = {
   starting: ["Starting", ""], working: ["Working", ""], idle: ["Idle, waiting for a task", ""],
   needs_input: ["Needs you", "attn"], exited: ["Agent exited", "bad"], done: ["Stopped", ""],
@@ -386,7 +393,7 @@ function render() {
   const crewRow = (x, line) => h("li", { "data-key": x.id }, h("button", { class: "crew-item" + (x.id === openId ? " on" : ""), type: "button", onclick: () => openDrawer(x.id) },
     av(x),
     h("span", { class: "who" },
-      h("span", {}, h("span", { class: "name" }, x.name), h("span", { class: "role" }, x.roleLabel + (x.agent === "codex" ? " · Codex" : ""))),
+      h("span", {}, h("span", { class: "name" }, x.name), h("span", { class: "role" }, x.roleLabel + shortAgent(x.agent))),
       line)));
   const rows = [];
   for (const x of workers) {
@@ -1103,7 +1110,13 @@ function openDrawer(id) {
   showPage("mission");
   fillDrawer();
   pollScreen();
-  setView(view);
+  // A terminal agent keeps no conversation to read: its Terminal tab is it.
+  const x = sessions.find((y) => y.id === id);
+  const viaTerm = !!x && TERMINAL_AGENTS.has(x.agent);
+  $("v-chat").disabled = viaTerm;
+  $("v-chat").title = viaTerm ? agentLabel(x.agent) + " has no Chat view: Orbyte follows it from its terminal." : "";
+  if (viaTerm) { view = "terminal"; $("v-term").setAttribute("aria-pressed", "true"); $("v-chat").setAttribute("aria-pressed", "false"); $("d-term").hidden = false; $("d-chat").hidden = true; clearTimeout(chatTimer); fillDrawer(); }
+  else setView(store.get("orbyte.view", view));
   if (fresh) enter($("drawer"));
 }
 
@@ -1376,7 +1389,7 @@ function fillDrawer() {
       const d = doing(x);
       return h("li", { class: "step " + (d.you ? "s-attn" : d.bad ? "s-bad" : "s-active") },
         h("span", { class: "bar" }),
-        h("span", { class: "lbl" }, x.roleLabel + (x.agent === "codex" ? " · Codex" : "") + (x.mission ? " · " + x.mission : "")),
+        h("span", { class: "lbl" }, x.roleLabel + shortAgent(x.agent) + (x.mission ? " · " + x.mission : "")),
         h("button", { class: "who who-btn", type: "button", onclick: () => openDrawer(x.id) }, av(x), h("span", {}, x.name)),
         h("span", { class: "sub" }, x.status === "needs_input" && x.attention ? x.attention : d.text));
     }) : [h("li", { class: "step s-none" }, h("span", { class: "bar" }), h("span", { class: "lbl" }, "Crew"), h("span", { class: "sub" }, "No workers yet. Ask Core to plan a ticket."))]));
@@ -1404,7 +1417,7 @@ function fillDrawer() {
   }
   if (s.pr) acts.push(h("a", { href: s.pr.url, target: "_blank", rel: "noopener" }, "Open " + (s.pr.provider === "gitlab" ? "MR " : "PR ") + prLabel(s.pr)));
   if (!s.resident) acts.push(h("button", { type: "button", onclick: () => renameDialog(s) }, "Rename"));
-  if (!s.terminated) acts.push(h("button", { type: "button", title: "Starts " + (s.agent === "codex" ? "Codex" : "Claude Code") + " again in the same folder, conversation kept: for a sign-in or certificate that changed, or an agent that is stuck.", onclick: () => restartAgent(s) }, s.resident ? "Restart Core" : "Restart agent"));
+  if (!s.terminated) acts.push(h("button", { type: "button", title: "Starts " + agentLabel(s.agent) + " again in the same folder, conversation kept where it can be: for a sign-in or certificate that changed, or an agent that is stuck.", onclick: () => restartAgent(s) }, s.resident ? "Restart Core" : "Restart agent"));
   if (!s.terminated) acts.push(h("button", { type: "button", onclick: () => stopDialog(s) }, s.resident ? "Stop Core" : "Stop agent"));
   if (s.archived) acts.push(h("button", { type: "button", onclick: () => act(() => api("POST", `/api/v1/sessions/${s.id}/archive`, { archived: false }), s.name + " restored") }, "Restore from archive"));
   else if (!(s.resident && !s.terminated)) acts.push(h("button", { type: "button", onclick: () => archiveAgent(s) }, s.terminated ? "Archive" : "Stop and archive"));
@@ -1423,7 +1436,7 @@ function fillDrawer() {
 
   const facts = s.resident
     ? [["Workers", workers.length + " running"], ["Tokens", usageText(s.usage)]]
-    : [["Agent", s.name + " (" + s.roleLabel + ")"], ["Runs on", s.agent === "codex" ? "Codex" + (s.model ? " · " + s.model : "") : "Claude Code" + (s.model ? " · " + s.model : "")], ["Branch", s.branch], ["Worktree", s.worktree], ["Repository", s.remoteUrl || s.repoPath], ["Tokens", usageText(s.usage)]];
+    : [["Agent", s.name + " (" + s.roleLabel + ")"], ["Runs on", agentLabel(s.agent) + (s.model ? " · " + s.model : "")], ["Branch", s.branch], ["Worktree", s.worktree], ["Repository", s.remoteUrl || s.repoPath], ["Tokens", usageText(s.usage)]];
   if (s.mission) facts.push(["Mission " + s.mission, usageText(missionUsage(s.mission))]);
   if (s.pr) for (const c of (s.pr.checks || []).filter((c) => c.failed)) facts.push(["Failed check", c.name]);
   $("d-facts").replaceChildren(...facts.flatMap(([k, v]) => [h("dt", {}, k), h("dd", {}, h("code", {}, v || "-"))]));
@@ -1533,7 +1546,7 @@ async function pollScreen() {
       const mode = modeOf(screen, id);
       const [modeLabel, modeCls] = mode || ["", ""];
       const chip = $("d-mode");
-      chip.hidden = !s || s.agent === "codex" || s.terminated || !screen || !mode;
+      chip.hidden = !s || (s.agent && s.agent !== "claude") || s.terminated || !screen || !mode;
       chip.className = "mode-chip" + (modeCls ? " " + modeCls : "");
       chip.textContent = "Mode: " + modeLabel;
       const d = $("d-draft");
@@ -2394,7 +2407,7 @@ function left(t) {
 function limitMeter(l) {
   const main = l.fiveHour || l.week;
   const pct = Math.max(0, Math.min(100, Math.round(main.usedPercent)));
-  const label = l.agent === "claude" ? "Claude Code" : l.agent === "codex" ? "Codex" : l.agent;
+  const label = agentLabel(l.agent);
   const line = (name, w) => w ? name + ": " + Math.round(w.usedPercent) + "% used" + (w.resetsAt ? ", resets in " + until(w.resetsAt) : "") : null;
   // The numbers come with an agent's reply, so with every agent idle they
   // stand still: say how old they are, and why.
@@ -2710,11 +2723,15 @@ function renderSettings(savedNote) {
         h("span", { class: "meta" }, role ? "Overrides the model above for " + (role === "core" ? "Core" : label) + "." : "Passed to Claude Code as --model; your own Claude Code default is unchanged.")),
       modelSelect(role))),
     ...[["dev", "Dev agents"], ["qa", "QA agents"], ["review", "Review agents"]].map(([role, label]) => {
+      // Claude Code and Codex, then the CLIs followed from their terminal,
+      // marked when they are not installed here.
+      const term = ((v.connections || {}).terminal || []);
       const sel = h("select", { id: "s-agent-" + role },
-        h("option", { value: "claude" }, "Claude Code"), h("option", { value: "codex" }, "Codex (OpenAI)"));
+        h("option", { value: "claude" }, "Claude Code"), h("option", { value: "codex" }, "Codex (OpenAI)"),
+        ...term.map((t) => h("option", { value: t.id, title: t.found ? "Needs " + t.needs : "Not installed: " + t.install }, t.label + (t.found ? "" : " (not installed)"))));
       sel.value = f.agents[role] || "claude";
       sel.addEventListener("change", () => { f.agents[role] = sel.value; changed(); });
-      return row("s-agent-" + role, "Coding agent: " + label, role === "dev" ? "Which CLI does the work. Core always runs on Claude Code; Codex agents use Codex's own sign-in and the Codex model below." : null, sel, "agent." + role);
+      return row("s-agent-" + role, "Coding agent: " + label, role === "dev" ? "Which CLI does the work. Core always runs on Claude Code. Codex uses its own sign-in and the Codex model below. Antigravity, Gemini CLI, OpenCode, Copilot and Grok use their own sign-in and model settings; Orbyte types their task in and follows them from their terminal, so they have no Chat view." : null, sel, "agent." + role);
     }),
     row("s-codex-model", "Codex model", "Passed to Codex as --model. Empty: Codex's default.", text("s-codex-model", f.codexModel, "Codex default", (x) => { f.codexModel = x; }), "codexModel"),
     (() => {

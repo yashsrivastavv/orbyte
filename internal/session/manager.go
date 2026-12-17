@@ -5,6 +5,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"github.com/yashsrivastavv/orbyte/internal/agent/term"
 	"os"
 	"path/filepath"
 	"strings"
@@ -210,8 +211,8 @@ func (m Manager) Spawn(ctx context.Context, req SpawnRequest) (domain.Session, e
 			}
 		}
 	}
-	if a := strings.ToLower(strings.TrimSpace(req.Agent)); a != "" && a != domain.AgentClaude && a != domain.AgentCodex {
-		return domain.Session{}, fmt.Errorf("unknown coding agent %q: use claude or codex", req.Agent)
+	if a := strings.ToLower(strings.TrimSpace(req.Agent)); a != "" && !domain.KnownAgent(a) {
+		return domain.Session{}, fmt.Errorf("unknown coding agent %q: use claude, codex, %s", req.Agent, strings.Join(domain.TerminalAgents, ", "))
 	}
 	m.restoreRemote(ctx, top, all, marketplaceRemotes())
 	var cont *domain.PullRequest
@@ -250,6 +251,14 @@ func (m Manager) Spawn(ctx context.Context, req SpawnRequest) (domain.Session, e
 	rec.Model = m.modelFor(role, req.Model)
 	if rec.Agent == domain.AgentCodex {
 		rec.Model = m.codexModel(req.Model)
+	}
+	if rec.ViaTerminal() {
+		// These CLIs pick their own model (in their settings); Claude model
+		// names mean nothing to them.
+		rec.Model = ""
+		if spec, _ := term.For(rec.Agent); !spec.Found() {
+			return domain.Session{}, fmt.Errorf("%s is not installed on this computer. Install it (%s), sign in once (it needs %s), then start the agent again", spec.Label, spec.Install, spec.Needs)
+		}
 	}
 	if err := claudecode.ValidModel(rec.Model); err != nil {
 		return domain.Session{}, err
@@ -304,7 +313,16 @@ func (m Manager) Spawn(ctx context.Context, req SpawnRequest) (domain.Session, e
 	}
 	env := agentEnv(map[string]string{"ORBYTE_SESSION_ID": string(id), "ORBYTE_ADDR": m.Addr, "ORBYTE_AGENT_NAME": name})
 	var argv []string
-	if rec.IsCodex() {
+	if rec.ViaTerminal() {
+		spec, _ := term.For(rec.Agent)
+		var first string
+		argv, first = spec.Launch(term.LaunchConfig{Name: name, Role: role, Prompt: req.Prompt})
+		if first != "" {
+			if rec, err = m.Store.Update(ctx, id, func(s *domain.Session) error { s.FirstMessage = first; return nil }); err != nil {
+				return fail("record first message", err)
+			}
+		}
+	} else if rec.IsCodex() {
 		argv = m.codexLaunch(ctx, rec, codex.LaunchConfig{Name: name, Role: role, Prompt: req.Prompt, Model: rec.Model})
 	} else {
 		if err := workspace.Exclude(ctx, wt.Path, claudecode.SettingsFile); err != nil {
@@ -328,7 +346,7 @@ func (m Manager) Spawn(ctx context.Context, req SpawnRequest) (domain.Session, e
 			_, _ = m.Lifecycle.ApplyPR(ctx, id, *cont)
 		}
 	}
-	if !rec.IsCodex() {
+	if !rec.IsCodex() && !rec.ViaTerminal() {
 		go m.checkMode(context.WithoutCancel(ctx), id, m.mode(role))
 	}
 	return m.Store.Get(ctx, id)
@@ -424,6 +442,9 @@ func hostOf(remote string) string {
 }
 
 func agentApp(s domain.Session) string {
+	if spec, ok := term.For(s.Agent); ok {
+		return spec.Label
+	}
 	if s.IsCodex() {
 		return "Codex"
 	}
@@ -1192,14 +1213,13 @@ func (m Manager) agentFor(role domain.Role, requested string) string {
 	if role == domain.RoleCore {
 		return domain.AgentClaude
 	}
-	switch strings.ToLower(strings.TrimSpace(requested)) {
-	case domain.AgentCodex:
-		return domain.AgentCodex
-	case domain.AgentClaude:
-		return domain.AgentClaude
+	if a := strings.ToLower(strings.TrimSpace(requested)); domain.KnownAgent(a) {
+		return a
 	}
-	if m.Settings != nil && m.Settings.Agent(string(role)) == domain.AgentCodex {
-		return domain.AgentCodex
+	if m.Settings != nil {
+		if a := m.Settings.Agent(string(role)); domain.KnownAgent(a) {
+			return a
+		}
 	}
 	return domain.AgentClaude
 }
@@ -1291,7 +1311,9 @@ func (m Manager) relaunch(ctx context.Context, s domain.Session, model string, f
 	}
 	env := agentEnv(map[string]string{"ORBYTE_SESSION_ID": string(s.ID), "ORBYTE_ADDR": m.Addr, "ORBYTE_AGENT_NAME": s.Name})
 	var argv []string
-	if s.IsCodex() {
+	if spec, ok := term.For(s.Agent); ok {
+		argv, _ = spec.Launch(term.LaunchConfig{Name: s.Name, Role: s.Role, Continue: true})
+	} else if s.IsCodex() {
 		argv = m.codexLaunch(ctx, s, codex.LaunchConfig{Name: s.Name, Role: s.Role, Model: model, Continue: true})
 	} else {
 		argv = m.Agent.LaunchCommand(claudecode.LaunchConfig{Name: s.Name, Role: s.Role, Model: model, Continue: true, Mode: m.mode(s.Role)})
@@ -1305,7 +1327,7 @@ func (m Manager) relaunch(ctx context.Context, s domain.Session, model string, f
 	if s.RepoPath != "" {
 		go m.watchRemote(context.WithoutCancel(ctx), s.ID, s.RepoPath, remote)
 	}
-	if !s.IsCodex() {
+	if !s.IsCodex() && !s.ViaTerminal() {
 		go m.checkMode(context.WithoutCancel(ctx), s.ID, m.mode(s.Role))
 	}
 	return m.Store.Update(ctx, s.ID, func(x *domain.Session) error {

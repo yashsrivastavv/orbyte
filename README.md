@@ -76,7 +76,7 @@ an agent that is waiting for you.
 
 | Area | Status |
 | --- | --- |
-| Coding agents | Claude Code; [Codex CLI](docs/codex.md) for Dev, QA and Review. Core runs on Claude Code |
+| Coding agents | Claude Code; [Codex CLI](docs/codex.md), and [Antigravity, Gemini CLI, OpenCode, Copilot CLI and Grok Build](docs/more-agents.md) for Dev, QA and Review. Core runs on Claude Code |
 | Code hosts | GitHub and GitHub Enterprise; GitLab.com and self-hosted GitLab |
 | Tickets | Jira Cloud: import, plan, two-way sync with one Orbyte card per ticket |
 | Pipeline | Core plans → you approve → Dev → your sign-off → QA and Review → PR → you merge |
@@ -156,6 +156,7 @@ To report a security problem, see [SECURITY.md](SECURITY.md).
 | [Jira](docs/jira.md) | Connecting, importing, automatic planning, two-way sync |
 | [Phone and notifications](docs/phone.md) | Pairing the iPhone and Android apps, desktop and ntfy notifications |
 | [Codex agents](docs/codex.md) | Running Dev, QA and Review on Codex |
+| [More coding agents](docs/more-agents.md) | Antigravity, Gemini CLI, OpenCode, Copilot CLI and Grok Build |
 | [Configuration](docs/configuration.md) | Settings and every environment variable |
 | [Architecture](docs/architecture.md) | How Orbyte is built, for contributors |
 | [Development](docs/development.md) | Build, test and run a second Orbyte safely |

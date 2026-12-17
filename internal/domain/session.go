@@ -176,6 +176,9 @@ type Session struct {
 	// Agent is the coding CLI running this session: "" or "claude" for Claude
 	// Code, "codex" for OpenAI's Codex CLI.
 	Agent string `json:"agent,omitempty"`
+	// FirstMessage is what Orbyte types into a terminal agent once its CLI
+	// is up (its role and task); cleared when sent.
+	FirstMessage string `json:"firstMessage,omitempty"`
 	// Model is the model this agent was launched with ("" = default).
 	Model string `json:"model,omitempty"`
 	// Attention says what the agent needs from a person, e.g. "Claude needs
@@ -223,9 +226,37 @@ const (
 // needs-input, then working, then PR pipeline facts, then activity.
 // Coding agents a session can run.
 const (
-	AgentClaude = "claude"
-	AgentCodex  = "codex"
+	AgentClaude      = "claude"
+	AgentCodex       = "codex"
+	AgentAntigravity = "antigravity" // Google's Antigravity CLI (agy), which replaced Gemini CLI
+	AgentGemini      = "gemini"      // Gemini CLI, for those still on it
+	AgentOpenCode    = "opencode"
+	AgentCopilot     = "copilot" // GitHub Copilot CLI
+	AgentGrok        = "grok"    // xAI's Grok Build CLI
 )
+
+// TerminalAgents are the coding agents Orbyte follows from their terminal:
+// it types their first task in and reads from the screen whether they are
+// working, done or asking. (Claude Code and Codex report through hooks.)
+var TerminalAgents = []string{AgentAntigravity, AgentGemini, AgentOpenCode, AgentCopilot, AgentGrok}
+
+// IsTerminalAgent reports whether agent is followed from its terminal.
+func IsTerminalAgent(agent string) bool {
+	for _, a := range TerminalAgents {
+		if a == agent {
+			return true
+		}
+	}
+	return false
+}
+
+// KnownAgent reports whether Orbyte can run agent.
+func KnownAgent(agent string) bool {
+	return agent == AgentClaude || agent == AgentCodex || IsTerminalAgent(agent)
+}
+
+// ViaTerminal reports whether the session's agent is followed from its terminal.
+func (s Session) ViaTerminal() bool { return IsTerminalAgent(s.Agent) }
 
 // IsCodex reports whether the session runs the Codex CLI.
 func (s Session) IsCodex() bool { return s.Agent == AgentCodex }

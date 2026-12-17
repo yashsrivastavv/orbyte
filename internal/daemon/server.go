@@ -67,6 +67,7 @@ type Server struct {
 	ObserveEvery time.Duration
 
 	stats statsCache
+	terms termWatch
 	// CodeHosts lists enabled code hosts for the UI ("github", "gitlab").
 	CodeHosts []string
 	// Shutdown, when set, stops the daemon (POST /api/v1/shutdown).
@@ -811,6 +812,7 @@ func (s *Server) Run(ctx context.Context, addr string) error {
 	srv := &http.Server{Handler: guard(s.Handler()), ReadHeaderTimeout: 5 * time.Second}
 	go s.updateLoop(ctx)
 	go s.wrapUpLoop(ctx)
+	go s.termLoop(ctx)
 	every := s.ReapEvery
 	if every <= 0 {
 		every = 5 * time.Second

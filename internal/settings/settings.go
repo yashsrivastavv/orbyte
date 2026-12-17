@@ -397,8 +397,10 @@ func (st *Store) Agent(role string) string {
 	if !ok {
 		v = st.File().Agents[role]
 	}
-	if strings.EqualFold(strings.TrimSpace(v), "codex") {
-		return "codex"
+	v = strings.ToLower(strings.TrimSpace(v))
+	switch v {
+	case "codex", "antigravity", "gemini", "opencode", "copilot", "grok":
+		return v
 	}
 	return "claude"
 }

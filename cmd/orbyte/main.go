@@ -9,6 +9,7 @@ import (
 	"errors"
 	"flag"
 	"fmt"
+	"github.com/yashsrivastavv/orbyte/internal/agent/term"
 	"github.com/yashsrivastavv/orbyte/internal/secrets"
 	"io"
 	"log/slog"
@@ -384,7 +385,7 @@ func runSpawn(ctx context.Context, c client.Client, args []string) error {
 	issue := fs.String("issue", "", "Jira issue key")
 	model := fs.String("model", "", "Claude model for this agent (opus, sonnet, haiku, fable or an id)")
 	force := fs.Bool("force", false, "start even if the ticket links to another repository")
-	agentCLI := fs.String("agent", "", "coding agent: claude or codex (default: the role's setting)")
+	agentCLI := fs.String("agent", "", "coding agent: claude, codex, antigravity, gemini, opencode, copilot or grok (default: the role's setting)")
 	target := fs.String("target", "", "branch the work merges into, e.g. release (default: the repository's base branch)")
 	pos, err := parseInterspersed(fs, args)
 	if err != nil {
@@ -1367,6 +1368,9 @@ func connections(cfg config.Config, srv *daemon.Server, agent claudecode.Adapter
 	c.Codex.Command = cx.Command[0]
 	_, err = exec.LookPath(cx.Command[0])
 	c.Codex.Found = err == nil
+	for _, t := range term.Specs {
+		c.Terminal = append(c.Terminal, daemon.TerminalCLI{ID: t.ID, Label: t.Label, Found: t.Found(), Install: t.Install, Needs: t.Needs})
+	}
 	return c
 }
 

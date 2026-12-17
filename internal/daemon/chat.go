@@ -1,6 +1,7 @@
 package daemon
 
 import (
+	"github.com/yashsrivastavv/orbyte/internal/agent/term"
 	"net/http"
 	"path/filepath"
 	"strconv"
@@ -87,6 +88,10 @@ func (s *Server) chatRoutes(mux *http.ServeMux) {
 			return
 		}
 		path := s.transcriptFor(x)
+		if spec, ok := term.For(x.Agent); ok {
+			writeJSON(w, 200, ChatDTO{Items: []chatlog.Item{}, Note: spec.Label + " keeps no conversation Orbyte can read: follow it in the Terminal tab."})
+			return
+		}
 		if path == "" {
 			writeJSON(w, 200, ChatDTO{Items: []chatlog.Item{}, Note: "No conversation yet: it appears here once the agent has started."})
 			return

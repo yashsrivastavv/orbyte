@@ -47,6 +47,9 @@ type Connections struct {
 		Command string `json:"command"`
 		Found   bool   `json:"found"`
 	} `json:"codex"`
+	// Terminal lists the CLIs Orbyte follows from their terminal, and
+	// whether each is installed here.
+	Terminal []TerminalCLI `json:"terminal,omitempty"`
 	// Secrets is where tokens saved in Settings are kept ("your macOS
 	// Keychain"), saved or not, for the page to say.
 	Secrets map[string]string `json:"secrets,omitempty"`
@@ -343,4 +346,13 @@ func remoteHost(remote string) string {
 		r = r[:i]
 	}
 	return strings.ToLower(r)
+}
+
+// TerminalCLI is one terminal-followed coding agent, for Settings.
+type TerminalCLI struct {
+	ID      string `json:"id"`
+	Label   string `json:"label"`
+	Found   bool   `json:"found"`
+	Install string `json:"install"`
+	Needs   string `json:"needs"`
 }
