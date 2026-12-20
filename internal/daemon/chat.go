@@ -45,6 +45,24 @@ type ChatDTO struct {
 
 const chatItems = 400
 
+// chatPage is how many items one page of the Chat view holds.
+const chatPage = 150
+
+// ChatPage is one look at a conversation: the newest page ("tail"), an
+// earlier page ("page") or what changed since the last look ("delta").
+// Items carry their number in the whole conversation; tool output is left
+// out (GET …/chat/item?n= has it).
+type ChatPage struct {
+	Mode  string             `json:"mode"`
+	Gen   int64              `json:"gen"`
+	Rev   int64              `json:"rev"`
+	Same  bool               `json:"same,omitempty"`
+	Start int64              `json:"start"`
+	Base  int64              `json:"base"` // the oldest item kept: Start > Base means there is more to show
+	Items []chatlog.Numbered `json:"items"`
+	Note  string             `json:"note,omitempty"`
+}
+
 // transcriptFor is the transcript behind an agent's Chat view: the one its
 // hooks reported, else the newest one Claude Code wrote for its folder.
 func (s *Server) transcriptFor(x domain.Session) string {
@@ -101,13 +119,63 @@ func (s *Server) chatRoutes(mux *http.ServeMux) {
 			writeJSON(w, 200, ChatDTO{Items: []chatlog.Item{}, Note: "Could not read the conversation: " + err.Error()})
 			return
 		}
-		if rev, err := strconv.ParseInt(r.URL.Query().Get("rev"), 10, 64); err == nil && rev == l.Rev() {
-			writeJSON(w, 200, ChatDTO{Rev: rev, Same: true, Items: []chatlog.Item{}})
+		q := r.URL.Query()
+		num := func(k string, def int64) int64 {
+			if v, err := strconv.ParseInt(q.Get(k), 10, 64); err == nil {
+				return v
+			}
+			return def
+		}
+		limit := int(min(max(num("limit", chatPage), 20), 400))
+		var v chatlog.View
+		mode := "tail"
+		switch since, gen := num("since", -1), num("gen", -1); {
+		case q.Has("before"):
+			// "Show earlier": the page before the oldest one shown.
+			v, mode = l.Page(num("before", -1), limit), "page"
+		case since >= 0 && gen == l.Gen():
+			if since == l.Rev() {
+				writeJSON(w, 200, ChatPage{Gen: gen, Rev: since, Same: true, Items: []chatlog.Numbered{}})
+				return
+			}
+			// Only what changed since the last look.
+			v, mode = l.Since(since), "delta"
+		default:
+			v = l.Page(-1, limit)
+		}
+		plain := make([]chatlog.Item, len(v.Items))
+		for i, it := range v.Items {
+			plain[i] = it.Item
+		}
+		senders(plain, x)
+		for i := range v.Items {
+			v.Items[i].Item = plain[i]
+		}
+		if v.Items == nil {
+			v.Items = []chatlog.Numbered{}
+		}
+		writeJSON(w, 200, ChatPage{Mode: mode, Gen: v.Gen, Rev: v.Rev, Start: v.Start, Base: v.Base, Items: v.Items})
+	})
+	// One item in full: a tool's output, fetched when you open its step.
+	mux.HandleFunc("GET /api/v1/sessions/{ref}/chat/item", func(w http.ResponseWriter, r *http.Request) {
+		x, err := s.Sessions.Resolve(r.Context(), r.PathValue("ref"))
+		if err != nil {
+			writeErr(w, err)
 			return
 		}
-		items, rev, more := l.Snapshot(chatItems)
-		senders(items, x)
-		writeJSON(w, 200, ChatDTO{Rev: rev, Items: items, More: more})
+		n, err := strconv.ParseInt(r.URL.Query().Get("n"), 10, 64)
+		if err != nil {
+			writeJSON(w, http.StatusBadRequest, errorBody{Error: "n is the item's number"})
+			return
+		}
+		it, ok := s.chats.get(x.ID).Get(n)
+		if !ok {
+			writeJSON(w, http.StatusNotFound, errorBody{Error: "that item is no longer kept"})
+			return
+		}
+		one := []chatlog.Item{it}
+		senders(one, x)
+		writeJSON(w, 200, one[0])
 	})
 }
 

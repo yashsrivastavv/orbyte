@@ -60,6 +60,15 @@ type Log struct {
 	items   []Item
 	tools   map[string]int
 	rev     int64
+	// ver[i] is the revision at which items[i] last changed, so a reader
+	// can ask for only what changed since its last look.
+	ver  []int64
+	next int64 // the revision this Update will end at
+	// base is the number of items[0] in the whole conversation (older ones
+	// are dropped past maxItems); gen changes when the conversation starts
+	// over (a new file after /clear), so readers start over too.
+	base int64
+	gen  int64
 }
 
 // Update reads what path gained since the last call. A different path (after
@@ -77,12 +86,14 @@ func (l *Log) Update(path string) error {
 		return err
 	}
 	if path != l.path || fi.Size() < l.off {
-		l.path, l.off, l.partial, l.items, l.tools = path, 0, nil, nil, map[string]int{}
+		l.path, l.off, l.partial, l.items, l.tools, l.ver, l.base = path, 0, nil, nil, map[string]int{}, nil, 0
 		l.rev++
+		l.gen++
 	}
 	if fi.Size() == l.off {
 		return nil
 	}
+	l.next = l.rev + 1
 	if _, err := f.Seek(l.off, io.SeekStart); err != nil {
 		return err
 	}
@@ -106,6 +117,8 @@ func (l *Log) Update(path string) error {
 	if len(l.items) > maxItems {
 		drop := len(l.items) - maxItems
 		l.items = append([]Item(nil), l.items[drop:]...)
+		l.ver = append([]int64(nil), l.ver[drop:]...)
+		l.base += int64(drop)
 		for id, i := range l.tools {
 			if i < drop {
 				delete(l.tools, id)
@@ -213,6 +226,7 @@ func (l *Log) line(raw []byte) {
 					l.items[i].Result = clip(resultText(b.Content), maxResult)
 					l.items[i].Error = b.IsError
 					l.items[i].Done = true
+					l.touch(i)
 				}
 			}
 		}
@@ -242,6 +256,7 @@ func (l *Log) line(raw []byte) {
 				// One reply can arrive as several lines (one per block).
 				if n := len(l.items); n > 0 && l.items[n-1].Kind == "assistant" && l.items[n-1].msgID == e.Message.ID && e.Message.ID != "" {
 					l.items[n-1].Text = clip(l.items[n-1].Text+"\n\n"+t, maxText)
+					l.touch(n - 1)
 					continue
 				}
 				l.add(Item{Kind: "assistant", Text: clip(t, maxText), At: e.Timestamp, msgID: e.Message.ID})
@@ -253,7 +268,99 @@ func (l *Log) line(raw []byte) {
 	}
 }
 
-func (l *Log) add(it Item) { l.items = append(l.items, it) }
+func (l *Log) add(it Item) {
+	l.items = append(l.items, it)
+	l.ver = append(l.ver, l.next)
+}
+
+// touch marks item i as changed in this Update.
+func (l *Log) touch(i int) {
+	if i >= 0 && i < len(l.ver) {
+		l.ver[i] = l.next
+	}
+}
+
+// Numbered is an item with its number in the whole conversation.
+type Numbered struct {
+	Item
+	N int64 `json:"n"`
+	// Out says the tool has output, which is left out of pages and deltas
+	// (fetched with Get when you open the step).
+	Out bool `json:"out,omitempty"`
+}
+
+// View is a page or a delta of the conversation.
+type View struct {
+	Items []Numbered
+	// Start is the number of the first item of the page (for a delta, the
+	// page's own start is unchanged); Base is the oldest item still kept.
+	Start, Base int64
+	Rev, Gen    int64
+}
+
+func (l *Log) numbered(i int, light bool) Numbered {
+	it := l.items[i]
+	n := Numbered{Item: it, N: l.base + int64(i)}
+	if light && it.Kind == "tool" {
+		n.Out = it.Result != ""
+		n.Result = ""
+	}
+	return n
+}
+
+// Page returns up to limit items before item number before (before < 0:
+// the newest), tool output left out.
+func (l *Log) Page(before int64, limit int) View {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	end := len(l.items)
+	if before >= 0 {
+		end = int(min(max(before-l.base, 0), int64(len(l.items))))
+	}
+	start := max(end-limit, 0)
+	v := View{Start: l.base + int64(start), Base: l.base, Rev: l.rev, Gen: l.gen}
+	for i := start; i < end; i++ {
+		v.Items = append(v.Items, l.numbered(i, true))
+	}
+	return v
+}
+
+// Since returns the items that changed after revision rev (new ones and
+// tools whose result came in), tool output left out.
+func (l *Log) Since(rev int64) View {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	v := View{Base: l.base, Rev: l.rev, Gen: l.gen}
+	for i := len(l.items) - 1; i >= 0; i-- {
+		if l.ver[i] <= rev {
+			continue
+		}
+		v.Items = append(v.Items, l.numbered(i, true))
+	}
+	// Oldest first.
+	for a, b := 0, len(v.Items)-1; a < b; a, b = a+1, b-1 {
+		v.Items[a], v.Items[b] = v.Items[b], v.Items[a]
+	}
+	return v
+}
+
+// Get returns item number n in full (a tool's output included).
+func (l *Log) Get(n int64) (Item, bool) {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	i := n - l.base
+	if i < 0 || i >= int64(len(l.items)) {
+		return Item{}, false
+	}
+	return l.items[i], true
+}
+
+// Gen changes when the conversation starts over.
+func (l *Log) Gen() int64 {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	return l.gen
+}
 
 // codexPayload is the body of a Codex rollout line (~/.codex/sessions/...):
 // a message, a tool call or a tool's output.
@@ -351,6 +458,7 @@ func (l *Log) codexLine(e entry) {
 			if json.Unmarshal(p.Output, &o) == nil {
 				out = o.Output
 				l.items[i].Error = o.Metadata.ExitCode != nil && *o.Metadata.ExitCode != 0
+				l.touch(i)
 			}
 		}
 		// Output given as a JSON string may itself be {"output": ..., "metadata": ...}.
@@ -366,6 +474,7 @@ func (l *Log) codexLine(e entry) {
 		}
 		l.items[i].Result = clip(strings.TrimSpace(ansiRE.ReplaceAllString(out, "")), maxResult)
 		l.items[i].Done = true
+		l.touch(i)
 	}
 }
 

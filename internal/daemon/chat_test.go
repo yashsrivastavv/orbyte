@@ -39,7 +39,7 @@ func TestChatViewReadsTheTranscript(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	got, err := c.Chat(ctx, "Anvil", 0)
+	got, err := c.Chat(ctx, "Anvil", -1, -1)
 	if err != nil || len(got.Items) != 0 || got.Note == "" {
 		t.Fatalf("before Claude starts: %+v %v", got, err)
 	}
@@ -53,7 +53,7 @@ func TestChatViewReadsTheTranscript(t *testing.T) {
 {"type":"user","message":{"content":"Please rename the card"}}
 {"type":"user","message":{"content":"looks good, ship it"}}
 `), 0o600)
-	got, err = c.Chat(ctx, "Anvil", 0)
+	got, err = c.Chat(ctx, "Anvil", -1, -1)
 	if err != nil || len(got.Items) != 4 {
 		t.Fatalf("chat %+v %v", got, err)
 	}
@@ -64,7 +64,7 @@ func TestChatViewReadsTheTranscript(t *testing.T) {
 			t.Fatalf("item %d from %q, want %q", i, got.Items[i].From, from)
 		}
 	}
-	if same, _ := c.Chat(ctx, "Anvil", got.Rev); !same.Same {
+	if same, _ := c.Chat(ctx, "Anvil", got.Gen, got.Rev); !same.Same {
 		t.Fatal("an unchanged transcript should answer same")
 	}
 

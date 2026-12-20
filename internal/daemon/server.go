@@ -66,8 +66,9 @@ type Server struct {
 	Observer     *observe.Observer
 	ObserveEvery time.Duration
 
-	stats statsCache
-	terms termWatch
+	stats  statsCache
+	terms  termWatch
+	signed signedOut
 	// CodeHosts lists enabled code hosts for the UI ("github", "gitlab").
 	CodeHosts []string
 	// Shutdown, when set, stops the daemon (POST /api/v1/shutdown).
@@ -787,6 +788,7 @@ func (s *Server) Reap(ctx context.Context) {
 		s.Plans.Advance(ctx)
 	}
 	if all, err := s.Sessions.Store.List(ctx); err == nil {
+		s.checkSignedOut(ctx, all)
 		s.signOffs(ctx, all)
 		s.reReview(ctx, all)
 	}

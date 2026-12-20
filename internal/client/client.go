@@ -342,9 +342,15 @@ func (c Client) Screen(ctx context.Context, ref string) (string, error) {
 }
 
 // Chat returns an agent's conversation; rev skips an unchanged one.
-func (c Client) Chat(ctx context.Context, ref string, rev int64) (daemon.ChatDTO, error) {
-	var out daemon.ChatDTO
-	return out, c.do(ctx, "GET", "/api/v1/sessions/"+esc(ref)+"/chat?rev="+strconv.FormatInt(rev, 10), nil, &out)
+// With gen and since from an earlier answer (-1 for none), it gives only what
+// changed since then, or Same.
+func (c Client) Chat(ctx context.Context, ref string, gen, since int64) (daemon.ChatPage, error) {
+	var out daemon.ChatPage
+	q := "?limit=400"
+	if since >= 0 {
+		q += "&gen=" + strconv.FormatInt(gen, 10) + "&since=" + strconv.FormatInt(since, 10)
+	}
+	return out, c.do(ctx, "GET", "/api/v1/sessions/"+esc(ref)+"/chat"+q, nil, &out)
 }
 
 // SignOff approves a finished Dev agent's changes (sending them to the

@@ -525,15 +525,35 @@ function needRow(n) {
   }
   const need = needsOf(s);
   return h("div", { class: "needs-row" },
-    h("span", { class: "kind" }, av(s), need.asking ? "Before it starts" : need.permission ? "Permission" : "Question"),
+    h("span", { class: "kind" }, av(s), need.signedOut ? "Signed out" : need.asking ? "Before it starts" : need.permission ? "Permission" : "Question"),
     h("div", { class: "what" },
       h("span", {}, need.why),
       h("span", { class: "meta" }, s.name + (s.mission ? " · " : ""), s.mission ? h("span", { class: "mono" }, s.mission) : null, " · waiting " + ago(n.at))),
-    h("div", { class: "acts" }, need.asking
+    h("div", { class: "acts" }, need.signedOut
+      ? [signInBtn(s)]
+      : need.asking
       ? askingBtns(s, need.asking)
       : need.permission
       ? permissionBtns(s)
       : [h("button", { class: "btn", type: "button", onclick: () => { openDrawer(s.id); $("d-msg").focus(); } }, "Answer")]));
+}
+
+// Sign in starts the CLI's own sign-in in the agent's terminal and opens
+// that terminal here, so there is no take-over command to copy: finish the
+// sign-in in the browser it opens, then tell the agent to carry on.
+function signInBtn(s) {
+  return h("button", { class: "btn btn-p", type: "button", onclick: async (e) => {
+    const b = e.currentTarget;
+    b.disabled = true;
+    try {
+      // Claude Code signs in with /login inside it; Codex only from its own
+      // command line, which its terminal shows how to run.
+      if (s.agent !== "codex") await api("POST", `/api/v1/sessions/${s.id}/send`, { message: "/login" });
+      openDrawer(s.id);
+      setView("terminal");
+      flash("Finish signing in in the agent's terminal, then tell it to carry on");
+    } catch (err) { flash(err.message, true); } finally { b.disabled = false; }
+  } }, "Sign in");
 }
 
 // One button per option of a Claude Code menu; the first is its default.
@@ -1149,6 +1169,9 @@ function needsOf(s) {
     // A Claude Code menu before the agent runs (folder trust, MCP servers...).
     return { why: "Claude Code asks: " + s.asking.question, asking: s.asking.options || [] };
   }
+  if (s.status === "needs_input" && /signed out/i.test(s.attention || "") && /carry on\.$/.test(s.attention)) {
+    return { why: s.attention, signedOut: true };
+  }
   if (s.status === "needs_input") {
     const why = s.attention || "Waiting for your input";
     const permission = s.activity === "blocked" || /permission|wants to use/i.test(why);
@@ -1563,7 +1586,15 @@ async function pollScreen() {
 // shown as messages: what was sent, Claude's replies, and each tool call.
 
 let view = store.get("orbyte.view", "terminal") === "chat" ? "chat" : "terminal";
-let chatTimer = null, chatRev = 0, chatFor = null, chatSigs = [], chatFastUntil = 0;
+// The open agent's conversation as the page holds it: items by their number
+// in the whole conversation, the oldest one loaded, and where the daemon's
+// log is (gen, rev), so each look asks only for what changed.
+let chatTimer = null, chatFastUntil = 0;
+let chat = { for: null, gen: -1, rev: -1, start: 0, base: 0, items: new Map(), els: new Map(), note: "" };
+function resetChat(id) {
+  chat = { for: id, gen: -1, rev: -1, start: 0, base: 0, items: new Map(), els: new Map(), note: "" };
+  $("d-chat").replaceChildren();
+}
 
 function setView(v) {
   view = v;
@@ -1574,106 +1605,209 @@ function setView(v) {
   $("d-chat").hidden = v !== "chat";
   clearTimeout(chatTimer);
   if (openId) fillDrawer();
-  if (v === "chat" && openId) { chatRev = 0; pollChat(); }
+  if (v === "chat" && openId) pollChat();
 }
 
 async function pollChat() {
   clearTimeout(chatTimer);
   if (!openId || view !== "chat") return;
   const id = openId;
-  if (chatFor !== id) { chatFor = id; chatRev = 0; chatSigs = []; $("d-chat").replaceChildren(); }
+  if (chat.for !== id) resetChat(id);
   try {
-    const res = await api("GET", `/api/v1/sessions/${id}/chat?rev=${chatRev}`);
+    const q = chat.gen >= 0 ? `?gen=${chat.gen}&since=${chat.rev}` : "";
+    const res = await api("GET", `/api/v1/sessions/${id}/chat${q}`);
     if (id !== openId) return;
-    if (!res.same) { chatRev = res.rev; renderChat(res); }
-    else { drawPending(id); renderLive(); }
+    if (res.same) { drawPending(id); renderLive(); }
+    else takeChat(res);
   } catch { /* the board shows connection errors */ }
   // Right after you send, look more often so the reply shows up quickly.
   chatTimer = setTimeout(pollChat, Date.now() < chatFastUntil ? 350 : 1500);
+}
+
+// takeChat merges a page or a delta into what the page holds, then draws.
+function takeChat(res) {
+  if (res.note && !(res.items || []).length) { chat.note = res.note; chat.gen = -1; renderChat(); return; }
+  if (res.gen !== chat.gen && res.mode !== "page") {
+    // A new conversation (after /clear), or the first look: start over.
+    chat.items = new Map();
+    for (const el of chat.els.values()) el.remove();
+    chat.els = new Map();
+  }
+  if (res.mode === "tail" || (res.mode !== "page" && res.gen !== chat.gen)) chat.start = res.start;
+  if (res.mode === "page") chat.start = Math.min(chat.start, res.start);
+  chat.gen = res.gen; chat.rev = res.rev; chat.base = res.base; chat.note = "";
+  for (const it of res.items || []) {
+    const had = chat.items.get(it.n);
+    if (had && had.full && it.out) it.full = had.full; // output already fetched
+    chat.items.set(it.n, it);
+  }
+  for (const n of [...chat.items.keys()]) if (n < chat.base) chat.items.delete(n); // no longer kept
+  renderChat();
+}
+
+// "Show earlier": the page before the oldest one shown, keeping your place.
+async function chatEarlier(btn) {
+  const id = openId, box = $("d-chat");
+  btn.disabled = true;
+  try {
+    const res = await api("GET", `/api/v1/sessions/${id}/chat?before=${chat.start}`);
+    if (id !== openId) return;
+    const h0 = box.scrollHeight, t0 = box.scrollTop;
+    takeChat(res);
+    box.scrollTop = t0 + (box.scrollHeight - h0);
+  } catch (e) { flash(e.message, true); btn.disabled = false; }
 }
 
 // Steps the agent takes between two messages (commands, edits, reads) are
 // one collapsed "Worked" line, so the conversation reads as messages.
 function chatUnits(items) {
   const out = [];
-  items.forEach((it, i) => {
+  items.forEach((it) => {
     const last = out[out.length - 1];
     if (it.kind === "tool") {
       if (last && last.kind === "work") { last.tools.push(it); return; }
-      out.push({ kind: "work", tools: [it], i });
+      out.push({ kind: "work", tools: [it], n: it.n });
       return;
     }
-    out.push(Object.assign({}, it, { i }));
+    // A turn's steps end when the reply (or anything else) comes.
+    if (last && last.kind === "work" && !last.until) last.until = it.at;
+    out.push(it);
   });
   return out;
 }
 
-// Only new or changed messages are drawn, so the conversation does not
-// flicker or lose its place, and open groups stay open.
-function renderChat(res) {
+// unitSig is what a drawn unit depends on: when it changes, the unit is drawn
+// again (cheap to work out, unlike comparing whole items).
+function unitSig(u, isLast) {
+  if (u.kind === "work") return "w" + u.tools.map((t) => t.n + (t.done ? "d" : "") + (t.error ? "e" : "") + (t.out ? "o" : "")).join(",") + (u.until || "") + (isLast ? "L" : "");
+  return u.kind + u.n + ":" + (u.text || "").length + (u.from || "") + (u.updates ? u.updates.length : 0) + (u.images || 0);
+}
+
+// Only new or changed turns are drawn, in place, so a long conversation stays
+// quick, keeps its place, and open steps stay open.
+function renderChat() {
   const box = $("d-chat");
-  const atBottom = box.scrollHeight - box.scrollTop - box.clientHeight < 80 || !box.childElementCount;
+  const atBottom = box.scrollHeight - box.scrollTop - box.clientHeight < 80 || !chat.els.size;
   const s = sessions.find((x) => x.id === openId);
-  const items = res.items || [];
   let headEl = $("c-head"), live = $("c-live");
   if (!headEl || !live) {
     box.replaceChildren();
-    chatSigs = [];
+    chat.els = new Map();
     headEl = h("div", { id: "c-head", class: "c-head" });
     live = h("div", { class: "c-live", id: "c-live" });
     box.append(headEl, live);
   }
+  const items = [...chat.items.values()].sort((a, b) => a.n - b.n);
   settlePending(openId, items);
   const units = chatUnits(items);
-  headEl.replaceChildren(...[res.more ? h("div", { class: "c-more" }, "Earlier messages are in the terminal history.") : null,
-    !units.length && !(pendingBy[openId] || []).length ? h("div", { class: "c-empty" }, res.note || "No messages yet.") : null].filter(Boolean));
-  const nodes = [...box.querySelectorAll(":scope > [data-i]")];
-  const firstDraw = chatSigs.length === 0;
+  const more = chat.start > chat.base;
+  headEl.replaceChildren(...[
+    more ? h("button", { class: "c-more", type: "button", onclick: (e) => chatEarlier(e.currentTarget) }, "Show earlier messages") : null,
+    !units.length && !(pendingBy[openId] || []).length ? h("div", { class: "c-empty" }, chat.note || "No messages yet.") : null].filter(Boolean));
+  const firstDraw = chat.els.size === 0;
   const anchor = box.querySelector(":scope > .c-pending") || live;
-  const sigs = units.map((u, n) => JSON.stringify(u) + (n === units.length - 1 ? "L" : ""));
-  units.forEach((u, n) => {
-    if (nodes[n] && chatSigs[n] === sigs[n]) return;
-    const open = new Set(nodes[n] ? [...nodes[n].querySelectorAll("details[open]"), ...(nodes[n].matches("details[open]") ? [nodes[n]] : [])].map((d) => d.dataset.k) : []);
-    const el = u.kind === "work" ? workGroup(u, s, open, n === units.length - 1) : chatItem(u, u.i, s, open);
-    el.dataset.i = n;
-    if (nodes[n]) nodes[n].replaceWith(el);
-    else {
-      if (!firstDraw) el.classList.add("c-in");
-      box.insertBefore(el, anchor);
+  const keep = new Set();
+  let prev = headEl;
+  units.forEach((u, i) => {
+    const key = (u.kind === "work" ? "w" : "m") + u.n, sig = unitSig(u, i === units.length - 1);
+    keep.add(key);
+    let el = chat.els.get(key);
+    if (!el || el.dataset.sig !== sig) {
+      const old = el;
+      const open = new Set(old ? [...old.querySelectorAll("details[open]"), ...(old.matches("details[open]") ? [old] : [])].map((d) => d.dataset.k) : []);
+      el = u.kind === "work" ? workGroup(u, s, open, i === units.length - 1) : chatItem(u, u.n, s, open);
+      el.dataset.sig = sig;
+      el.dataset.u = key;
+      if (old) old.replaceWith(el);
+      else if (!firstDraw) el.classList.add("c-in");
+      chat.els.set(key, el);
     }
+    if (prev.nextSibling !== el) box.insertBefore(el, prev.nextSibling === live || !prev.nextSibling ? anchor : prev.nextSibling);
+    prev = el;
   });
-  nodes.slice(units.length).forEach((x) => x.remove());
-  chatSigs = sigs;
+  for (const [k, el] of chat.els) if (!keep.has(k)) { el.remove(); chat.els.delete(k); }
   drawPending(openId);
   renderLive();
   if (atBottom) box.scrollTo({ top: box.scrollHeight, behavior: firstDraw ? "auto" : "smooth" });
 }
 
-// "Worked: ran 3 commands, edited 2 files" with each step inside.
+// A turn's steps as one folded row, as orchestrator.inc lays them out:
+// "Worked for 2m 10s · ran 3 commands, edited 2 files". Open it for each
+// step; open a step for its output, fetched only then.
 function workGroup(u, s, open, isLast) {
-  const k = "w" + u.i;
+  const k = "w" + u.n;
   const tools = u.tools;
   const running = tools.find((t) => !t.done);
   const failed = tools.filter((t) => t.error).length;
   const count = {};
   tools.forEach((t) => { const v = toolVerb(t.tool); count[v] = (count[v] || 0) + 1; });
   const parts = Object.entries(count).map(([v, n]) => v.replace("{n}", n).replace(/\{s\}/g, n === 1 ? "" : "s"));
+  const from = tools[0].at ? Date.parse(tools[0].at) : 0;
+  const to = u.until ? Date.parse(u.until) : tools[tools.length - 1].at ? Date.parse(tools[tools.length - 1].at) : 0;
+  const took = from && to > from ? span(to - from) : "";
   const summary = running && isLast
     ? [h("span", { class: "dot pulse", style: "background: var(--acct)" }), h("b", {}, toolName(running.tool)), running.input ? h("span", { class: "mono" }, running.input) : null]
-    : [h("span", { class: "dot", style: "background: var(--" + (failed ? "bad" : "ok") + ")" }), h("b", {}, "Worked"), h("span", { class: "mono" }, parts.join(", ") + (failed ? " · " + failed + " failed" : ""))];
+    : [h("span", { class: "dot", style: "background: var(--" + (failed ? "bad" : "ok") + ")" }), h("b", {}, took ? "Worked for " + took : "Worked"),
+      h("span", { class: "c-parts" }, parts.join(", ") + (failed ? " · " + failed + " failed" : ""))];
   const d = h("details", { class: "c-work", "data-k": k },
     h("summary", {}, ...summary.filter(Boolean)),
-    h("div", { class: "c-steps" }, ...tools.map((t, j) => {
-      const tk = k + "-" + j;
+    h("div", { class: "c-steps" }, ...tools.map((t) => {
+      const tk = "t" + t.n;
       const color = !t.done ? "mu" : t.error ? "bad" : "ok";
+      const out = h("pre", {}, t.full != null ? t.full : !t.done ? "Running…" : t.out ? "Loading…" : "(no output)");
       const st = h("details", { class: "c-tool" + (t.error ? " bad" : ""), "data-k": tk },
         h("summary", {}, h("span", { class: "dot", style: "background: var(--" + color + ")" }), h("b", {}, toolName(t.tool)), t.input ? h("span", { class: "mono" }, t.input) : null),
-        t.result ? h("pre", {}, t.result) : h("pre", {}, t.done ? "(no output)" : "Running…"));
-      if (open.has(tk)) st.open = true;
+        out);
+      const load = () => { if (st.open && t.out && t.full == null) toolOutput(t, out); };
+      st.addEventListener("toggle", load);
+      if (open.has(tk)) { st.open = true; load(); }
       return st;
     })));
   if (open.has(k)) d.open = true;
   return d;
+}
+
+// toolOutput fetches one step's output when its row is opened.
+async function toolOutput(t, pre) {
+  try {
+    const it = await api("GET", `/api/v1/sessions/${chat.for}/chat/item?n=${t.n}`);
+    t.full = it.result || "(no output)";
+    const kept = chat.items.get(t.n);
+    if (kept) kept.full = t.full;
+  } catch (e) { t.full = null; pre.textContent = "Could not load the output: " + e.message; return; }
+  pre.textContent = t.full;
+}
+
+// span: a duration in words, short ("45s", "2m 10s", "1h 5m").
+function span(ms) {
+  const s = Math.round(ms / 1000);
+  if (s < 60) return s + "s";
+  if (s < 3600) return Math.floor(s / 60) + "m" + (s % 60 ? " " + (s % 60) + "s" : "");
+  return Math.floor(s / 3600) + "h " + Math.floor((s % 3600) / 60) + "m";
+}
+
+// copyText puts text on the clipboard and says whether it could. It copies
+// straight from the click first: webviews such as WebKitGTK allow that, and
+// not after waiting on the async clipboard (which is why copy buttons could
+// fail there). With what ("Command"), it also says so in a note.
+async function copyText(text, what) {
+  const ok = await copyNow(text);
+  if (what) flash(ok ? what + " copied" : "Could not copy: select it and press Ctrl+C", !ok);
+  return ok;
+}
+async function copyNow(text) {
+  // Copy straight from the click first (webviews such as WebKitGTK allow it
+  // there, not after waiting), then the async clipboard.
+  const ta = h("textarea", { style: "position: fixed; top: 0; left: 0; opacity: 0" });
+  ta.value = text;
+  document.body.append(ta);
+  ta.focus();
+  ta.select();
+  let ok = false;
+  try { ok = document.execCommand("copy"); } catch { /* not allowed */ }
+  ta.remove();
+  if (ok) return true;
+  try { await navigator.clipboard.writeText(text); return true; } catch { return false; }
 }
 
 function toolVerb(t) {
@@ -1754,7 +1888,9 @@ function renderLive() {
 function chatItem(it, i, s, open) {
   const when = it.at ? h("time", {}, clock(it.at)) : null;
   if (it.kind === "assistant") {
-    return h("div", { class: "c-msg c-assistant" }, h("div", { class: "c-who" }, s ? s.name : "Claude", when), h("div", { class: "c-body" }, md(it.text)));
+    const copy = h("button", { class: "c-copy", type: "button", title: "Copy this reply", "aria-label": "Copy this reply" }, "Copy");
+    copy.addEventListener("click", async () => { copy.textContent = (await copyText(it.text)) ? "Copied" : "Could not copy"; setTimeout(() => { copy.textContent = "Copy"; }, 1500); });
+    return h("div", { class: "c-msg c-assistant" }, h("div", { class: "c-who" }, s ? s.name : "Claude", when, copy), h("div", { class: "c-body" }, md(it.text)));
   }
   if (it.kind === "user" && it.updates && it.updates.length) {
     // What Orbyte told Core about the crew: one collapsed line, not a message.
@@ -3179,21 +3315,6 @@ function showPicture(url, alt) {
   h("img", { src: url, alt: alt || "Picture" }));
   document.body.append(box);
   box.querySelector(".lb-close").focus();
-}
-
-// copyText puts text on the clipboard, with a fallback for windows where
-// the async clipboard is not allowed.
-async function copyText(text, what) {
-  try {
-    await navigator.clipboard.writeText(text);
-  } catch {
-    const t = h("textarea", { style: "position:fixed;opacity:0" });
-    t.value = text;
-    document.body.append(t);
-    t.select();
-    try { document.execCommand("copy"); } finally { t.remove(); }
-  }
-  flash((what || "Text") + " copied");
 }
 
 function closePicture() {

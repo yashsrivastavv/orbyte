@@ -1,6 +1,7 @@
 package chatlog
 
 import (
+	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
@@ -127,5 +128,61 @@ func TestPastedContentIsUnwrapped(t *testing.T) {
 	items, _, _ := l.Snapshot(0)
 	if len(items) != 1 || strings.Contains(items[0].Text, "pasted_content") || !strings.HasPrefix(items[0].Text, "<crew-updates>") {
 		t.Fatalf("%+v", items)
+	}
+}
+
+// Readers page back through a long conversation and then ask only for what
+// changed: new items, and a tool whose output came in. Pages and deltas
+// leave tool output out; Get has it.
+func TestPagesAndDeltas(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "s.jsonl")
+	var b strings.Builder
+	for i := 0; i < 30; i++ {
+		fmt.Fprintf(&b, `{"type":"user","timestamp":"2026-11-28T10:00:00Z","message":{"role":"user","content":"message %d"}}`+"\n", i)
+	}
+	os.WriteFile(path, []byte(b.String()), 0o600)
+	var l Log
+	if err := l.Update(path); err != nil {
+		t.Fatal(err)
+	}
+	tail := l.Page(-1, 10)
+	if len(tail.Items) != 10 || tail.Start != 20 || tail.Items[0].N != 20 || tail.Items[9].Text != "message 29" {
+		t.Fatalf("tail: start %d, %d items, first %+v", tail.Start, len(tail.Items), tail.Items[0])
+	}
+	prev := l.Page(tail.Start, 10)
+	if prev.Start != 10 || prev.Items[0].Text != "message 10" || len(prev.Items) != 10 {
+		t.Fatalf("earlier page: %+v", prev.Start)
+	}
+	if first := l.Page(5, 10); first.Start != 0 || len(first.Items) != 5 {
+		t.Fatalf("first page: %d %d", first.Start, len(first.Items))
+	}
+	if d := l.Since(tail.Rev); len(d.Items) != 0 {
+		t.Fatalf("nothing changed, got %d", len(d.Items))
+	}
+	// A tool call, then its result in the next read.
+	f, _ := os.OpenFile(path, os.O_APPEND|os.O_WRONLY, 0)
+	f.WriteString(`{"type":"assistant","timestamp":"2026-11-28T10:00:01Z","message":{"id":"m1","role":"assistant","content":[{"type":"tool_use","id":"t1","name":"Bash","input":{"command":"go test"}}]}}` + "\n")
+	l.Update(path)
+	d1 := l.Since(tail.Rev)
+	if len(d1.Items) != 1 || d1.Items[0].N != 30 || d1.Items[0].Done {
+		t.Fatalf("new tool: %+v", d1.Items)
+	}
+	f.WriteString(`{"type":"user","timestamp":"2026-11-28T10:00:02Z","message":{"role":"user","content":[{"type":"tool_result","tool_use_id":"t1","content":"ok  all passed"}]}}` + "\n")
+	f.Close()
+	l.Update(path)
+	d2 := l.Since(d1.Rev)
+	if len(d2.Items) != 1 || d2.Items[0].N != 30 || !d2.Items[0].Done || d2.Items[0].Result != "" || !d2.Items[0].Out {
+		t.Fatalf("tool result: %+v", d2.Items)
+	}
+	if it, ok := l.Get(30); !ok || it.Result != "ok  all passed" {
+		t.Fatalf("get: %+v %v", it, ok)
+	}
+	// A new conversation (another file) starts over with a new generation.
+	other := filepath.Join(filepath.Dir(path), "o.jsonl")
+	os.WriteFile(other, []byte(`{"type":"user","message":{"content":"fresh"}}`+"\n"), 0o600)
+	g := l.Gen()
+	l.Update(other)
+	if l.Gen() == g || l.Page(-1, 10).Items[0].N != 0 {
+		t.Fatal("a new conversation should start over")
 	}
 }

@@ -542,7 +542,7 @@ func runHistory(ctx context.Context, c client.Client, args []string) error {
 	if len(pos) != 1 {
 		return usageError{"usage: orbyte history <name|id> [--last N]"}
 	}
-	res, err := c.Chat(ctx, pos[0], 0)
+	res, err := c.Chat(ctx, pos[0], -1, -1)
 	if err != nil {
 		return err
 	}
@@ -554,7 +554,7 @@ func runHistory(ctx context.Context, c client.Client, args []string) error {
 	if *last > 0 && len(items) > *last {
 		items = items[len(items)-*last:]
 		fmt.Printf("(last %d entries; --last 0 for all)\n\n", *last)
-	} else if res.More {
+	} else if res.Start > res.Base {
 		fmt.Print("(older entries are not kept here)\n\n")
 	}
 	name := pos[0]

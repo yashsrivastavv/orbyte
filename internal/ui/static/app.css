@@ -952,3 +952,13 @@ html.no-motion *, html.no-motion *::before, html.no-motion *::after { animation:
 .tt-l1 { width: 70%; } .tt-l2 { width: 45%; opacity: .4; }
 .tt-acc { display: block; width: 30%; height: 6px; border-radius: 3px; margin-top: auto; }
 .tt-name { font-size: 12px; padding: 0 2px 2px; }
+
+/* Chat: "Show earlier", the turn's folded row, copy on replies. */
+.c-more { display: block; margin: 4px auto 14px; padding: 5px 12px; border: 1px solid var(--line2); border-radius: 999px; background: none; color: var(--tx2); font: inherit; font-size: 12px; cursor: pointer; }
+.c-more:hover { color: var(--tx); border-color: var(--mu); }
+.c-more:disabled { opacity: .5; cursor: default; }
+.c-work > summary .c-parts { color: var(--mu); font-size: 12px; }
+.c-assistant .c-who { display: flex; align-items: center; gap: 8px; }
+.c-copy { margin-left: auto; padding: 2px 8px; border: 1px solid transparent; border-radius: 6px; background: none; color: var(--mu); font: inherit; font-size: 11px; cursor: pointer; opacity: 0; transition: opacity .15s; }
+.c-assistant:hover .c-copy, .c-copy:focus-visible { opacity: 1; border-color: var(--line2); }
+.c-copy:hover { color: var(--tx); }
