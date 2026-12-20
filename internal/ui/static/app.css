@@ -171,7 +171,7 @@ html.glass .sbar { background: var(--glass); backdrop-filter: blur(24px) saturat
 
 /* mission page */
 .mission { flex: 999 1 560px; min-width: 0; }
-.m-page { max-width: 1320px; padding: 22px 28px 40px; display: flex; flex-direction: column; gap: 20px; }
+.m-page { max-width: 1760px; padding: 22px 28px 40px; display: flex; flex-direction: column; gap: 20px; }
 .crumbs { display: flex; gap: 6px; font-size: 12px; color: var(--mu); }
 .crumbs .mono { color: var(--tx2); }
 .crumb-link { background: none; border: 0; padding: 0; color: var(--mu); cursor: pointer; font-size: 12px; }
@@ -203,6 +203,13 @@ html.glass .sbar { background: var(--glass); backdrop-filter: blur(24px) saturat
 .callout { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; padding: 12px 14px; border: 1px solid var(--line2); background: var(--hl); border-radius: 10px; }
 .callout .why { flex: 1 1 320px; overflow-wrap: anywhere; }
 .callout .hint { flex-basis: 100%; font-size: 12px; color: var(--tx2); }
+/* What the agent needs from you sits just above where you type, so the
+   page does not jump and the conversation keeps its size. */
+.callout.dock { border-radius: 0; border-width: 1px 0 0; border-color: var(--acct); padding: 10px 14px; box-shadow: inset 3px 0 0 var(--acct); animation: dock-in .18s ease-out; }
+@keyframes dock-in { from { opacity: 0; transform: translateY(6px); } }
+@media (prefers-reduced-motion: reduce) { .callout.dock { animation: none; } }
+.m-cols.wide .hist-panel { display: none; }
+#d-wide[aria-pressed="true"] { color: var(--acct); }
 .strip { border-radius: 10px; padding: 10px 14px; font-size: 12.5px; background: var(--bads); color: var(--bad); }
 .strip.held { background: var(--hl); color: var(--tx2); }
 
@@ -231,18 +238,19 @@ html.glass .sbar { background: var(--glass); backdrop-filter: blur(24px) saturat
 .term-panel { flex: 999 1 520px; display: flex; flex-direction: column; overflow: hidden; }
 .panel-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding: 10px 14px; border-bottom: 1px solid var(--line); }
 .stats { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); border-bottom: 1px solid var(--line); }
-.stat { display: flex; flex-direction: column; gap: 4px; padding: 11px 16px; border-right: 1px solid var(--line); min-width: 0; }
+.stat { display: flex; flex-direction: column; gap: 2px; padding: 7px 16px; border-right: 1px solid var(--line); min-width: 0; }
 .stat:last-child { border-right: 0; }
-.stat b { font: 500 16px "Geist Mono", monospace; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.stat b { font: 500 14px "Geist Mono", monospace; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .term { margin: 0; padding: 14px 16px; background: var(--term); font: 12.5px/1.7 "Geist Mono", monospace; color: var(--tx2); white-space: pre-wrap; overflow-wrap: anywhere;
   min-height: 300px; max-height: 58vh; overflow-y: auto; flex: 1; }
 .term .t-claude { color: var(--tx); } .term .t-ok { color: var(--ok); } .term .t-bad { color: var(--bad); } .term .t-dim { color: var(--mu); } .term .t-you { color: var(--tx2); }
 /* Chat view: the agent's Claude Code conversation as messages. */
-.chat { background: var(--term); min-height: 300px; max-height: 58vh; overflow-y: auto; flex: 1; padding: 18px 20px 8px;
+/* The conversation reads in a centred column however wide the panel is. */
+.chat { background: var(--term); min-height: 300px; max-height: 58vh; overflow-y: auto; flex: 1; padding: 18px max(20px, calc((100% - 900px) / 2)) 8px;
   display: flex; flex-direction: column; gap: 14px; font-size: 13.5px; line-height: 1.6; }
 .chat .c-empty { color: var(--mu); margin: auto; text-align: center; max-width: 360px; }
 .chat .c-more { color: var(--mu); font-size: 12px; text-align: center; }
-.chat .c-msg { display: flex; flex-direction: column; gap: 4px; max-width: 760px; min-width: 0; }
+.chat .c-msg { display: flex; flex-direction: column; gap: 4px; max-width: 900px; min-width: 0; }
 .chat .c-who { font-size: 11.5px; color: var(--mu); font-weight: 500; display: flex; gap: 6px; align-items: baseline; }
 .chat .c-who time { font-weight: 400; }
 .chat .c-user { align-self: flex-end; align-items: flex-end; max-width: min(620px, 85%); }
@@ -277,7 +285,7 @@ html.glass .sbar { background: var(--glass); backdrop-filter: blur(24px) saturat
 .chat .c-body pre { margin: 0 0 8px; padding: 10px 12px; background: var(--bg); border: 1px solid var(--line); border-radius: 8px; overflow-x: auto;
   font: 12px/1.55 "Geist Mono", monospace; white-space: pre; }
 .chat .c-body pre code { border: 0; padding: 0; background: none; }
-.chat .c-tool { font-size: 12.5px; max-width: 760px; }
+.chat .c-tool { font-size: 12.5px; max-width: 900px; }
 .chat .c-tool summary { display: flex; align-items: baseline; gap: 8px; cursor: pointer; list-style: none; color: var(--tx2); min-width: 0; }
 .chat .c-tool summary::-webkit-details-marker { display: none; }
 .chat .c-tool summary .dot { flex: none; transform: translateY(-1px); }
@@ -497,10 +505,11 @@ html.glass .side .agent-badge, html.glass .side .av { box-shadow: none; }
   .mission { height: var(--apph); overflow: hidden; }
   .m-page { height: 100%; box-sizing: border-box; padding-bottom: 20px; }
   .crumbs, .m-head, .callout, .strip, .pipeline { flex: none; }
+  .callout.dock { max-height: 40%; overflow-y: auto; }
   .m-cols { flex: 1 1 auto; min-height: 0; flex-wrap: nowrap; }
   .term-panel { flex: 1 1 auto; min-width: 0; }
   .term, .chat { min-height: 0; max-height: none; }
-  .hist-panel { flex: 0 1 380px; min-width: 280px; overflow: hidden; }
+  .hist-panel { flex: 0 0 300px; min-width: 0; overflow: hidden; }
   .timeline { flex: 1 1 auto; min-height: 0; max-height: none; }
 
   .settings-page { height: var(--apph); overflow-y: auto; overscroll-behavior: contain; }

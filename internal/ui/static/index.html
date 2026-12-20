@@ -123,7 +123,6 @@
         </details>
       </div>
     </header>
-    <div class="callout" id="d-needs" hidden aria-live="polite"></div>
     <div class="strip" id="d-watch" hidden role="status"></div>
     <ol class="pipeline" id="d-pipe" aria-label="Pipeline"></ol>
     <div class="m-cols">
@@ -135,10 +134,14 @@
             <button type="button" class="seg" id="v-chat" aria-pressed="false" title="The same conversation as messages, like the Claude app">Chat</button>
           </div>
           <span class="meta push" id="d-term-meta"></span>
+          <button type="button" class="icon-btn" id="d-wide" aria-pressed="false" title="Hide Hand-offs to give the conversation the whole width" aria-label="Wide view">
+            <svg viewBox="0 0 16 16" width="15" height="15" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.4"><rect x="1.5" y="2.5" width="13" height="11" rx="2"/><path d="M10.5 2.5v11"/></svg>
+          </button>
         </div>
         <div class="stats" id="d-tiles"></div>
         <pre class="term" id="d-term"></pre>
         <div class="chat" id="d-chat" hidden aria-live="polite"></div>
+        <div class="callout dock" id="d-needs" hidden aria-live="polite"></div>
         <div class="keys" id="d-keys" hidden></div>
         <div class="draft" id="d-draft" hidden></div>
         <form class="prompt" id="d-send">

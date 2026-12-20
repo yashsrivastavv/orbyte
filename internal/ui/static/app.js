@@ -1391,11 +1391,13 @@ function fillDrawer() {
            h("a", { class: "btn btn-p", href: s.pr.url, target: "_blank", rel: "noopener" }, "Open " + prLabel(s.pr))]
         : need.signoff
           ? [h("button", { class: "btn btn-p", type: "button", onclick: () => signOffDialog(s.id) }, "Review changes")]
+        : need.signedOut
+          ? [signInBtn(s)]
         : need.asking
           ? askingBtns(s, need.asking)
           : need.permission
           ? permissionBtns(s)
-          : [h("button", { class: "btn btn-p", type: "button", onclick: () => $("d-msg").focus() }, "Answer below")]),
+          : [h("button", { class: "btn btn-p", type: "button", onclick: () => $("d-msg").focus() }, "Answer")]),
       need.asking ? h("span", { class: "hint" }, "Claude Code asks this before " + s.name + " can start. Each button presses that option's number in its terminal.")
         : need.permission ? h("span", { class: "hint" }, s.menu ? s.menu.question + " These are the options on " + s.name + "'s screen." : "The full request is in the terminal.") : null);
   }
@@ -3291,6 +3293,22 @@ document.addEventListener("click", (e) => {
 });
 $("v-term").addEventListener("click", () => setView("terminal"));
 $("v-chat").addEventListener("click", () => setView("chat"));
+// Wide view: Hand-offs hidden, the conversation gets the whole width.
+function setWide(on) {
+  store.set("orbyte.wide", on ? "1" : "");
+  document.querySelector(".m-cols").classList.toggle("wide", on);
+  $("d-wide").setAttribute("aria-pressed", String(on));
+  $("d-wide").title = on ? "Show Hand-offs beside the conversation" : "Hide Hand-offs to give the conversation the whole width";
+}
+setWide(store.get("orbyte.wide", "") === "1");
+// When the bar above the composer comes or goes, the conversation and the
+// terminal stay pinned to their newest line if that is where you were.
+for (const box of [$("d-chat"), $("d-term")]) {
+  let pinned = true;
+  box.addEventListener("scroll", () => { pinned = box.scrollHeight - box.scrollTop - box.clientHeight < 80; }, { passive: true });
+  if (window.ResizeObserver) new ResizeObserver(() => { if (pinned) box.scrollTop = box.scrollHeight; }).observe(box);
+}
+$("d-wide").addEventListener("click", () => setWide($("d-wide").getAttribute("aria-pressed") !== "true"));
 
 // ----- The message box: Enter sends, Shift+Enter adds a line, pictures can
 // be pasted, dropped or attached, and Tab / Shift+Tab reach the agent.
