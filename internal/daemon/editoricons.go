@@ -25,7 +25,7 @@ var linuxDesktopIDs = map[string][]string{
 	"files":       {"org.gnome.Nautilus", "nautilus", "org.kde.dolphin", "thunar", "nemo", "pcmanfm", "caja"},
 	"vscode":      {"code", "code_code", "com.visualstudio.code", "code-insiders", "codium", "com.vscodium.codium"},
 	"cursor":      {"cursor", "cursor-url-handler"},
-	"intellij":    {"jetbrains-idea", "jetbrains-idea-ce", "intellij-idea-ultimate_intellij-idea-ultimate", "intellij-idea-community_intellij-idea-community", "jetbrains-idea*", "com.jetbrains.IntelliJ-IDEA-Ultimate", "com.jetbrains.IntelliJ-IDEA-Community"},
+	"intellij":    {"jetbrains-idea", "jetbrains-idea-ce", "intellij-idea-ultimate_intellij-idea-ultimate", "intellij-idea-community_intellij-idea-community", "jetbrains-idea*", "com.jetbrains.IntelliJ-IDEA-Ultimate", "com.jetbrains.IntelliJ-IDEA-Community", "intellij-idea*", "idea*"},
 	"antigravity": {"antigravity", "google-antigravity"},
 	"windsurf":    {"windsurf"},
 	"zed":         {"dev.zed.Zed", "zed"},

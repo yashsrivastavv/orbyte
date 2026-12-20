@@ -10,6 +10,7 @@ import (
 	"runtime"
 	"strings"
 	"syscall"
+	"time"
 
 	"github.com/yashsrivastavv/orbyte/internal/domain"
 )
@@ -24,6 +25,9 @@ type editor struct {
 	ID, Label string
 	CLIs      []string // command names, first found wins
 	MacApps   []string // app bundle names in /Applications or ~/Applications
+	// LinuxGlobs are launchers outside PATH (JetBrains Toolbox apps,
+	// unpacked tarballs), ~ for the home folder; the newest match wins.
+	LinuxGlobs []string
 }
 
 // The menu shows them in this order, the last one used first.
@@ -34,7 +38,14 @@ var editors = []editor{
 		MacApps: []string{"Visual Studio Code", "Visual Studio Code - Insiders", "VSCodium"}},
 	{ID: "cursor", Label: "Cursor", CLIs: []string{"cursor"}, MacApps: []string{"Cursor"}},
 	{ID: "intellij", Label: "IntelliJ IDEA", CLIs: []string{"idea", "intellij-idea-ultimate", "intellij-idea-community", "idea.sh"},
-		MacApps: []string{"IntelliJ IDEA", "IntelliJ IDEA Ultimate", "IntelliJ IDEA CE", "IntelliJ IDEA Community Edition"}},
+		MacApps: []string{"IntelliJ IDEA", "IntelliJ IDEA Ultimate", "IntelliJ IDEA CE", "IntelliJ IDEA Community Edition"},
+		// Toolbox 2 makes no shell scripts unless asked; JetBrains' tarball
+		// unpacks to idea-IU-<build> or idea-IC-<build>, usually in /opt or ~.
+		LinuxGlobs: []string{"~/.local/share/JetBrains/Toolbox/apps/intellij-idea*/bin/idea", "~/.local/share/JetBrains/Toolbox/apps/intellij-idea*/bin/idea.sh",
+			"~/.local/share/JetBrains/Toolbox/apps/IDEA-*/*/*/bin/idea.sh", "~/.local/share/JetBrains/Toolbox/apps/idea*/bin/idea.sh",
+			"/opt/idea*/bin/idea", "/opt/idea*/bin/idea.sh", "/opt/intellij*/bin/idea.sh", "/opt/jetbrains/idea*/bin/idea.sh",
+			"/usr/local/idea*/bin/idea.sh", "/usr/share/idea*/bin/idea.sh", "~/idea*/bin/idea.sh", "~/Applications/idea*/bin/idea.sh",
+			"~/.local/share/flatpak/exports/bin/com.jetbrains.IntelliJ-IDEA-*", "/var/lib/flatpak/exports/bin/com.jetbrains.IntelliJ-IDEA-*"}},
 	{ID: "antigravity", Label: "Antigravity", CLIs: []string{"antigravity"}, MacApps: []string{"Antigravity"}},
 	{ID: "windsurf", Label: "Windsurf", CLIs: []string{"windsurf"}, MacApps: []string{"Windsurf"}},
 	{ID: "zed", Label: "Zed", CLIs: []string{"zed", "zeditor"}, MacApps: []string{"Zed"}},
@@ -70,7 +81,7 @@ func fileManagerLabel() string {
 // extraBinDirs are where editors put their command when PATH may not say so.
 func extraBinDirs() []string {
 	home, _ := os.UserHomeDir()
-	dirs := []string{"/usr/local/bin", "/opt/homebrew/bin", "/usr/bin", "/snap/bin", "/var/lib/flatpak/exports/bin",
+	dirs := []string{"/usr/local/bin", "/opt/homebrew/bin", "/usr/bin", "/snap/bin", "/var/lib/flatpak/exports/bin", filepath.Join(home, ".local/share/flatpak/exports/bin"),
 		filepath.Join(home, ".local/bin"),
 		filepath.Join(home, ".local/share/JetBrains/Toolbox/scripts"),
 		filepath.Join(home, "Library/Application Support/JetBrains/Toolbox/scripts"),
@@ -149,7 +160,101 @@ func (e editor) command(dir string) *exec.Cmd {
 	if p := findCLI(e.CLIs); p != "" {
 		return exec.Command(p, dir)
 	}
+	if runtime.GOOS == "linux" {
+		if p := findGlob(e.LinuxGlobs); p != "" {
+			return exec.Command(p, dir)
+		}
+		// Last, the launcher its menu entry runs, wherever it was installed.
+		if argv := desktopExec(linuxDesktopIDs[e.ID]); argv != nil {
+			return exec.Command(argv[0], append(argv[1:], dir)...)
+		}
+	}
 	return nil
+}
+
+// findGlob is the newest executable matching any of the patterns.
+func findGlob(globs []string) string {
+	home, _ := os.UserHomeDir()
+	best, bestAt := "", time.Time{}
+	for _, g := range globs {
+		if strings.HasPrefix(g, "~/") {
+			g = filepath.Join(home, g[2:])
+		}
+		ms, _ := filepath.Glob(g)
+		for _, m := range ms {
+			fi, err := os.Stat(m)
+			if err != nil || fi.IsDir() || fi.Mode()&0o111 == 0 {
+				continue
+			}
+			if best == "" || fi.ModTime().After(bestAt) {
+				best, bestAt = m, fi.ModTime()
+			}
+		}
+		if best != "" {
+			return best // patterns are in order of preference
+		}
+	}
+	return ""
+}
+
+// desktopExec is the command of the first of these .desktop entries whose
+// program exists, without its %f/%U field codes.
+func desktopExec(ids []string) []string {
+	for _, id := range ids {
+		for _, d := range xdgDataDirs() {
+			files, _ := filepath.Glob(filepath.Join(d, "applications", id+".desktop"))
+			for _, f := range files {
+				argv := splitExec(readDesktopKey(f, "Exec"))
+				if len(argv) == 0 {
+					continue
+				}
+				prog := argv[0]
+				if !filepath.IsAbs(prog) {
+					if prog = findCLI([]string{prog}); prog == "" {
+						continue
+					}
+				} else if fi, err := os.Stat(prog); err != nil || fi.IsDir() {
+					continue
+				}
+				argv[0] = prog
+				return argv
+			}
+		}
+	}
+	return nil
+}
+
+// splitExec splits a desktop Exec line into words, honouring double quotes
+// and dropping field codes such as %f and %U.
+func splitExec(line string) []string {
+	var out []string
+	var cur strings.Builder
+	in, had := false, false
+	for _, r := range line {
+		switch {
+		case r == '"':
+			in, had = !in, true
+		case (r == ' ' || r == '\t') && !in:
+			if had || cur.Len() > 0 {
+				out = append(out, cur.String())
+			}
+			cur.Reset()
+			had = false
+		default:
+			cur.WriteRune(r)
+		}
+	}
+	if had || cur.Len() > 0 {
+		out = append(out, cur.String())
+	}
+	words := out[:0]
+	for _, w := range out {
+		if len(w) == 2 && w[0] == '%' {
+			continue
+		}
+		words = append(words, w)
+	}
+	return words
 }
 
 // EditorInfo is one editor found on this computer.
