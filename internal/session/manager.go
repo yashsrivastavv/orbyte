@@ -9,6 +9,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/yashsrivastavv/orbyte/internal/agent/claudecode"
@@ -535,6 +536,14 @@ func (m Manager) SendLogged(ctx context.Context, ref, from, text, logged string)
 	if strings.TrimSpace(text) == "" {
 		return s, errors.New("message is empty")
 	}
+	if s.Activity == domain.ActivityStarting {
+		// Typed before its box is up, a message is lost.
+		if w, ok := m.Runtime.(interface {
+			WaitReady(ctx context.Context, name string, d time.Duration)
+		}); ok {
+			w.WaitReady(ctx, s.Runtime, 20*time.Second)
+		}
+	}
 	if menu := m.menuInTheWay(ctx, s); menu != nil {
 		// Enter would pick the menu's highlighted option instead of sending.
 		_, _ = m.Lifecycle.SetMenu(ctx, s.ID, menu)
@@ -545,6 +554,10 @@ func (m Manager) SendLogged(ctx context.Context, ref, from, text, logged string)
 		return s, fmt.Errorf("%w: %s's message box already has text typed in it, not sent: “%s”. Send or clear it in the terminal first, so your message is not joined onto it", ErrDraft, s.Name, clip(draft, 80))
 	}
 	if err := m.Runtime.Send(ctx, s.Runtime, text); err != nil {
+		if errors.Is(err, tmux.ErrNotTaken) {
+			stuck.Store(s.ID, text)
+			return s, fmt.Errorf("%w: %s did not take your message: it is still in its message box. Open its terminal and press Enter there", ErrDraft, s.Name)
+		}
 		return s, err
 	}
 	if from == "" {
@@ -899,6 +912,13 @@ func (m Manager) SuggestedDraft(ctx context.Context, ref string) bool {
 	if err != nil || s.Terminated || s.Runtime == "" {
 		return false
 	}
+	if t, ok := stuck.Load(s.ID); ok {
+		// A message Orbyte typed that Enter did not send: real, not a suggestion.
+		if screen, err := m.Runtime.Screen(ctx, s.Runtime); err == nil && tmux.StillInComposer(screen, t.(string)) {
+			return false
+		}
+		stuck.Delete(s.ID)
+	}
 	if in, ok := m.Runtime.(interface {
 		LastInput(ctx context.Context, name string) (time.Time, error)
 	}); ok {
@@ -915,6 +935,9 @@ func (m Manager) SuggestedDraft(ctx context.Context, ref string) bool {
 	styled, err := st.StyledScreen(ctx, s.Runtime)
 	return err == nil && tmux.SuggestedDraft(styled)
 }
+
+// stuck holds, per agent, a message Orbyte typed that is still in its box.
+var stuck sync.Map
 
 // typedWithin is how recent a key press in an attached terminal must be for
 // text in the box to count as typed by someone.

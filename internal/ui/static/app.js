@@ -1875,14 +1875,16 @@ function drawPending(id) {
   tray.hidden = !list.length;
   if (!list.length) { tray.replaceChildren(); return; }
   const busy = s && (s.status === "working" || s.status === "starting");
+  const name = s ? s.name : "The agent";
+  const late = !busy && list.some((p) => Date.now() - p.at > 10000);
+  // Queued only when the agent is busy; otherwise it is on its way, and if
+  // it has not shown up after a while, say so and offer the terminal.
   tray.replaceChildren(
-    h("div", { class: "q-head" }, h("b", {}, list.length === 1 ? "Queued" : list.length + " queued"),
-      h("span", {}, busy ? (s ? s.name : "The agent") + " reads " + (list.length === 1 ? "it" : "them") + " when its current step ends" : "Delivering…")),
-    ...list.map((p) => {
-      const age = Date.now() - p.at;
-      const note = age < 2500 ? "Sending…" : !busy && age > 20000 ? "Not in the conversation yet: check the terminal" : "";
-      return h("div", { class: "q-msg" }, h("span", { class: "q-text" }, normText(p.text) || "(picture)"), note ? h("span", { class: "q-note" }, note) : null);
-    }));
+    h("div", { class: "q-head" }, h("b", {}, busy ? (list.length === 1 ? "Queued" : list.length + " queued") : late ? "Not read yet" : "Sending"),
+      h("span", {}, busy ? name + " reads " + (list.length === 1 ? "it" : "them") + " when its current step ends"
+        : late ? name + " has not shown " + (list.length === 1 ? "this" : "these") + " in its conversation yet." : "to " + name + "…"),
+      late ? h("button", { class: "linkish", type: "button", onclick: () => setView("terminal") }, "Open its terminal") : null),
+    ...list.map((p) => h("div", { class: "q-msg" }, h("span", { class: "q-text" }, normText(p.text) || "(picture)"))));
 }
 
 // Pictures sent with a message: thumbnails for the ones Orbyte saved.
@@ -1929,6 +1931,16 @@ function chatItem(it, i, s, open) {
     if (!it.text) return d;
     return h("div", { class: "c-pair" }, d, chatItem(Object.assign({}, it, { updates: null }), i, s, open));
   }
+  if (it.kind === "user" && isSetup(it, s)) {
+    // The instructions Orbyte starts Core with: one folded line, as Claude
+    // keeps its own instructions out of the conversation.
+    const k = "s" + i;
+    const d = h("details", { class: "c-setup", "data-k": k },
+      h("summary", {}, h("span", { class: "dot", style: "background: var(--acct)" }), "Orbyte set " + (s ? s.name : "the agent") + " up with its instructions", when),
+      h("div", { class: "c-body" }, md(it.text)));
+    if (open.has(k)) d.open = true;
+    return d;
+  }
   if (it.kind === "user") {
     const from = it.from || "You";
     const kind = from === "You" ? "" : isOrbyte(from) || /^Plan /.test(from) ? " c-from-orbyte" : " c-from-agent";
@@ -1956,6 +1968,11 @@ function chatItem(it, i, s, open) {
     return d;
   }
   return h("div", { class: "c-note" + (it.error ? " bad" : "") }, it.text);
+}
+
+// isSetup: the role instructions Orbyte gives Core when it starts it.
+function isSetup(it, s) {
+  return /Reply "Ready\." now and wait for the user's first instruction\.\s*$/.test(it.text || "");
 }
 
 function toolName(t) {
@@ -3552,7 +3569,11 @@ $("d-send").addEventListener("submit", async (e) => {
     if (view === "chat") pollChat();
   } catch (err) {
     if (pending) pending.remove();
-    if (!input.value) { input.value = text; growMsg(); }
+    // Not taken: it is still in the agent's box (Send it, above, sends it),
+    // so it is not put back here to be sent twice.
+    const inTheirBox = /did not take your message/.test(err.message);
+    if (!input.value && !inTheirBox) { input.value = text; growMsg(); }
+    if (inTheirBox) pollScreen();
     images = sentImages; drawImages();
     if (err.data && err.data.session) { upsertSession(err.data.session); fillDrawer(); render(); }
     flash(err.message, true);

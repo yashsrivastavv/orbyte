@@ -214,12 +214,13 @@ func senders(items []chatlog.Item, x domain.Session) {
 			it.Updates, it.Text = SplitCrewUpdates(it.Text)
 		}
 		switch {
-		case it.Task:
-			it.From = startedBy
 		case live:
 			it.From = "Orbyte"
 		case byText[key] != "":
+			// Orbyte's record of who sent these words wins over guessing.
 			it.From = byText[key]
+		case it.Task:
+			it.From = startedBy
 		default:
 			// Not sent through Orbyte: typed in the agent's own terminal.
 			it.From = "Terminal"

@@ -139,7 +139,27 @@ func (r Runtime) Send(ctx context.Context, name, text string) error {
 			return nil
 		}
 	}
-	return nil
+	return ErrNotTaken
+}
+
+// ErrNotTaken means the message was typed but is still in the agent's box:
+// Enter did not send it.
+var ErrNotTaken = errors.New("the message is still in the agent's box: it did not take it")
+
+// WaitReady waits, up to d, until the agent's message box is on screen, so
+// a message typed while it is still starting is not lost.
+func (r Runtime) WaitReady(ctx context.Context, name string, d time.Duration) {
+	end := time.Now().Add(d)
+	for time.Now().Before(end) {
+		if screen, err := r.Screen(ctx, name); err == nil {
+			if _, ok := Composer(screen); ok {
+				return
+			}
+		}
+		if sleep(ctx, 300*time.Millisecond) != nil {
+			return
+		}
+	}
 }
 
 // Keys presses one of a small set of keys, used to answer Claude Code's

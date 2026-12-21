@@ -969,7 +969,7 @@ html.no-motion *, html.no-motion *::before, html.no-motion *::after { animation:
 .c-copy:hover { color: var(--tx); }
 
 /* ----- Chat, laid out like Claude ----- */
-.chat { gap: 22px; }
+.chat { gap: 16px; }
 .chat .c-msg { gap: 6px; }
 .chat .c-assistant { width: 100%; line-height: 1.6; font-size: 14px; }
 .chat .c-assistant .c-body p { white-space: normal; margin-bottom: 12px; }
@@ -1038,3 +1038,11 @@ html.no-motion *, html.no-motion *::before, html.no-motion *::after { animation:
 .prompt-images { max-width: 900px; width: 100%; margin: 0 auto; padding-left: 2px; }
 .prompt .mode-chip { margin-left: 2px; }
 @media (max-width: 640px) { .pb-keys { display: none; } }
+.chat .c-setup { align-self: stretch; font-size: 12.5px; color: var(--mu); }
+.chat .c-setup summary { cursor: pointer; list-style: none; display: flex; align-items: center; gap: 8px; }
+.chat .c-setup summary::-webkit-details-marker { display: none; }
+.chat .c-setup summary::after { content: "›"; transition: transform .15s; }
+.chat .c-setup[open] summary::after { transform: rotate(90deg); }
+.chat .c-setup summary time { margin-left: 2px; }
+.chat .c-setup .c-body { margin-top: 8px; padding: 10px 14px; border: 1px solid var(--line); border-radius: 10px; background: var(--surf); color: var(--tx2); max-height: 320px; overflow-y: auto; font-size: 12.5px; }
+.queue .q-head .linkish { font-size: 12px; margin-left: auto; }

@@ -591,9 +591,12 @@ func (l *Log) userText(s string, at time.Time) {
 		l.add(Item{Kind: "note", Text: "Interrupted", At: at})
 		return
 	}
+	// The task is the conversation's first message. A conversation that
+	// goes on from an earlier one (Core started again) opens with other
+	// things, and its first message here is yours, not a task.
 	first := true
 	for _, it := range l.items {
-		if it.Kind == "user" {
+		if it.Kind != "note" {
 			first = false
 			break
 		}

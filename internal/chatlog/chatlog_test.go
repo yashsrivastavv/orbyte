@@ -217,3 +217,20 @@ func TestQueuedMessagesAreInTheConversation(t *testing.T) {
 		}
 	}
 }
+
+func TestAContinuedConversationHasNoTask(t *testing.T) {
+	dir := t.TempDir()
+	p := filepath.Join(dir, "t.jsonl")
+	lines := []string{
+		`{"type":"assistant","timestamp":"2026-12-21T10:00:05Z","message":{"id":"a1","content":[{"type":"tool_use","id":"t1","name":"Bash","input":{"command":"orbyte plan submit"}}]}}`,
+		`{"type":"user","timestamp":"2026-12-21T10:00:07Z","message":{"content":[{"type":"tool_result","tool_use_id":"t1","content":"ok"}]}}`,
+		`{"type":"user","timestamp":"2026-12-21T10:01:00Z","message":{"content":"hi"}}`,
+	}
+	os.WriteFile(p, []byte(strings.Join(lines, "\n")+"\n"), 0o644)
+	var l Log
+	l.Update(p)
+	items, _, _ := l.Snapshot(0)
+	if last := items[len(items)-1]; last.Text != "hi" || last.Task {
+		t.Fatalf("your message taken for the task: %+v", last)
+	}
+}
