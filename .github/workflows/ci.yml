@@ -107,6 +107,8 @@ jobs:
       - name: Check the disk image
         run: |
           hdiutil detach /tmp/orbyte-dmg 2>/dev/null || true # left by an earlier run
+          ls -la dist/Orbyte.dmg
+          mkdir -p /tmp/orbyte-dmg # newer macOS needs the mount point to exist
           hdiutil attach dist/Orbyte.dmg -mountpoint /tmp/orbyte-dmg -nobrowse
           ls -la /tmp/orbyte-dmg
           test -d /tmp/orbyte-dmg/Orbyte.app
