@@ -45,17 +45,23 @@ jobs:
             dist/*.deb
 
   macos:
-    runs-on: macos-latest
+    # The maintainer's own Mac (self-hosted runner): GitHub's macOS runners
+    # can queue for hours. Only the owner can start a release.
+    runs-on: [self-hosted, macOS, ARM64]
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-go@v5
         with:
           go-version-file: go.mod
           cache: false
-      - run: brew install create-dmg
+      - name: Install create-dmg
+        run: |
+          [ -d /opt/homebrew/bin ] && echo /opt/homebrew/bin >> "$GITHUB_PATH"
+          PATH=/opt/homebrew/bin:$PATH; command -v create-dmg || brew install create-dmg
       - run: scripts/package-macos.sh "$VERSION"
       - name: Check the disk image
         run: |
+          hdiutil detach /tmp/orbyte-dmg 2>/dev/null || true
           hdiutil attach dist/Orbyte.dmg -mountpoint /tmp/orbyte-dmg -nobrowse
           test -x "/tmp/orbyte-dmg/Orbyte.app/Contents/MacOS/Orbyte"
           "/tmp/orbyte-dmg/Orbyte.app/Contents/Resources/bin/orbyte" --help | head -1

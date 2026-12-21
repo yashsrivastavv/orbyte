@@ -8,6 +8,11 @@ permissions:
 # A newer push to a PR replaces its run still going (each run checks the
 # whole PR). Every push to main runs on its own, so each one's changes are
 # built even when pushes come quickly.
+#
+# macOS jobs run on the maintainer's own Mac (a self-hosted runner, labels
+# self-hosted, macOS, ARM64) for pushes to main and PRs from this repository.
+# A pull request from a fork never runs there: strangers' code would run on
+# that Mac. It goes to GitHub's macOS runners instead.
 concurrency:
   group: ci-${{ github.event_name == 'pull_request' && format('pr-{0}', github.event.pull_request.number) || github.run_id }}
   cancel-in-progress: true
@@ -52,8 +57,8 @@ jobs:
     if: needs.changes.outputs.go == 'true'
     strategy:
       matrix:
-        os: [ubuntu-latest, macos-latest]
-    runs-on: ${{ matrix.os }}
+        os: [ubuntu-latest, macos]
+    runs-on: ${{ matrix.os == 'macos' && ((github.event_name == 'push' || github.event.pull_request.head.repo.full_name == github.repository) && fromJSON('["self-hosted", "macOS", "ARM64"]') || 'macos-latest') || matrix.os }}
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-go@v5
@@ -62,11 +67,19 @@ jobs:
           cache: false # no dependencies to cache
       - name: Install tmux
         run: |
-          if [ "$RUNNER_OS" = "Linux" ]; then sudo apt-get update && sudo apt-get install -y tmux; else brew install tmux; fi
-      - name: Configure git
+          if [ "$RUNNER_OS" = "Linux" ]; then sudo apt-get update && sudo apt-get install -y tmux
+          else
+            [ -d /opt/homebrew/bin ] && echo /opt/homebrew/bin >> "$GITHUB_PATH"
+            PATH=/opt/homebrew/bin:$PATH; command -v tmux || brew install tmux
+          fi
+      - name: A home of its own
+        # On the self-hosted Mac the tests must not touch the owner's git
+        # identity, ~/.claude, ~/.orbyte or anything else in their home.
         run: |
-          git config --global user.name ci
-          git config --global user.email ci@example.com
+          mkdir -p "$RUNNER_TEMP/home"
+          echo "HOME=$RUNNER_TEMP/home" >> "$GITHUB_ENV"
+          echo "GIT_CONFIG_GLOBAL=$RUNNER_TEMP/home/.gitconfig" >> "$GITHUB_ENV"
+          printf '[user]\n\tname = ci\n\temail = ci@example.com\n' > "$RUNNER_TEMP/home/.gitconfig"
       - run: test -z "$(gofmt -l .)"
       - run: go vet ./...
       - run: go test -race ./...
@@ -76,20 +89,24 @@ jobs:
     # window, and shows a picture of it.
     needs: changes
     if: needs.changes.outputs.mac == 'true'
-    runs-on: macos-latest
+    runs-on: ${{ (github.event_name == 'push' || github.event.pull_request.head.repo.full_name == github.repository) && fromJSON('["self-hosted", "macOS", "ARM64"]') || 'macos-latest' }}
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-go@v5
         with:
           go-version-file: go.mod
           cache: false
-      - run: brew install create-dmg
+      - name: Install create-dmg
+        run: |
+          [ -d /opt/homebrew/bin ] && echo /opt/homebrew/bin >> "$GITHUB_PATH"
+          PATH=/opt/homebrew/bin:$PATH; command -v create-dmg || brew install create-dmg
       - name: Build Orbyte.dmg
         run: |
           scripts/package-macos.sh v0.0.0 2>&1 | tee build.log
           ! grep -q "create-dmg failed" build.log
       - name: Check the disk image
         run: |
+          hdiutil detach /tmp/orbyte-dmg 2>/dev/null || true # left by an earlier run
           hdiutil attach dist/Orbyte.dmg -mountpoint /tmp/orbyte-dmg -nobrowse
           ls -la /tmp/orbyte-dmg
           test -d /tmp/orbyte-dmg/Orbyte.app
@@ -99,6 +116,9 @@ jobs:
           /tmp/orbyte-dmg/Orbyte.app/Contents/Resources/bin/orbyte version | head -1
           hdiutil detach /tmp/orbyte-dmg
       - name: One-line installer (latest release)
+        # Not on the self-hosted Mac: it installs into /Applications and
+        # /usr/local/bin, over the owner's own Orbyte.
+        if: runner.environment == 'github-hosted'
         run: |
           ORBYTE_NO_OPEN=1 sh scripts/install.sh
           test -x /Applications/Orbyte.app/Contents/Resources/bin/orbyte
