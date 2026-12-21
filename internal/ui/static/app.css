@@ -271,7 +271,9 @@ html.glass .sbar { background: var(--glass); backdrop-filter: blur(24px) saturat
 .md-table th, .md-table td { border: 1px solid var(--line); padding: 5px 9px; text-align: left; vertical-align: top; }
 .md-table th { background: var(--surf); font-weight: 600; }
 .chat .c-body a, .so-summary a { color: var(--acct); }
-.chat .c-task .c-body { max-height: 9.6em; overflow: hidden; position: relative; }
+.chat .c-task .c-body { max-height: 4.6em; overflow: hidden; position: relative; }
+.chat .c-task:not(.open) .c-body::after { content: ""; position: absolute; left: 0; right: 0; bottom: 0; height: 1.6em; background: linear-gradient(transparent, var(--hl)); pointer-events: none; }
+.chat .c-task.c-from-orbyte:not(.open) .c-body::after, .chat .c-task.c-from-agent:not(.open) .c-body::after { background: linear-gradient(transparent, var(--term)); }
 .chat .c-task.open .c-body { max-height: none; }
 .linkish { border: 0; background: none; padding: 0; color: var(--acct); font: inherit; cursor: pointer; }
 .linkish:hover { text-decoration: underline; }

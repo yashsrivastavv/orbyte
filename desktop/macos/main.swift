@@ -2,6 +2,7 @@
 // Orbyte daemon serves on 127.0.0.1. It starts the daemon if it is not running.
 import Cocoa
 import WebKit
+import UniformTypeIdentifiers
 
 let boardURL = URL(string: ProcessInfo.processInfo.environment["ORBYTE_URL"] ?? "http://127.0.0.1:7733/")!
 
@@ -227,6 +228,23 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKNavigationDelegate, 
                  for action: WKNavigationAction, windowFeatures: WKWindowFeatures) -> WKWebView? {
         if let url = action.request.url { NSWorkspace.shared.open(url) }
         return nil
+    }
+
+    // A page's file field (Attach a picture) opens the Mac's own file
+    // picker. Without this, WKWebView shows nothing when it is clicked.
+    func webView(_ webView: WKWebView, runOpenPanelWith parameters: WKOpenPanelParameters,
+                 initiatedByFrame frame: WKFrameInfo, completionHandler: @escaping ([URL]?) -> Void) {
+        let panel = NSOpenPanel()
+        panel.canChooseFiles = true
+        panel.canChooseDirectories = parameters.allowsDirectories
+        panel.allowsMultipleSelection = parameters.allowsMultipleSelection
+        panel.message = "Choose pictures to send to the agent"
+        panel.allowedContentTypes = [.png, .jpeg, .gif, .webP]
+        if let window = webView.window {
+            panel.beginSheetModal(for: window) { r in completionHandler(r == .OK ? panel.urls : nil) }
+        } else {
+            completionHandler(panel.runModal() == .OK ? panel.urls : nil)
+        }
     }
 
     // MARK: menus (the Edit menu is what makes copy and paste work in text fields)

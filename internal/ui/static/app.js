@@ -1468,7 +1468,13 @@ function fillDrawer() {
 
   $("d-term-label").textContent = s.name;
   $("d-term-meta").replaceChildren(h("span", { class: "dot", style: "background: var(--" + (doing(s).you ? "acct" : doing(s).ok ? "ok" : "mu") + ")" }),
-    " Claude Code" + (s.worktree ? " · worktree " : ""), s.worktree ? h("span", { class: "mono" }, s.worktree.split("/").slice(-1)[0]) : null);
+    // Which coding agent runs it, and where: the branch it works on (its
+    // folder is in the tooltip). Core works in no repository.
+    " " + agentLabel(s.agent) + (s.model ? " · " + s.model : ""),
+    s.role === "core" ? " · plans and watches the crew, edits no code"
+      : s.branch ? " · on " : "", s.role !== "core" && s.branch ? h("span", { class: "mono" }, s.branch) : "");
+  $("d-term-meta").title = s.role === "core" ? "Core runs in its own folder (" + (s.worktree || "") + "), not in a repository"
+    : s.worktree ? "Works in its own copy of the repository: " + s.worktree : "";
   $("d-attach").hidden = s.terminated;
   $("d-msg").placeholder = s.terminated ? s.name + " has stopped" : view === "chat" ? "Message " + s.name + "…" : "Type to " + s.name + ", or a / command like in Claude Code";
   $("d-msg").disabled = s.terminated || s.activity === "exited";
@@ -1951,7 +1957,9 @@ function chatItem(it, i, s, open) {
     // shows when you point at one. Anyone else's say who sent them.
     const head = from === "You" && !it.task ? null : h("div", { class: "c-who" }, label, when);
     const el = h("div", { class: "c-msg c-user" + kind + (from === "Terminal" ? " c-from-agent" : "") + (it.task ? " c-task" : ""), title: from === "You" && it.at ? clock(it.at) : null }, head, body, imagesOf(it.text, openId, it.images));
-    if (it.task && it.text.split("\n").length > 6) {
+    // A task starts folded to a few lines, whatever its length: it is the
+    // brief, not the conversation.
+    if (it.task && (it.text.split("\n").length > 3 || it.text.length > 240)) {
       const t = h("button", { class: "linkish c-toggle", type: "button" }, "Show the whole task");
       t.addEventListener("click", () => { const o = el.classList.toggle("open"); t.textContent = o ? "Show less" : "Show the whole task"; });
       el.append(t);
