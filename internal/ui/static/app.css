@@ -971,3 +971,58 @@ html.no-motion *, html.no-motion *::before, html.no-motion *::after { animation:
 .c-copy { margin-left: auto; padding: 2px 8px; border: 1px solid transparent; border-radius: 6px; background: none; color: var(--mu); font: inherit; font-size: 11px; cursor: pointer; opacity: 0; transition: opacity .15s; }
 .c-assistant:hover .c-copy, .c-copy:focus-visible { opacity: 1; border-color: var(--line2); }
 .c-copy:hover { color: var(--tx); }
+
+/* ----- Chat, laid out like Claude ----- */
+.chat { gap: 22px; }
+.chat .c-msg { gap: 6px; }
+.chat .c-assistant { width: 100%; line-height: 1.6; font-size: 14px; }
+.chat .c-assistant .c-body p { white-space: normal; margin-bottom: 12px; }
+.chat .c-assistant .c-body ul, .chat .c-assistant .c-body ol { margin-bottom: 12px; }
+.chat .c-assistant .c-body li { margin: 3px 0; }
+.chat .c-assistant .c-body h4 { font-size: 14.5px; margin: 14px 0 6px; }
+.chat .c-acts { display: flex; align-items: center; gap: 10px; min-height: 26px; opacity: 0; transition: opacity .15s; }
+.chat .c-assistant:hover .c-acts, .chat .c-assistant:focus-within .c-acts, .chat .c-assistant.c-last .c-acts { opacity: 1; }
+.chat .c-acts time { font-size: 11.5px; color: var(--mu); }
+.chat .c-copy, .chat .c-codecopy { display: inline-flex; align-items: center; gap: 5px; border: 0; background: none; color: var(--mu); font: inherit; font-size: 12px; padding: 4px 6px; border-radius: 6px; cursor: pointer; opacity: 1; }
+.chat .c-copy:hover, .chat .c-codecopy:hover { background: var(--hl); color: var(--tx); }
+.chat .c-copy.done, .chat .c-codecopy.done { color: var(--ok); }
+.chat .c-user { max-width: min(680px, 80%); }
+.chat .c-user .c-body { background: var(--hl); border: 0; border-radius: 18px; padding: 9px 15px; line-height: 1.5; }
+.chat .c-user.c-from-orbyte .c-body, .chat .c-user.c-from-agent .c-body { border-radius: 12px; }
+.chat .c-code { margin: 0 0 12px; border: 1px solid var(--line); border-radius: 10px; overflow: hidden; background: var(--bg); }
+.chat .c-codebar { display: flex; align-items: center; justify-content: space-between; padding: 2px 6px 2px 12px; background: var(--surf); border-bottom: 1px solid var(--line); font: 11.5px "Geist Mono", monospace; color: var(--mu); }
+.chat .c-code pre { margin: 0; border: 0; border-radius: 0; padding: 12px 14px; background: none; }
+.chat .c-live { font-size: 13px; }
+.chat .c-live.busy span:last-child { background: linear-gradient(90deg, var(--mu) 0%, var(--tx) 50%, var(--mu) 100%); background-size: 200% 100%; -webkit-background-clip: text; background-clip: text; color: transparent; animation: c-shimmer 2s linear infinite; }
+.chat .c-spark { color: var(--acct); font-size: 15px; display: inline-block; animation: c-spin 2.4s linear infinite; }
+@keyframes c-shimmer { from { background-position: 100% 0; } to { background-position: -100% 0; } }
+@keyframes c-spin { to { transform: rotate(360deg); } }
+@media (prefers-reduced-motion: reduce) { .chat .c-spark, .chat .c-live.busy span:last-child { animation: none; color: var(--mu); } }
+
+/* A reply came while you were scrolled up. */
+.newreply-anchor { position: relative; height: 0; display: flex; justify-content: center; z-index: 2; }
+.newreply { position: absolute; bottom: 12px; border: 1px solid var(--line); background: var(--surf); color: var(--tx); border-radius: 999px; padding: 6px 14px; font: inherit; font-size: 12.5px; box-shadow: 0 4px 16px rgba(0,0,0,.12); cursor: pointer; animation: dock-in .18s ease-out; }
+.newreply:hover { border-color: var(--acct); }
+
+/* Messages sent while the agent works wait here, as Claude Code queues them. */
+.queue { border-top: 1px solid var(--line); background: var(--term); padding: 8px 14px; display: flex; flex-direction: column; gap: 6px; max-height: 30%; overflow-y: auto; }
+.queue .q-head { display: flex; gap: 8px; align-items: baseline; font-size: 12px; color: var(--mu); }
+.queue .q-head b { color: var(--tx2); font-weight: 600; }
+.queue .q-msg { display: flex; flex-direction: column; gap: 2px; align-self: flex-end; max-width: min(620px, 85%); background: var(--hl); border-radius: 14px; padding: 6px 12px; font-size: 13px; opacity: .8; }
+.queue .q-text { overflow-wrap: anywhere; display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; }
+.queue .q-note { font-size: 11px; color: var(--mu); }
+
+/* The box you type in, in the chat: a rounded card as in Claude. */
+.chat-mode .prompt { background: var(--term); border-top: 0; padding: 4px 14px 10px; }
+.chat-mode .prompt:focus-within { box-shadow: none; }
+.chat-mode .prompt-row { border: 1px solid var(--line); border-radius: 16px; background: var(--surf); padding: 8px 8px 8px 14px; box-shadow: 0 1px 6px rgba(0,0,0,.05); max-width: 900px; width: 100%; margin: 0 auto; }
+.chat-mode .prompt-row:focus-within { border-color: var(--acct); }
+.chat-mode .prompt-mark { display: none; }
+.chat-mode .prompt textarea { font: 14px/1.5 inherit; font-family: inherit; }
+.chat-mode #d-go { width: 32px; height: 32px; border-radius: 10px; padding: 0; display: inline-flex; align-items: center; justify-content: center; }
+.chat-mode #d-go .go-word { display: none; }
+.chat-mode .prompt-hint, .chat-mode .prompt-images { max-width: 900px; width: 100%; margin: 0 auto; padding-left: 4px; }
+#d-go .go-arrow { display: none; }
+.chat-mode #d-go .go-arrow { display: block; }
+.chat-mode .queue { padding-inline: max(14px, calc((100% - 900px) / 2)); }
+.chat-mode .prompt-hint { display: none; }

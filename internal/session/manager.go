@@ -891,20 +891,34 @@ func (m Manager) Handoff(ctx context.Context, devRef string, role domain.Role, n
 // Screen returns the recent text of the agent's terminal.
 // SuggestedDraft reports whether the text in the agent's message box is a
 // greyed-out suggestion from Claude Code, not something anyone typed.
+// It is, when it is drawn grey, or when nobody has pressed a key in a
+// terminal attached to the agent lately: only a person in a taken-over
+// terminal can type into the box.
 func (m Manager) SuggestedDraft(ctx context.Context, ref string) bool {
+	s, err := m.Resolve(ctx, ref)
+	if err != nil || s.Terminated || s.Runtime == "" {
+		return false
+	}
+	if in, ok := m.Runtime.(interface {
+		LastInput(ctx context.Context, name string) (time.Time, error)
+	}); ok {
+		if last, err := in.LastInput(ctx, s.Runtime); err == nil && time.Since(last) > typedWithin {
+			return true
+		}
+	}
 	st, ok := m.Runtime.(interface {
 		StyledScreen(ctx context.Context, name string) (string, error)
 	})
 	if !ok {
 		return false
 	}
-	s, err := m.Resolve(ctx, ref)
-	if err != nil || s.Terminated || s.Runtime == "" {
-		return false
-	}
 	styled, err := st.StyledScreen(ctx, s.Runtime)
 	return err == nil && tmux.SuggestedDraft(styled)
 }
+
+// typedWithin is how recent a key press in an attached terminal must be for
+// text in the box to count as typed by someone.
+const typedWithin = 10 * time.Minute
 
 func (m Manager) Screen(ctx context.Context, ref string) (string, error) {
 	s, err := m.Resolve(ctx, ref)

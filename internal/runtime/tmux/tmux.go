@@ -266,6 +266,26 @@ func (r Runtime) StyledScreen(ctx context.Context, name string) (string, error) 
 	return r.run(ctx, "capture-pane", "-p", "-e", "-J", "-t", "="+name+":")
 }
 
+// LastInput is when someone last pressed a key in a terminal attached to the
+// session (Take over), or zero if no terminal is attached. Orbyte never types
+// letters into the box itself, so text there with no recent key press is
+// Claude Code's own suggestion, whatever colour it is drawn in.
+func (r Runtime) LastInput(ctx context.Context, name string) (time.Time, error) {
+	out, err := r.run(ctx, "list-clients", "-t", "="+name, "-F", "#{client_activity}")
+	if err != nil {
+		return time.Time{}, err
+	}
+	var last time.Time
+	for _, f := range strings.Fields(out) {
+		if n, err := strconv.ParseInt(f, 10, 64); err == nil && n > 0 {
+			if t := time.Unix(n, 0); t.After(last) {
+				last = t
+			}
+		}
+	}
+	return last, nil
+}
+
 // SuggestedDraft reports whether the text in Claude Code's message box is a
 // suggestion it shows in grey (Tab accepts it) rather than text someone typed.
 // styled is a StyledScreen capture.

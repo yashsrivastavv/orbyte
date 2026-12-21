@@ -166,6 +166,12 @@ type entry struct {
 	IsCompactSummary bool            `json:"isCompactSummary"`
 	Timestamp        time.Time       `json:"timestamp"`
 	Content          json.RawMessage `json:"content"`
+	// Attachment is what Claude Code adds to a turn, such as a message you
+	// sent while it was working ("queued_command").
+	Attachment *struct {
+		Type   string          `json:"type"`
+		Prompt json.RawMessage `json:"prompt"`
+	} `json:"attachment"`
 	// Payload is a Codex rollout line's body.
 	Payload *codexPayload `json:"payload"`
 	Message *struct {
@@ -193,6 +199,26 @@ func (l *Log) line(raw []byte) {
 	switch e.Type {
 	case "response_item":
 		l.codexLine(e)
+	case "attachment":
+		// A message sent while Claude was working: it reads it mid-turn, so it
+		// belongs here in the conversation, between the steps around it.
+		if a := e.Attachment; a != nil && a.Type == "queued_command" {
+			var s string
+			if json.Unmarshal(a.Prompt, &s) != nil {
+				var blocks []block
+				_ = json.Unmarshal(a.Prompt, &blocks)
+				var parts []string
+				for _, b := range blocks {
+					if b.Type == "text" {
+						parts = append(parts, b.Text)
+					}
+				}
+				s = strings.Join(parts, "\n")
+			}
+			if strings.TrimSpace(s) != "" {
+				l.userText(s, e.Timestamp)
+			}
+		}
 	case "system":
 		if e.Subtype == "compact_boundary" {
 			l.add(Item{Kind: "note", Text: "Conversation compacted", At: e.Timestamp})
@@ -505,6 +531,9 @@ var (
 	bashOutRE   = tagRE("bash-stdout")
 	bashErrRE   = tagRE("bash-stderr")
 	interruptRE = regexp.MustCompile(`^\[Request interrupted by user`)
+	// How Claude Code words a message you sent while it worked, in versions
+	// that write it into the conversation as text.
+	queuedRE = regexp.MustCompile(`(?s)^(?:<system-reminder>\s*)?The user sent the following message:\s*\n(.*?)\n\s*(?:Please address this message and continue with your tasks\.)?\s*(?:</system-reminder>)?\s*$`)
 )
 
 func inner(re *regexp.Regexp, s string) (string, bool) {
@@ -521,6 +550,9 @@ var pastedRE = regexp.MustCompile(`(?s)<pasted_content[^>]*>\s*(.*?)\s*</pasted_
 
 func (l *Log) userText(s string, at time.Time) {
 	s = pastedRE.ReplaceAllString(s, "$1")
+	if m := queuedRE.FindStringSubmatch(strings.TrimSpace(s)); m != nil {
+		s = m[1] // a message you sent mid-turn, wrapped as a reminder
+	}
 	s = strings.TrimSpace(reminderRE.ReplaceAllString(s, ""))
 	if s == "" {
 		return

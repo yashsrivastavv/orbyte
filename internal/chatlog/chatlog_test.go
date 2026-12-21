@@ -186,3 +186,34 @@ func TestPagesAndDeltas(t *testing.T) {
 		t.Fatal("a new conversation should start over")
 	}
 }
+
+func TestQueuedMessagesAreInTheConversation(t *testing.T) {
+	dir := t.TempDir()
+	p := filepath.Join(dir, "t.jsonl")
+	lines := []string{
+		`{"type":"user","timestamp":"2026-12-21T10:00:00Z","message":{"content":"explain the campaign EAV"}}`,
+		`{"type":"assistant","timestamp":"2026-12-21T10:00:05Z","message":{"id":"a1","content":[{"type":"tool_use","id":"t1","name":"Grep","input":{"pattern":"EAV"}}]}}`,
+		`{"type":"attachment","timestamp":"2026-12-21T10:00:06Z","attachment":{"type":"queued_command","prompt":"what is G1 vs G3","commandMode":"prompt"}}`,
+		`{"type":"user","timestamp":"2026-12-21T10:00:07Z","message":{"content":[{"type":"tool_result","tool_use_id":"t1","content":"found"}]}}`,
+		`{"type":"attachment","timestamp":"2026-12-21T10:00:08Z","attachment":{"type":"queued_command","prompt":[{"type":"text","text":"remove this as well"}]}}`,
+		`{"type":"user","timestamp":"2026-12-21T10:00:09Z","message":{"content":"<system-reminder>\nThe user sent the following message:\nwhat does pre-flight mean\n\nPlease address this message and continue with your tasks.\n</system-reminder>"}}`,
+		`{"type":"assistant","timestamp":"2026-12-21T10:00:20Z","message":{"id":"a2","content":[{"type":"text","text":"G1 builds the campaign; G3 only swaps audiences."}]}}`,
+	}
+	os.WriteFile(p, []byte(strings.Join(lines, "\n")+"\n"), 0o644)
+	var l Log
+	l.Update(p)
+	var got []string
+	items, _, _ := l.Snapshot(0)
+	for _, it := range items {
+		got = append(got, it.Kind+":"+it.Text)
+	}
+	want := []string{"user:explain the campaign EAV", "tool:", "user:what is G1 vs G3", "user:remove this as well", "user:what does pre-flight mean", "assistant:G1 builds the campaign; G3 only swaps audiences."}
+	if len(got) != len(want) {
+		t.Fatalf("%q", got)
+	}
+	for i := range want {
+		if !strings.HasPrefix(got[i], want[i]) {
+			t.Fatalf("item %d: %q, want %q (all: %q)", i, got[i], want[i], got)
+		}
+	}
+}

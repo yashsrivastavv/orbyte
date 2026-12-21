@@ -141,6 +141,8 @@
         <div class="stats" id="d-tiles"></div>
         <pre class="term" id="d-term"></pre>
         <div class="chat" id="d-chat" hidden aria-live="polite"></div>
+        <div class="newreply-anchor"><button type="button" class="newreply" id="d-newreply" hidden>New reply ↓</button></div>
+        <div class="queue" id="d-queue" hidden aria-live="polite"></div>
         <div class="callout dock" id="d-needs" hidden aria-live="polite"></div>
         <div class="keys" id="d-keys" hidden></div>
         <div class="draft" id="d-draft" hidden></div>
@@ -157,7 +159,7 @@
             </button>
             <button type="button" class="mode-chip" id="d-mode" hidden title="Claude Code's permission mode. Click (or Shift+Tab in an empty box) to switch."></button>
             <button type="button" class="btn small" id="d-stop" hidden title="Interrupt what the agent is doing, like Esc in Claude Code (Esc in an empty box does the same)">Stop</button>
-            <button type="submit" class="btn btn-p small" id="d-go">Send</button>
+            <button type="submit" class="btn btn-p small" id="d-go" aria-label="Send"><span class="go-word">Send</span><svg class="go-arrow" viewBox="0 0 16 16" width="16" height="16" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M8 13V3M3.5 7.5 8 3l4.5 4.5"/></svg></button>
           </div>
           <div class="prompt-hint" id="d-hint">Enter to send · Shift+Enter for a new line · ↑ ↓ your earlier messages · Esc interrupts the agent · paste or drop a picture · Tab and Shift+Tab go to the agent when the box is empty</div>
         </form>

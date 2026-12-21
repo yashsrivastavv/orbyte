@@ -1592,10 +1592,11 @@ let view = store.get("orbyte.view", "terminal") === "chat" ? "chat" : "terminal"
 // in the whole conversation, the oldest one loaded, and where the daemon's
 // log is (gen, rev), so each look asks only for what changed.
 let chatTimer = null, chatFastUntil = 0;
-let chat = { for: null, gen: -1, rev: -1, start: 0, base: 0, items: new Map(), els: new Map(), note: "" };
+let chat = { for: null, gen: -1, rev: -1, start: 0, base: 0, items: new Map(), els: new Map(), note: "", seen: -1 };
 function resetChat(id) {
-  chat = { for: id, gen: -1, rev: -1, start: 0, base: 0, items: new Map(), els: new Map(), note: "" };
+  chat = { for: id, gen: -1, rev: -1, start: 0, base: 0, items: new Map(), els: new Map(), note: "", seen: -1 };
   $("d-chat").replaceChildren();
+  $("d-newreply").hidden = true;
 }
 
 function setView(v) {
@@ -1605,6 +1606,8 @@ function setView(v) {
   $("v-chat").setAttribute("aria-pressed", String(v === "chat"));
   $("d-term").hidden = v !== "terminal";
   $("d-chat").hidden = v !== "chat";
+  document.querySelector(".term-panel").classList.toggle("chat-mode", v === "chat");
+  $("d-newreply").hidden = true;
   clearTimeout(chatTimer);
   if (openId) fillDrawer();
   if (v === "chat" && openId) pollChat();
@@ -1705,9 +1708,9 @@ function renderChat() {
   const more = chat.start > chat.base;
   headEl.replaceChildren(...[
     more ? h("button", { class: "c-more", type: "button", onclick: (e) => chatEarlier(e.currentTarget) }, "Show earlier messages") : null,
-    !units.length && !(pendingBy[openId] || []).length ? h("div", { class: "c-empty" }, chat.note || "No messages yet.") : null].filter(Boolean));
+    !units.length ? h("div", { class: "c-empty" }, chat.note || "No messages yet.") : null].filter(Boolean));
   const firstDraw = chat.els.size === 0;
-  const anchor = box.querySelector(":scope > .c-pending") || live;
+  const anchor = live;
   const keep = new Set();
   let prev = headEl;
   units.forEach((u, i) => {
@@ -1728,9 +1731,16 @@ function renderChat() {
     prev = el;
   });
   for (const [k, el] of chat.els) if (!keep.has(k)) { el.remove(); chat.els.delete(k); }
+  // The newest reply keeps its Copy showing, as in Claude.
+  const replies = box.querySelectorAll(":scope > .c-assistant");
+  replies.forEach((el, i) => el.classList.toggle("c-last", i === replies.length - 1));
   drawPending(openId);
   renderLive();
+  const lastN = units.length ? units[units.length - 1].n : -1;
+  const replied = !firstDraw && lastN > chat.seen && units.slice(-3).some((u) => u.kind === "assistant" && u.n > chat.seen);
+  chat.seen = Math.max(chat.seen, lastN);
   if (atBottom) box.scrollTo({ top: box.scrollHeight, behavior: firstDraw ? "auto" : "smooth" });
+  else if (replied) $("d-newreply").hidden = false;
 }
 
 // A turn's steps as one folded row, as orchestrator.inc lays them out:
@@ -1830,6 +1840,7 @@ function showPending(text) {
   drawPending(openId);
   const box = $("d-chat");
   if (box) box.scrollTo({ top: box.scrollHeight, behavior: "smooth" });
+  $("d-newreply").hidden = true;
   return { remove() { pendingBy[openId] = (pendingBy[openId] || []).filter((x) => x !== p); drawPending(openId); } };
 }
 
@@ -1839,7 +1850,11 @@ function settlePending(id, items) {
   const list = pendingBy[id];
   if (!list || !list.length) return;
   const seen = items.filter((it) => it.kind === "user" && (it.from || "You") === "You");
+  const s = sessions.find((x) => x.id === id);
+  const idle = s && s.status !== "working" && s.status !== "starting";
+  const lastReply = Math.max(0, ...items.filter((it) => it.kind === "assistant" && it.at).map((it) => Date.parse(it.at)));
   pendingBy[id] = list.filter((p) => {
+    if (idle && lastReply > p.at + 1000 && Date.now() - p.at > 8000) return false; // answered
     const want = normText(p.text).slice(0, 60);
     return !seen.some((it) => {
       const got = normText(it.text);
@@ -1849,19 +1864,25 @@ function settlePending(id, items) {
   });
 }
 
+// drawPending shows messages you sent that the agent has not read yet in
+// a tray just above the box (as Claude Code queues them), so the
+// conversation itself stays in the order things happened.
 function drawPending(id) {
-  const box = $("d-chat");
-  const live = $("c-live");
-  if (!box || !live || id !== openId) return;
-  box.querySelectorAll(":scope > .c-pending").forEach((x) => x.remove());
+  const tray = $("d-queue");
+  if (!tray || id !== openId) return;
   const s = sessions.find((x) => x.id === id);
-  for (const p of pendingBy[id] || []) {
-    const age = Date.now() - p.at;
-    const note = age < 2500 ? "sending…" : s && (s.status === "working" || s.status === "starting") ? "sent · read when it finishes its current step"
-      : age > 20000 ? "sent · not in its conversation yet: check the terminal" : "sent";
-    const who = h("div", { class: "c-who" }, "You", h("time", {}, note));
-    box.insertBefore(h("div", { class: "c-msg c-user c-pending", "data-text": p.text }, who, h("div", { class: "c-body" }, md(normText(p.text) || "(picture)")), imagesOf(p.text, id)), live);
-  }
+  const list = pendingBy[id] || [];
+  tray.hidden = !list.length;
+  if (!list.length) { tray.replaceChildren(); return; }
+  const busy = s && (s.status === "working" || s.status === "starting");
+  tray.replaceChildren(
+    h("div", { class: "q-head" }, h("b", {}, list.length === 1 ? "Queued" : list.length + " queued"),
+      h("span", {}, busy ? (s ? s.name : "The agent") + " reads " + (list.length === 1 ? "it" : "them") + " when its current step ends" : "Delivering…")),
+    ...list.map((p) => {
+      const age = Date.now() - p.at;
+      const note = age < 2500 ? "Sending…" : !busy && age > 20000 ? "Not in the conversation yet: check the terminal" : "";
+      return h("div", { class: "q-msg" }, h("span", { class: "q-text" }, normText(p.text) || "(picture)"), note ? h("span", { class: "q-note" }, note) : null);
+    }));
 }
 
 // Pictures sent with a message: thumbnails for the ones Orbyte saved.
@@ -1883,16 +1904,18 @@ function renderLive() {
   if (!el || !s) return;
   const d = doing(s);
   const busy = s.status === "working" || s.status === "starting";
-  el.replaceChildren(...(busy || d.you ? [h("span", { class: "dot", style: "background: var(--" + (d.you ? "acct" : "ok") + ")" }),
-    d.you ? s.name + " is waiting on you" + (s.attention ? ": " + s.attention : "") : s.name + " is working…"] : []));
+  el.classList.toggle("busy", busy && !d.you);
+  el.replaceChildren(...(busy || d.you ? [d.you ? h("span", { class: "dot", style: "background: var(--acct)" }) : h("span", { class: "c-spark", "aria-hidden": "true" }, "✻"),
+    h("span", {}, d.you ? s.name + " is waiting on you" + (s.attention ? ": " + s.attention : "") : "Working…")] : []));
 }
 
 function chatItem(it, i, s, open) {
   const when = it.at ? h("time", {}, clock(it.at)) : null;
   if (it.kind === "assistant") {
-    const copy = h("button", { class: "c-copy", type: "button", title: "Copy this reply", "aria-label": "Copy this reply" }, "Copy");
-    copy.addEventListener("click", async () => { copy.textContent = (await copyText(it.text)) ? "Copied" : "Could not copy"; setTimeout(() => { copy.textContent = "Copy"; }, 1500); });
-    return h("div", { class: "c-msg c-assistant" }, h("div", { class: "c-who" }, s ? s.name : "Claude", when, copy), h("div", { class: "c-body" }, md(it.text)));
+    // As in Claude: the reply as plain text, with Copy and the time under it.
+    const copy = h("button", { class: "c-copy", type: "button", title: "Copy this reply", "aria-label": "Copy this reply" }, copyIcon(), h("span", {}, "Copy"));
+    copy.addEventListener("click", () => copied(copy, it.text));
+    return h("div", { class: "c-msg c-assistant" }, h("div", { class: "c-body" }, md(it.text)), h("div", { class: "c-acts" }, copy, when));
   }
   if (it.kind === "user" && it.updates && it.updates.length) {
     // What Orbyte told Core about the crew: one collapsed line, not a message.
@@ -1912,7 +1935,10 @@ function chatItem(it, i, s, open) {
     // Messages from agents or Orbyte are not yours: say who sent them.
     const label = it.task ? "Task · from " + from : from === "You" ? "You" : from === "Terminal" ? "Typed in the terminal" : from + " → " + (s ? s.name : "this agent");
     const body = normText(it.text) ? h("div", { class: "c-body" }, md(it.text.replace(/\S*\/\.orbyte\/images\/\S+/g, "").trim())) : null;
-    const el = h("div", { class: "c-msg c-user" + kind + (from === "Terminal" ? " c-from-agent" : "") + (it.task ? " c-task" : "") }, h("div", { class: "c-who" }, label, when), body, imagesOf(it.text, openId, it.images));
+    // Your own messages are bubbles with no name, as in Claude; the time
+    // shows when you point at one. Anyone else's say who sent them.
+    const head = from === "You" && !it.task ? null : h("div", { class: "c-who" }, label, when);
+    const el = h("div", { class: "c-msg c-user" + kind + (from === "Terminal" ? " c-from-agent" : "") + (it.task ? " c-task" : ""), title: from === "You" && it.at ? clock(it.at) : null }, head, body, imagesOf(it.text, openId, it.images));
     if (it.task && it.text.split("\n").length > 6) {
       const t = h("button", { class: "linkish c-toggle", type: "button" }, "Show the whole task");
       t.addEventListener("click", () => { const o = el.classList.toggle("open"); t.textContent = o ? "Show less" : "Show the whole task"; });
@@ -1937,6 +1963,35 @@ function toolName(t) {
     WebFetch: "Fetched", WebSearch: "Searched the web", TodoWrite: "Updated the to-do list", Task: "Started a sub-agent", Agent: "Started a sub-agent", Shell: "Shell" }[t] || t;
 }
 
+// codeBlock is a fenced block as Claude shows one: its language on a bar
+// with a Copy button, the code below.
+function codeBlock(text, lang) {
+  const copy = h("button", { class: "c-codecopy", type: "button", title: "Copy code", "aria-label": "Copy code" }, copyIcon(), h("span", {}, "Copy"));
+  copy.addEventListener("click", () => copied(copy, text));
+  return h("div", { class: "c-code" }, h("div", { class: "c-codebar" }, h("span", {}, lang || "text"), copy), h("pre", {}, h("code", {}, text)));
+}
+
+function copyIcon() {
+  const svg = document.createElementNS("http://www.w3.org/2000/svg", "svg");
+  svg.setAttribute("viewBox", "0 0 16 16"); svg.setAttribute("width", "14"); svg.setAttribute("height", "14"); svg.setAttribute("aria-hidden", "true");
+  svg.setAttribute("fill", "none"); svg.setAttribute("stroke", "currentColor"); svg.setAttribute("stroke-width", "1.4");
+  const r = document.createElementNS("http://www.w3.org/2000/svg", "rect");
+  r.setAttribute("x", "5.5"); r.setAttribute("y", "5.5"); r.setAttribute("width", "8"); r.setAttribute("height", "8"); r.setAttribute("rx", "1.5");
+  const p = document.createElementNS("http://www.w3.org/2000/svg", "path");
+  p.setAttribute("d", "M3.5 10.5h-.5a1 1 0 0 1-1-1v-6.5a1 1 0 0 1 1-1h6.5a1 1 0 0 1 1 1v.5");
+  svg.append(r, p);
+  return svg;
+}
+
+// copied copies text from a copy button's click and says so on the button.
+async function copied(btn, text) {
+  const label = btn.querySelector("span") || btn;
+  const ok = await copyText(text);
+  label.textContent = ok ? "Copied" : "Could not copy";
+  btn.classList.toggle("done", ok);
+  setTimeout(() => { label.textContent = "Copy"; btn.classList.remove("done"); }, 1600);
+}
+
 // A small, safe Markdown subset (built as DOM, never as HTML): paragraphs,
 // headings, lists, tables, fenced code, `code`, **bold** and links.
 function md(text) {
@@ -1947,12 +2002,12 @@ function md(text) {
   const flushList = () => { if (list) { out.push(list); list = null; } };
   for (let i = 0; i < lines.length; i++) {
     const l = lines[i];
-    const fence = l.match(/^\s*```/);
+    const fence = l.match(/^\s*```\s*([\w+#.-]*)/);
     if (fence) {
       flushPara(); flushList();
       const code = [];
       for (i++; i < lines.length && !/^\s*```/.test(lines[i]); i++) code.push(lines[i]);
-      out.push(h("pre", {}, h("code", {}, code.join("\n"))));
+      out.push(codeBlock(code.join("\n"), fence[1]));
       continue;
     }
     // A table: a | row, then a |---| row.
@@ -3301,6 +3356,8 @@ function setWide(on) {
   $("d-wide").title = on ? "Show Hand-offs beside the conversation" : "Hide Hand-offs to give the conversation the whole width";
 }
 setWide(store.get("orbyte.wide", "") === "1");
+$("d-newreply").addEventListener("click", () => { const b = $("d-chat"); b.scrollTo({ top: b.scrollHeight, behavior: "smooth" }); $("d-newreply").hidden = true; });
+$("d-chat").addEventListener("scroll", () => { const b = $("d-chat"); if (b.scrollHeight - b.scrollTop - b.clientHeight < 80) $("d-newreply").hidden = true; }, { passive: true });
 // When the bar above the composer comes or goes, the conversation and the
 // terminal stay pinned to their newest line if that is where you were.
 for (const box of [$("d-chat"), $("d-term")]) {
@@ -3312,7 +3369,6 @@ $("d-wide").addEventListener("click", () => setWide($("d-wide").getAttribute("ar
 
 // ----- The message box: Enter sends, Shift+Enter adds a line, pictures can
 // be pasted, dropped or attached, and Tab / Shift+Tab reach the agent.
-let sending = false;
 let images = []; // { id, url (preview), path (on the computer, once saved), up (uploading) }
 
 function growMsg() {
@@ -3460,20 +3516,24 @@ $("d-send").addEventListener("submit", async (e) => {
   const text = input.value.trim();
   if (images.some((im) => im.up)) { flash("A picture is still being saved; send again in a moment.", true); return; }
   const pics = images.filter((im) => im.for === openId && im.path);
-  if ((!text && !pics.length) || !openId || sending) return;
+  if ((!text && !pics.length) || !openId) return;
   // The pictures' paths go with the words: Claude Code opens an image from
   // its path, as when you drag one into its terminal.
   const msg = [text, ...pics.map((im) => im.path)].filter(Boolean).join("\n");
-  sending = true;
   input.value = ""; growMsg();
   const sentImages = images; images = []; drawImages();
-  $("d-go").disabled = true;
   const pending = showPending(msg);
   chatFastUntil = Date.now() + 30000;
+  // You can keep typing and sending: each message goes out after the one
+  // before it, in order, instead of Enter doing nothing meanwhile.
+  const before = sendChain;
+  let done;
+  sendChain = new Promise((r) => { done = r; });
+  const to = openId;
+  if (text) remember(to, text); // ↑ brings it back right away
+  await before;
   try {
-    const to = openId;
     const x = await api("POST", `/api/v1/sessions/${to}/send`, { message: msg });
-    if (text) remember(to, text);
     upsertSession(x);
     fillDrawer();
     // A slash command runs in Claude Code itself: some open a menu (/model,
@@ -3492,10 +3552,10 @@ $("d-send").addEventListener("submit", async (e) => {
     if (err.data && err.data.session) { upsertSession(err.data.session); fillDrawer(); render(); }
     flash(err.message, true);
   }
-  sending = false;
-  $("d-go").disabled = false;
+  done();
   input.focus();
 });
+let sendChain = Promise.resolve();
 
 async function pressKey(key) {
   if (!openId) return;
