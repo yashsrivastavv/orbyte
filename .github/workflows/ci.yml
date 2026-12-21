@@ -102,6 +102,7 @@ jobs:
           PATH=/opt/homebrew/bin:$PATH; command -v create-dmg || brew install create-dmg
       - name: Build Orbyte.dmg
         run: |
+          set -o pipefail # a failed build fails here, not at the check after it
           scripts/package-macos.sh v0.0.0 2>&1 | tee build.log
           ! grep -q "create-dmg failed" build.log
       - name: Check the disk image

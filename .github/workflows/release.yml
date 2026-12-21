@@ -160,7 +160,7 @@ jobs:
           It checks the download against SHA256SUMS, installs Orbyte and, on a Mac, skips the
           "could not verify" warning a browser download gets.
 
-          **macOS** (macOS 12+): open **Orbyte.dmg**, open it and drag Orbyte
+          **macOS** (macOS 13+): open **Orbyte.dmg**, open it and drag Orbyte
           to Applications. The app is not notarized yet, so the first time macOS blocks it: open
           System Settings › Privacy & Security and click **Open Anyway** (once). For `orbyte` in
           Terminal, choose Orbyte › Install Command Line Tool… in the app.

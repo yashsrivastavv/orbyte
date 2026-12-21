@@ -25,11 +25,11 @@ done
 lipo -create -output "$APP/Contents/Resources/bin/orbyte" "$WORK/orbyte-amd64" "$WORK/orbyte-arm64"
 
 # The window, for both CPUs.
-for t in arm64-apple-macos12 x86_64-apple-macos12; do
+for t in arm64-apple-macos13 x86_64-apple-macos13; do
   swiftc -O -swift-version 5 -target "$t" -framework Cocoa -framework WebKit \
     desktop/macos/main.swift -o "$WORK/Orbyte-$t"
 done
-lipo -create -output "$APP/Contents/MacOS/Orbyte" "$WORK/Orbyte-arm64-apple-macos12" "$WORK/Orbyte-x86_64-apple-macos12"
+lipo -create -output "$APP/Contents/MacOS/Orbyte" "$WORK/Orbyte-arm64-apple-macos13" "$WORK/Orbyte-x86_64-apple-macos13"
 
 cp desktop/macos/Info.plist "$APP/Contents/Info.plist"
 /usr/libexec/PlistBuddy -c "Set :CFBundleShortVersionString $V" "$APP/Contents/Info.plist"
