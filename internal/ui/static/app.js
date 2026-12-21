@@ -3374,7 +3374,11 @@ let images = []; // { id, url (preview), path (on the computer, once saved), up 
 function growMsg() {
   const t = $("d-msg");
   t.style.height = "auto";
-  t.style.height = Math.min(t.scrollHeight, 200) + "px";
+  t.style.height = Math.min(t.scrollHeight, 240) + "px";
+  // Send looks ready only when there is something to send.
+  let pics = false;
+  try { pics = images.some((im) => im.for === openId); } catch { /* not set up yet */ }
+  $("d-send").classList.toggle("empty", !t.value.trim() && !pics);
 }
 
 // showPicture opens a picture over the app, fitted to the window. Opening it
@@ -3410,6 +3414,7 @@ document.addEventListener("click", (e) => {
 });
 
 function drawImages() {
+  setTimeout(growMsg, 0);
   const box = $("d-images");
   box.hidden = !images.length;
   box.replaceChildren(...images.map((im) => h("div", { class: "thumb" + (im.up ? " up" : ""), title: im.path || "Saving…" },
@@ -3728,6 +3733,14 @@ function takeSlash(c) {
 }
 $("d-msg").addEventListener("input", () => { slashSel = 0; drawSlash(); });
 $("d-msg").addEventListener("blur", () => setTimeout(() => { $("d-slash").hidden = true; }, 150));
+// The / button starts a Claude Code command, as typing / does.
+$("d-slash-btn").addEventListener("click", () => {
+  const t = $("d-msg");
+  if (!t.value.startsWith("/")) t.value = "/" + t.value.replace(/^\s+/, "");
+  t.focus();
+  t.setSelectionRange(1, 1);
+  t.dispatchEvent(new Event("input"));
+});
 $("d-msg").addEventListener("keydown", (e) => {
   if ($("d-slash").hidden || e.isComposing) return;
   const list = slashMatches();

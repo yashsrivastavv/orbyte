@@ -150,18 +150,27 @@
           <div class="slash" id="d-slash" role="listbox" aria-label="Claude Code commands" hidden></div>
           <div class="cmenu" id="d-menu" tabindex="0" hidden></div>
           <div class="prompt-images" id="d-images" hidden></div>
-          <div class="prompt-row">
-            <label for="d-msg" class="prompt-mark" title="Type to this agent">❯</label>
-            <textarea id="d-msg" rows="1" autocomplete="off" spellcheck="false" placeholder="Type to this agent, or a / command like in Claude Code"></textarea>
+          <div class="prompt-card">
+            <textarea id="d-msg" rows="1" autocomplete="off" spellcheck="false" aria-label="Message the agent" placeholder="Message the agent…"></textarea>
             <input type="file" id="d-file" accept="image/png,image/jpeg,image/gif,image/webp" multiple hidden>
-            <button type="button" class="icon-btn" id="d-img" title="Attach a picture (or paste one)" aria-label="Attach a picture">
-              <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="2"/><circle cx="9" cy="10" r="1.8"/><path d="m21 16-5-5-9 9"/></svg>
-            </button>
-            <button type="button" class="mode-chip" id="d-mode" hidden title="Claude Code's permission mode. Click (or Shift+Tab in an empty box) to switch."></button>
-            <button type="button" class="btn small" id="d-stop" hidden title="Interrupt what the agent is doing, like Esc in Claude Code (Esc in an empty box does the same)">Stop</button>
-            <button type="submit" class="btn btn-p small" id="d-go" aria-label="Send"><span class="go-word">Send</span><svg class="go-arrow" viewBox="0 0 16 16" width="16" height="16" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M8 13V3M3.5 7.5 8 3l4.5 4.5"/></svg></button>
+            <div class="prompt-bar">
+              <button type="button" class="pb-btn" id="d-img" title="Attach a picture (or paste or drop one)" aria-label="Attach a picture">
+                <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m21.4 11.1-9.2 9.2a6 6 0 0 1-8.5-8.5l9.2-9.2a4 4 0 0 1 5.7 5.7l-9.2 9.2a2 2 0 0 1-2.8-2.8l8.5-8.5"/></svg>
+              </button>
+              <button type="button" class="pb-btn" id="d-slash-btn" title="Claude Code commands (type /)" aria-label="Commands">
+                <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><rect x="3" y="3" width="18" height="18" rx="5"/><path d="m14.5 7.5-5 9"/></svg>
+              </button>
+              <button type="button" class="mode-chip" id="d-mode" hidden title="Claude Code's permission mode. Click (or Shift+Tab in an empty box) to switch."></button>
+              <span class="pb-space"></span>
+              <span class="pb-keys" id="d-hint" title="Esc interrupts the agent · Tab and Shift+Tab go to the agent when the box is empty · paste or drop a picture"><span class="k"><kbd>↵</kbd> send</span><span class="k"><kbd>⇧</kbd><kbd>↵</kbd> new line</span><span class="k"><kbd>↑</kbd> history</span></span>
+              <button type="button" class="pb-stop" id="d-stop" hidden title="Interrupt what the agent is doing, like Esc in Claude Code (Esc in an empty box does the same)">
+                <svg width="10" height="10" viewBox="0 0 10 10" aria-hidden="true"><rect width="10" height="10" rx="2" fill="currentColor"/></svg><span>Stop</span>
+              </button>
+              <button type="submit" class="pb-go" id="d-go" title="Send (Enter)" aria-label="Send">
+                <svg viewBox="0 0 16 16" width="16" height="16" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M8 13V3M3.5 7.5 8 3l4.5 4.5"/></svg>
+              </button>
+            </div>
           </div>
-          <div class="prompt-hint" id="d-hint">Enter to send · Shift+Enter for a new line · ↑ ↓ your earlier messages · Esc interrupts the agent · paste or drop a picture · Tab and Shift+Tab go to the agent when the box is empty</div>
         </form>
       </section>
       <section class="panel hist-panel" aria-labelledby="d-hist-h">
