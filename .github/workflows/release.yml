@@ -181,9 +181,19 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          if gh release view "$VERSION" >/dev/null 2>&1; then
-            gh release upload "$VERSION" dist/* --clobber
-            gh release edit "$VERSION" --notes-file notes.md --title "Orbyte $VERSION"
-          else
-            gh release create "$VERSION" dist/* --target "$GITHUB_SHA" --title "Orbyte $VERSION" --notes-file notes.md
-          fi
+          publish() {
+            if gh release view "$VERSION" >/dev/null 2>&1; then
+              gh release upload "$VERSION" dist/* --clobber &&
+              gh release edit "$VERSION" --notes-file notes.md --title "Orbyte $VERSION"
+            else
+              gh release create "$VERSION" dist/* --verify-tag --title "Orbyte $VERSION" --notes-file notes.md
+            fi
+          }
+          # GitHub now and then refuses a release with "Resource not accessible
+          # by integration" though the token may write: try again once.
+          publish && exit 0
+          echo "::warning::GitHub refused publishing $VERSION; trying again in 30s"
+          sleep 30
+          publish && exit 0
+          echo "::error::GitHub refused to publish $VERSION twice. Check Settings › Actions › General › Workflow permissions (Read and write) and that no tag ruleset covers v*, then re-run this job."
+          exit 1
