@@ -501,12 +501,12 @@ func (s *Server) Handler() http.Handler {
 	// option's number. Refused when no question is open, so a late click is
 	// never typed into the agent's message box.
 	mux.HandleFunc("POST /api/v1/sessions/{ref}/answer", func(w http.ResponseWriter, r *http.Request) {
-		var req struct{ Choice string }
+		var req session.Reply
 		if err := decode(r, &req); err != nil {
 			writeErr(w, err)
 			return
 		}
-		x, err := s.Sessions.Answer(r.Context(), r.PathValue("ref"), req.Choice)
+		x, err := s.Sessions.Reply(r.Context(), r.PathValue("ref"), req)
 		if errors.Is(err, session.ErrNoMenu) {
 			writeJSON(w, http.StatusConflict, map[string]any{"error": err.Error(), "session": s.dto(x)})
 			return

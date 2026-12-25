@@ -120,22 +120,183 @@ func DetectMenu(screen string) *domain.Asking {
 	if r := []rune(q); len(r) > 200 {
 		q = string(r[:200]) + "…"
 	}
-	return &domain.Asking{Question: q, Options: opts, Cursor: cursor}
+	a := &domain.Asking{Question: q, Options: opts, Cursor: cursor, Notes: optionNotes(lines, start, end), Body: questionBody(screen, start, q)}
+	finishAsking(a)
+	return a
+}
+
+// optionNotes is the text under each option: its description, or the rest
+// of a long one. Nil when no option has any.
+func optionNotes(lines []string, start, end int) []string {
+	var notes []string
+	any, last := false, end
+	for i := start; i < len(lines) && i <= end+3; i++ {
+		l := lines[i]
+		if optionLine.MatchString(l) {
+			notes = append(notes, "")
+			last = i
+			continue
+		}
+		if l == "" || menuFooter.MatchString(l) || submitRow.MatchString(l) || i > last+3 {
+			if i > end {
+				break
+			}
+			continue
+		}
+		n := len(notes) - 1
+		notes[n] = strings.TrimSpace(notes[n] + " " + l)
+		any = true
+	}
+	if !any {
+		return nil
+	}
+	return notes
+}
+
+// headerRow is the tab line over Claude's questions ("← ☐ Database ✔ Submit →").
+var headerRow = regexp.MustCompile(`^(←|→|☐|☒|☑|✔)`)
+
+// questionBody is what stands between the dialog's top edge and its
+// question. Without an edge on screen it is not certain where the dialog
+// starts, so there is none.
+func questionBody(screen string, optionRow int, question string) string {
+	raw := strings.Split(strings.ReplaceAll(screen, "\r", ""), "\n")
+	clean := func(l string) string {
+		return strings.TrimRight(strings.Trim(strings.TrimRight(l, " "), "│┃"), " ")
+	}
+	at := -1
+	for i := optionRow - 1; i >= 0 && at < 0; i-- {
+		if strings.Contains(raw[i], strings.TrimSuffix(question, "…")) {
+			at = i
+		}
+	}
+	if at < 0 {
+		return ""
+	}
+	edge := -1
+	for i := at - 1; i >= 0 && edge < 0; i-- {
+		t := strings.TrimSpace(raw[i])
+		if strings.HasPrefix(t, "╭") || strings.HasPrefix(t, "┌") || (tmux.IsRule(t) && strings.ContainsAny(t[:3], "─━▔")) {
+			edge = i
+		}
+	}
+	if edge < 0 {
+		return ""
+	}
+	var out []string
+	for _, l := range raw[edge+1 : at] {
+		l = clean(l)
+		if headerRow.MatchString(strings.TrimSpace(l)) || tmux.IsRule(l) {
+			continue
+		}
+		out = append(out, l)
+	}
+	// Take off the indent all lines share.
+	indent := -1
+	for _, l := range out {
+		if t := strings.TrimLeft(l, " "); t != "" && (indent < 0 || len(l)-len(t) < indent) {
+			indent = len(l) - len(t)
+		}
+	}
+	for i, l := range out {
+		if indent > 0 && len(l) >= indent {
+			out[i] = l[indent:]
+		}
+	}
+	body := strings.Trim(strings.Join(out, "\n"), "\n")
+	if r := []rune(body); len(r) > 6000 {
+		body = string(r[:6000]) + "…"
+	}
+	return body
+}
+
+var (
+	// A tick box in front of an option, as Claude Code and Codex draw it.
+	tickBox = regexp.MustCompile(`^(\[[ xX✓✔]\]|[☐☑☒◻◼◯◉])\s+(.+)$`)
+	// writeOption is the one that takes your own words.
+	writeOption = regexp.MustCompile(`(?i)^type (something|here|your)`)
+	// submitRow is the button under a list of tick boxes.
+	submitRow = regexp.MustCompile(`(?i)^(❯|›|>)?\s*(submit|next|done)\s*$`)
+	// checklistRow is a tick box option without a number.
+	checklistRow    = regexp.MustCompile(`^(❯|›|>)?\s*((?:\[[ xX✓✔]\]|[☐☑☒◻◼◯◉])\s+.+?)\s*$`)
+	checklistFooter = regexp.MustCompile(`(?i)space to (select|toggle)`)
+)
+
+func ticked(box string) bool { return strings.ContainsAny(box, "xX✓✔☑☒◼◉") }
+
+// finishAsking reads tick boxes off the options and finds the one that
+// takes your own words.
+func finishAsking(a *domain.Asking) {
+	checked := make([]bool, len(a.Options))
+	for i, o := range a.Options {
+		if m := tickBox.FindStringSubmatch(o); m != nil {
+			a.Multi = true
+			checked[i], a.Options[i] = ticked(m[1]), strings.TrimSpace(m[2])
+		}
+		if a.Write == 0 && writeOption.MatchString(a.Options[i]) {
+			a.Write = i + 1
+		}
+	}
+	if a.Multi {
+		a.Checked = checked
+	}
+}
+
+// DetectChecklist finds a list of tick boxes without numbers, such as the
+// MCP servers a repository brings: Space ticks, Enter confirms.
+func DetectChecklist(screen string) *domain.Asking {
+	lines := strings.Split(strings.TrimRight(strings.ReplaceAll(screen, "\r", ""), "\n "), "\n")
+	for i := range lines {
+		lines[i] = strings.TrimSpace(strings.Trim(strings.TrimSpace(lines[i]), boxChars))
+	}
+	a := &domain.Asking{}
+	first, last := -1, -1
+	for i := len(lines) - 1; i >= 0; i-- {
+		m := checklistRow.FindStringSubmatch(lines[i])
+		if m == nil {
+			if first >= 0 && first-i > 2 {
+				break
+			}
+			continue
+		}
+		if last < 0 {
+			last = i
+		}
+		first = i
+		a.Options = append([]string{m[2]}, a.Options...)
+		if m[1] != "" {
+			a.Cursor = len(a.Options) // counted from the end, turned round below
+		}
+	}
+	if first < 0 || a.Cursor == 0 || !checklistFooter.MatchString(strings.Join(lines[last+1:], "\n")) || len(lines)-last > 8 {
+		return nil
+	}
+	a.Cursor = len(a.Options) - a.Cursor + 1
+	blank := 0
+	for i := first - 1; i >= 0 && first-i <= 8 && blank < 2; i-- {
+		if lines[i] == "" {
+			blank++
+			continue
+		}
+		a.Question = strings.TrimSpace(lines[i] + "\n" + a.Question)
+	}
+	a.Question = strings.ReplaceAll(a.Question, "\n", " ")
+	if a.Question == "" {
+		a.Question = "Choose one or more"
+	}
+	finishAsking(a)
+	return a
 }
 
 // startupQuestion is a question Claude Code asks before it runs. It can come
 // after the SessionStart hook, so the agent already looks idle.
 var startupQuestion = regexp.MustCompile(`(?i)mcp server|\.mcp\.json|trust (the files|this folder)`)
 
-// mcpChecklist is that question when a repository brings several MCP
-// servers: a checklist without numbers, answered in the terminal.
-var mcpChecklist = regexp.MustCompile(`(?i)\d+ new MCP servers found`)
-
-const mcpChecklistNote = "Claude Code asks which of this repository's MCP servers to use. Choose in its terminal."
-
-func atChecklist(screen string) bool {
-	_, box := tmux.Composer(screen)
-	return !box && mcpChecklist.MatchString(screen) && menuFooter.MatchString(screen)
+func anyMenu(screen string) *domain.Asking {
+	if a := DetectChecklist(screen); a != nil {
+		return a
+	}
+	return DetectMenu(screen)
 }
 
 // watchStartup reads the terminal of an agent that may be at a question
@@ -151,12 +312,8 @@ func (m Manager) watchStartup(ctx context.Context, s domain.Session) {
 	if err != nil {
 		return
 	}
-	if !s.IsCodex() && s.Asking == nil && atChecklist(screen) {
-		_, _ = m.Lifecycle.ApplyHook(ctx, s.ID, domain.ActivityWaiting, mcpChecklistNote)
-		return
-	}
 	if starting {
-		_, _ = m.Lifecycle.SetAsking(ctx, s.ID, DetectMenu(screen))
+		_, _ = m.Lifecycle.SetAsking(ctx, s.ID, anyMenu(screen))
 		return
 	}
 	// Idle: only a real menu with one of those questions, never a list in

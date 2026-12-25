@@ -231,7 +231,10 @@ func run(args []string) error {
 			fmt.Printf("%s (%s) was already on %s's work: asked it to look again. Use --new for another agent.\n", s.Name, s.RoleLabel, pos[0])
 			return nil
 		}
-		fmt.Printf("%s (%s) is %s %s's work on %s\n  watch: orbyte attach %s\n", s.Name, s.RoleLabel, verb, pos[0], s.Branch, s.Name)
+		fmt.Printf("%s (%s) is %s %s's work on %s\n", s.Name, s.RoleLabel, verb, pos[0], s.Branch)
+		if os.Getenv("ORBYTE_SESSION_ID") == "" { // run by you, not by Core
+			fmt.Printf("  watch: orbyte attach %s\n", s.Name)
+		}
 		return nil
 	case "model":
 		fs := flag.NewFlagSet("model", flag.ContinueOnError)
@@ -408,7 +411,10 @@ func runSpawn(ctx context.Context, c client.Client, args []string) error {
 	} else {
 		fmt.Printf("%s joined the crew as %s on %s\n", s.Name, s.RoleLabel, s.Branch)
 	}
-	fmt.Printf("  worktree: %s\n  watch:    orbyte attach %s\n", s.Worktree, s.Name)
+	fmt.Printf("  worktree: %s\n", s.Worktree)
+	if os.Getenv("ORBYTE_SESSION_ID") == "" { // run by you, not by Core
+		fmt.Printf("  watch:    orbyte attach %s\n", s.Name)
+	}
 	return nil
 }
 

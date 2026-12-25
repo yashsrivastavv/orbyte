@@ -29,6 +29,9 @@ Meanwhile Orbyte handles the routine reactions itself, as Agent Orchestrator doe
 review comments go straight to the Dev agent, and once the Dev pushes fixes and finishes its turn
 (and you sign off on them), the PR goes back to its Review agent for another look. Anything that
 needs you reaches you as an alert and in Needs you.
+
+A question or permission request from any agent also shows in Core's chat, above the message box, with what it is about
+and its options as buttons. Tick boxes and an answer in your own words work there too; you do not need a terminal.
 To save tokens, turn off Settings › Agents › Core follows the crew (`ORBYTE_CORE_LIVE=0`): changes
 then go to Core along with your next message, shown as one collapsed line above your words. Core does not count
 toward `ORBYTE_MAX_AGENTS`; `ORBYTE_CORE=1` starts it with the daemon.

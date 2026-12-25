@@ -66,7 +66,7 @@ func (f *coreFeed) events(sessions []domain.Session, plans []domain.Plan) []stri
 		if now.status != prev.status {
 			switch now.status {
 			case domain.StatusNeedsInput:
-				out = append(out, urgentMark+who+" is waiting for input. Read it with: orbyte peek "+s.Name)
+				out = append(out, urgentMark+who+" is waiting for input"+question(s))
 			case domain.StatusCIFailed:
 				out = append(out, who+": CI failed on "+pr+"; the failing log was sent to "+s.Name+".")
 			case domain.StatusConflict:
@@ -113,6 +113,20 @@ func (f *coreFeed) events(sessions []domain.Session, plans []domain.Plan) []stri
 // urgentMark starts an update that should reach Core without waiting for
 // the batch (removed before Core sees it).
 const urgentMark = "!"
+
+// question tells Core what an agent asks. The user answers it with the
+// buttons in Core's chat, so Core must not send them to a terminal.
+func question(s domain.Session) string {
+	q := s.Asking
+	if q == nil {
+		q = s.Menu
+	}
+	if q == nil {
+		return ". Read it with: orbyte peek " + s.Name
+	}
+	return fmt.Sprintf(": “%s” Options: %s. The user sees it with these options as buttons above this chat's message box: say what you suggest, and don't send them to a terminal. More: orbyte peek %s",
+		q.Question, strings.Join(q.Options, " / "), s.Name)
+}
 
 func mission(s domain.Session) string {
 	if s.Mission == "" {

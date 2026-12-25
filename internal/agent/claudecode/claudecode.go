@@ -262,6 +262,12 @@ func Interpret(event string, d HookDetail) (domain.Activity, string, bool) {
 			return "", "", false // unknown kinds change nothing
 		}
 	case "permission-request":
+		switch d.ToolName {
+		case "AskUserQuestion":
+			return domain.ActivityBlocked, "Has a question for you", true
+		case "ExitPlanMode":
+			return domain.ActivityBlocked, "Has a plan for you to approve", true
+		}
 		reason := "Wants permission"
 		if d.ToolName != "" {
 			reason = "Wants to use " + d.ToolName

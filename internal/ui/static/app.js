@@ -529,6 +529,8 @@ function needRow(n) {
       h("span", { class: "meta" }, s.name + (s.mission ? " · " : ""), s.mission ? h("span", { class: "mono" }, s.mission) : null, " · waiting " + ago(n.at))),
     h("div", { class: "acts" }, need.signedOut
       ? [signInBtn(s)]
+      : openQuestion(s) && !simpleQuestion(openQuestion(s))
+      ? [inChatBtn(s)]
       : need.asking
       ? askingBtns(s, need.asking)
       : need.permission
@@ -554,6 +556,106 @@ function signInBtn(s) {
   } }, "Sign in");
 }
 
+// ----- Question card -----
+// Whatever an agent asks is answered here, in the chat: a permission, one
+// option of several, tick boxes, or your own words. The card shows what the
+// question is about (the command, the diff, the plan) as Claude Code does.
+
+// openQuestion is what the agent asks right now, or null.
+function openQuestion(s) { return !s.terminated && s.status === "needs_input" ? s.asking || s.menu || null : null; }
+function isYesNo(q) { return q.options.some((o) => /^(yes|allow|approve|proceed)\b/i.test(o)) && q.options.some((o) => /^(no|deny|reject)\b/i.test(o)); }
+// simpleQuestion: a few plain buttons are enough, so the board shows them.
+function simpleQuestion(q) { return !q.multi && !q.write && q.options.length <= 4; }
+function inChatBtn(s) {
+  return h("button", { class: "btn btn-p", type: "button", onclick: () => { openDrawer(s.id); if (!TERMINAL_AGENTS.has(s.agent)) setView("chat"); } }, "Answer");
+}
+
+async function reply(s, body, said) {
+  if (answering.has(s.id)) return;
+  answering.add(s.id);
+  const asked = openQuestion(s), draft = asked ? draftKey(s, asked) : "";
+  const answered = cards.get(s.id); // the next question may be up before this returns
+  document.querySelectorAll(`[data-answer="${s.id}"]`).forEach((x) => { x.disabled = true; });
+  try {
+    upsertSession(await api("POST", `/api/v1/sessions/${s.id}/answer`, body));
+    flash("Answered " + s.name + ": " + said);
+    if (cards.get(s.id) === answered) cards.delete(s.id);
+    drafts.delete(draft);
+  } catch (e) {
+    if (e.data && e.data.session) upsertSession(e.data.session);
+    flash(e.message, true);
+  } finally {
+    answering.delete(s.id);
+    render();
+    if (openId) { fillDrawer(); pollScreen(); }
+    document.querySelectorAll(`[data-answer="${s.id}"]`).forEach((x) => { x.disabled = false; });
+  }
+}
+
+// A card is kept while its question is the same, so what you ticked or typed
+// is not lost when the page refreshes.
+const cards = new Map(); // agent id -> { sig, el }
+// What you ticked or typed, by question: a card drawn again gets it back.
+const drafts = new Map();
+const draftKey = (s, q) => s.id + "|" + q.question + "|" + q.options.join("|");
+function questionCard(s, need) {
+  const q = openQuestion(s);
+  const sig = JSON.stringify([q && [q.question, q.body, q.options, q.checked], q && (q.body || !isYesNo(q)) ? "" : need.why, s.id === openId]);
+  const had = cards.get(s.id);
+  if (had && had.sig === sig) return had.el;
+  const el = drawQuestion(s, need, q);
+  cards.set(s.id, { sig, el });
+  return el;
+}
+
+function drawQuestion(s, need, q) {
+  const mine = s.id === openId;
+  const yesNo = !q || (isYesNo(q) && q.options.length <= 4 && !q.write);
+  const kind = need.signedOut ? "is signed out" : need.signoff ? "finished" : need.asking ? "asks before it starts" : !need.permission ? "needs you" : yesNo ? "needs permission" : "asks";
+  const head = h("div", { class: "q-top" }, av(s), h("b", {}, s.name), h("span", { class: "muted" }, kind), h("span", { class: "grow" }),
+    mine ? null : h("button", { class: "linkish", type: "button", onclick: () => openDrawer(s.id) }, "Open " + s.name));
+  const parts = [head];
+  if (!q || (need.permission && yesNo && !q.body)) parts.push(h("div", { class: "q-why" }, need.why));
+  if (q) {
+    if (q.body) parts.push(h("pre", { class: "q-body", tabindex: "0", "aria-label": "What it asks about" }, q.body));
+    parts.push(h("div", { class: "q-q" }, q.question));
+  }
+  if (need.signedOut) parts.push(h("div", { class: "q-acts" }, signInBtn(s)));
+  else if (need.signoff) parts.push(h("div", { class: "q-acts" }, h("button", { class: "btn btn-p", type: "button", onclick: () => signOffDialog(s.id) }, "Review changes")));
+  else if (!q && !need.permission) parts.push(h("div", { class: "q-acts" }, mine ? h("button", { class: "btn btn-p", type: "button", onclick: () => $("d-msg").focus() }, "Answer") : inChatBtn(s)));
+  else if (yesNo) parts.push(h("div", { class: "q-acts" }, ...permissionBtns(s, q)));
+  else parts.push(...questionOptions(s, q, need));
+  return h("div", { class: "q-card", "data-for": s.id }, ...parts);
+}
+
+function questionOptions(s, q, need) {
+  const note = (i) => (q.notes || [])[i] ? h("span", { class: "q-note" }, q.notes[i]) : null;
+  const words = (o) => optionLabel(o);
+  const end = q.write ? q.write - 1 : q.options.length;
+  const dismiss = need.asking ? null : h("button", { class: "linkish", type: "button", title: "Close the question without an answer (Esc)",
+    onclick: () => act(async () => { await api("POST", `/api/v1/sessions/${s.id}/keys`, { key: "Escape" }); cards.delete(s.id); pollScreen(); }, "Question closed. Tell " + s.name + " what to do instead.") }, "Skip");
+  const key = draftKey(s, q), kept = drafts.get(key);
+  if (q.multi) {
+    const boxes = q.options.map((o, i) => q.write === i + 1 || /^chat about this/i.test(o) ? null : h("input", { type: "checkbox", checked: (kept ? kept.includes(i) : (q.checked || [])[i]) || null, "data-n": String(i + 1),
+      onchange: () => drafts.set(key, boxes.map((b, n) => b && b.checked ? n : -1)) }));
+    const submit = h("button", { class: "btn btn-p", type: "button", "data-answer": s.id, onclick: () => {
+      const picks = boxes.map((b, i) => b && b.checked ? i + 1 : 0).filter(Boolean);
+      reply(s, { picks }, picks.length ? picks.map((n) => words(q.options[n - 1])).join(", ") : "none");
+    } }, "Submit");
+    return [h("div", { class: "q-opts" }, ...boxes.map((b, i) => b && h("label", { class: "q-opt" }, b, h("span", { class: "q-lbl" }, words(q.options[i]), note(i)))).filter(Boolean)),
+      h("div", { class: "q-acts" }, dismiss, submit)];
+  }
+  const row = (o, i) => h("button", { class: "q-opt", type: "button", "data-answer": s.id, onclick: () => reply(s, { choice: String(i + 1) }, words(o)) },
+    h("span", { class: "q-n" }, String(i + 1)), h("span", { class: "q-lbl" }, words(o), note(i)));
+  const out = [h("div", { class: "q-opts" }, ...q.options.slice(0, end).map(row))];
+  if (q.write) {
+    const box = h("input", { type: "text", placeholder: "Or write your own answer…", "aria-label": "Your own answer", value: kept || null, oninput: () => drafts.set(key, box.value) });
+    out.push(h("form", { class: "q-write", onsubmit: (e) => { e.preventDefault(); const t = box.value.trim(); if (t) reply(s, { text: t }, t); } },
+      box, dismiss, h("button", { class: "btn", type: "submit", "data-answer": s.id }, "Send answer")));
+  } else if (dismiss) out.push(h("div", { class: "q-acts" }, dismiss));
+  return out;
+}
+
 // One button per option of a Claude Code menu; the first is its default.
 function askingBtns(s, options) {
   return options.map((o, i) => answerBtn(s, String(i + 1), o, i === 0 ? "btn-p" : "")).reverse();
@@ -562,17 +664,17 @@ function askingBtns(s, options) {
 // The answers to a permission request: the options of the menu on the
 // agent's screen when Orbyte has read it, else Allow / Allow always / Deny,
 // which the daemon matches to that menu's own options.
-function permissionBtns(s) {
-  if (s.menu && s.menu.options && s.menu.options.length) {
+function permissionBtns(s, q = s.menu) {
+  if (q && q.options && q.options.length) {
     // Short names for Claude Code's long options; the full text is the tooltip.
     // Claude Code writes "don’t" with a curly apostrophe.
     const short = (o) => /don['’]?t ask again|always|allow all|(for|during) (this|the) session|auto-accept|from now on/i.test(o) ? "Allow always"
       : /^(yes|allow|approve|proceed)\b/i.test(o) ? "Allow once" : /^(no|deny|reject)\b/i.test(o) ? "Deny" : optionLabel(o);
-    const labels = s.menu.options.map(short);
+    const labels = q.options.map(short);
     // Two buttons never say the same thing: those that would show their own words.
     const clipped = (o) => { let t = optionLabel(o).replace(/^yes,\s*(and\s*)?/i, ""); t = t.charAt(0).toUpperCase() + t.slice(1); return t.length > 38 ? t.slice(0, 37) + "…" : t; };
-    labels.forEach((l, i) => { if (labels.indexOf(l) !== labels.lastIndexOf(l) && labels.indexOf(l) !== i) labels[i] = clipped(s.menu.options[i]); });
-    return s.menu.options.map((o, i) => {
+    labels.forEach((l, i) => { if (labels.indexOf(l) !== labels.lastIndexOf(l) && labels.indexOf(l) !== i) labels[i] = clipped(q.options[i]); });
+    return q.options.map((o, i) => {
       const b = answerBtn(s, String(i + 1), labels[i], i === 0 ? "btn-p" : "");
       b.title = optionLabel(o);
       return b;
@@ -605,6 +707,7 @@ function answerBtn(s, choice, label, cls) {
       flash(e.message, true);
     } finally {
       answering.delete(s.id);
+      cards.delete(s.id); // draw its buttons afresh
       render();
       if (openId) { fillDrawer(); pollScreen(); }
     }
@@ -1165,7 +1268,7 @@ function needsOf(s) {
   if (s.terminated) return null;
   if (s.status === "needs_input" && s.asking) {
     // A Claude Code menu before the agent runs (folder trust, MCP servers...).
-    return { why: "Claude Code asks: " + s.asking.question, asking: s.asking.options || [] };
+    return { why: "Claude Code asks: " + s.asking.question, asking: s.asking.options || [], permission: true };
   }
   if (s.status === "needs_input" && /signed out/i.test(s.attention || "") && /carry on\.$/.test(s.attention)) {
     return { why: s.attention, signedOut: true };
@@ -1379,27 +1482,20 @@ function fillDrawer() {
   $("d-stop").hidden = s.terminated || s.activity !== "active";
 
   const nb = $("d-needs");
-  nb.hidden = !need;
-  if (need) {
-    nb.replaceChildren(
-      need.pr ? av({ letter: "✓" }, "r-ok") : av(s),
-      h("span", { class: "why" }, need.pr ? need.why : s.name + ": " + need.why),
-      s.activityAt ? h("span", { class: "meta" }, ago(s.activityAt)) : null,
-      ...(need.pr
-        ? [!missionGroup(s).some((x) => x.role === "review" && !x.terminated) ? h("button", { class: "btn", type: "button", onclick: () => handOver(s.id, "review") }, "Start a review") : null,
-           h("a", { class: "btn btn-p", href: s.pr.url, target: "_blank", rel: "noopener" }, "Open " + prLabel(s.pr))]
-        : need.signoff
-          ? [h("button", { class: "btn btn-p", type: "button", onclick: () => signOffDialog(s.id) }, "Review changes")]
-        : need.signedOut
-          ? [signInBtn(s)]
-        : need.asking
-          ? askingBtns(s, need.asking)
-          : need.permission
-          ? permissionBtns(s)
-          : [h("button", { class: "btn btn-p", type: "button", onclick: () => $("d-msg").focus() }, "Answer")]),
-      need.asking ? h("span", { class: "hint" }, "Claude Code asks this before " + s.name + " can start. Each button presses that option's number in its terminal.")
-        : need.permission ? h("span", { class: "hint" }, s.menu ? s.menu.question + " These are the options on " + s.name + "'s screen." : "The full request is in the terminal.") : null);
+  // In Core's chat the whole crew's questions are here too: you answer them
+  // where you talk, not in each agent's terminal.
+  const asks = [];
+  if (need && !need.pr) asks.push(questionCard(s, need));
+  if (s.resident) for (const x of visible()) {
+    const n = x.id !== s.id && x.role !== "core" && !x.terminated ? needsOf(x) : null;
+    if (n && !n.pr) asks.push(questionCard(x, n));
   }
+  if (need && need.pr) asks.push(h("div", { class: "q-card" }, h("div", { class: "q-top" }, av({ letter: "✓" }, "r-ok"), h("span", {}, need.why), h("span", { class: "grow" }),
+    !missionGroup(s).some((x) => x.role === "review" && !x.terminated) ? h("button", { class: "btn", type: "button", onclick: () => handOver(s.id, "review") }, "Start a review") : null,
+    h("a", { class: "btn btn-p", href: s.pr.url, target: "_blank", rel: "noopener" }, "Open " + prLabel(s.pr)))));
+  nb.hidden = !asks.length;
+  // Leave cards that did not change where they are: focus and typing stay.
+  if (asks.length !== nb.children.length || asks.some((c, i) => nb.children[i] !== c)) nb.replaceChildren(...asks);
 
   const w = s.watch || {};
   const strip = $("d-watch");
@@ -1556,7 +1652,10 @@ async function pollScreen() {
       if (atBottom) term.scrollTop = term.scrollHeight;
       const s = sessions.find((x) => x.id === id);
       const tail = (screen || "").replace(/\s+$/, "").split("\n").slice(-30).join("\n");
-      const menu = MENU.test(tail) && !(s && s.status === "needs_input" && /permission|wants to use/i.test(s.attention || ""));
+      // A question the card can show is answered there; one Orbyte could not
+      // read gets the agent's screen and the keys to answer it, here.
+      const unread = s && s.status === "needs_input" && !openQuestion(s) && s.activity === "blocked" && Date.now() - Date.parse(s.activityAt) > 4000;
+      const menu = MENU.test(tail) && (unread || !(s && s.status === "needs_input" && (openQuestion(s) || s.activity === "blocked" || /permission|wants to use/i.test(s.attention || ""))));
       menuOpen = menu;
       const kb = $("d-keys");
       kb.hidden = true;
@@ -1569,7 +1668,8 @@ async function pollScreen() {
       if (menu) {
         const key = (k, label) => h("button", { class: "btn", type: "button", title: "Press " + k,
           onclick: async () => { try { await api("POST", `/api/v1/sessions/${id}/keys`, { key: k }); setTimeout(pollScreen, 250); } catch (e) { flash(e.message, true); } } }, label || k);
-        kb.replaceChildren(...[h("span", { class: "muted" }, "Menu open: use your arrow keys, Enter, Esc or s in the prompt, or"), key("Up", "↑"), key("Down", "↓"), key("Enter", "Enter"), key("Escape", "Esc"),
+        kb.replaceChildren(...[view === "chat" ? h("pre", { class: "q-body" }, tail.split("\n").slice(-18).join("\n")) : null,
+          h("span", { class: "muted" }, "Menu open: use your arrow keys, Enter, Esc or s in the prompt, or"), key("Up", "↑"), key("Down", "↓"), key("Space", "Space"), key("Enter", "Enter"), key("Escape", "Esc"),
           /session only/i.test(tail) ? key("s", "s · this session only") : null,
           ...["1", "2", "3", "4", "5"].map((n) => key(n))].filter(Boolean));
       }
@@ -3552,6 +3652,14 @@ $("d-send").addEventListener("submit", async (e) => {
   // The pictures' paths go with the words: Claude Code opens an image from
   // its path, as when you drag one into its terminal.
   const msg = [text, ...pics.map((im) => im.path)].filter(Boolean).join("\n");
+  const asked = sessions.find((x) => x.id === openId);
+  const q = asked && openQuestion(asked);
+  if (q && q.write && !q.multi && text && !text.startsWith("/")) {
+    input.value = ""; growMsg();
+    remember(openId, text);
+    reply(asked, { text }, text);
+    return;
+  }
   input.value = ""; growMsg();
   const sentImages = images; images = []; drawImages();
   const pending = showPending(msg);
@@ -3765,6 +3873,7 @@ function takeSlash(c) {
 $("d-msg").addEventListener("input", () => { slashSel = 0; drawSlash(); });
 $("d-msg").addEventListener("blur", () => setTimeout(() => { $("d-slash").hidden = true; }, 150));
 // The / button starts a Claude Code command, as typing / does.
+growMsg(); // Send starts greyed out: there is nothing to send yet
 $("d-slash-btn").addEventListener("click", () => {
   const t = $("d-msg");
   if (!t.value.startsWith("/")) t.value = "/" + t.value.replace(/^\s+/, "");

@@ -7,6 +7,7 @@ import (
 	"encoding/hex"
 	"fmt"
 	"regexp"
+	"slices"
 	"strings"
 	"time"
 )
@@ -85,8 +86,25 @@ type Asking struct {
 	Question string   `json:"question"`
 	Options  []string `json:"options"` // option n is chosen by pressing the digit n
 	// Cursor is the option Claude Code has highlighted (1-based; 0: unknown).
-	Cursor int       `json:"cursor,omitempty"`
-	At     time.Time `json:"at"`
+	Cursor int `json:"cursor,omitempty"`
+	// Notes[i] is what Claude Code says under option i+1 ("" for nothing).
+	Notes []string `json:"notes,omitempty"`
+	// Body is what the question is about: the command, the diff, the plan.
+	Body string `json:"body,omitempty"`
+	// Multi: several options may be ticked; Checked says which are now.
+	Multi   bool   `json:"multi,omitempty"`
+	Checked []bool `json:"checked,omitempty"`
+	// Write is the option that takes your own words (1-based; 0: none).
+	Write int       `json:"write,omitempty"`
+	At    time.Time `json:"at"`
+}
+
+// Same reports whether b asks the same thing as a.
+func (a *Asking) Same(b *Asking) bool {
+	if a == nil || b == nil {
+		return a == b
+	}
+	return a.Question == b.Question && a.Body == b.Body && slices.Equal(a.Options, b.Options) && slices.Equal(a.Checked, b.Checked)
 }
 
 // SignOff is a Dev agent's finished work, summarised for your approval.

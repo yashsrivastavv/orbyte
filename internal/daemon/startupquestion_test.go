@@ -50,7 +50,7 @@ func TestStartupMCPQuestionNeedsYou(t *testing.T) {
 	}
 	for name, c := range map[string]struct{ screen, attention string }{
 		"one server":   {mcpOne, "code-review-graph"},
-		"many servers": {mcpMany, "Choose in its terminal"},
+		"many servers": {mcpMany, "2 new MCP servers found"},
 	} {
 		t.Run(name, func(t *testing.T) {
 			ctx := context.Background()

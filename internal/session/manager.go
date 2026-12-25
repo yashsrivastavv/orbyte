@@ -553,15 +553,10 @@ func (m Manager) SendLogged(ctx context.Context, ref, from, text, logged string)
 			look()
 		}
 	}
-	if s.Attention == mcpChecklistNote {
-		if screen, err := m.Runtime.Screen(ctx, s.Runtime); err == nil && atChecklist(screen) {
-			return s, fmt.Errorf("%w: %s Then send your message", ErrMenuOpen, mcpChecklistNote)
-		}
-	}
 	if menu := m.menuInTheWay(ctx, s); menu != nil {
 		// Enter would pick the menu's highlighted option instead of sending.
 		_, _ = m.Lifecycle.SetMenu(ctx, s.ID, menu)
-		return s, fmt.Errorf("%w: %s is waiting for an answer to “%s”. Answer it first, then send your message", ErrMenuOpen, s.Name, menu.Question)
+		return s, fmt.Errorf("%w: %s is waiting for an answer to “%s”. Choose one of its options above the message box, then send your message", ErrMenuOpen, s.Name, menu.Question)
 	}
 	if draft := m.draftInTheWay(ctx, s); draft != "" {
 		// Pasting now would join the message onto what is already typed there.
@@ -1104,6 +1099,9 @@ conflict, a finished turn, a green PR, a merge, an exit, a plan proposed or done
 - If you can unblock a worker from what you know (an answer, the next step of the plan), do it with orbyte send.
 - If the user must decide or act (an approval, a question only they can answer, a red CI you cannot fix), tell
   them in one or two plain lines: who, what, and what they need to do.
+- A worker's question or permission request is already on the user's screen, with its options as buttons, above the
+  message box of this chat. Say in a line what it asks and which option you suggest, and that they can choose it
+  right here. Never tell the user to run orbyte attach, open a terminal or type a command to answer anything.
 - A worker that finished: read its result (orbyte peek <name>) and give the user a one-line status of the
   mission, then hand it on (QA, Review, PR) if that is clearly next.
 - Routine progress (CI running, a turn in the middle of the work): stay quiet. Don't repeat updates back.

@@ -355,14 +355,17 @@ func (m Manager) SetAsking(ctx context.Context, id domain.SessionID, a *domain.A
 				s.Attention = ""
 			}
 			s.Asking = nil
-		case s.Asking != nil && s.Asking.Question == a.Question && strings.Join(s.Asking.Options, "\n") == strings.Join(a.Options, "\n"):
+		case s.Asking.Same(a):
 			return nil
 		default:
 			a.At = now
+			again := s.Asking != nil && s.Asking.Question == a.Question // a box was ticked
 			s.Asking = a
 			s.Attention = askingText(a)
-			s.ActivityAt = now
-			s.AddEvent("needs", "", s.Attention)
+			if !again {
+				s.ActivityAt = now
+				s.AddEvent("needs", "", s.Attention)
+			}
 		}
 		s.UpdatedAt = now
 		return nil
@@ -379,7 +382,7 @@ func (m Manager) SetMenu(ctx context.Context, id domain.SessionID, a *domain.Ask
 		if a == nil && s.Menu == nil {
 			return nil
 		}
-		if a != nil && s.Menu != nil && s.Menu.Question == a.Question && strings.Join(s.Menu.Options, "\n") == strings.Join(a.Options, "\n") {
+		if a.Same(s.Menu) {
 			return nil
 		}
 		if a != nil {

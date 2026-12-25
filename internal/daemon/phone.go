@@ -744,6 +744,13 @@ func (s *Server) phoneState(w http.ResponseWriter, r *http.Request) {
 			case x.Asking != nil:
 				// A Claude Code menu before the agent runs: answer with a digit.
 				kind, options, text = "choice", x.Asking.Options, x.Asking.Question
+			case x.Menu != nil && !session.IsYesNo(x.Menu):
+				// Claude's own question: its options, without the one that
+				// takes typed words and what comes after it.
+				kind, options, text = "choice", x.Menu.Options, x.Menu.Question
+				if w := x.Menu.Write; w > 0 {
+					options = options[:w-1]
+				}
 			case x.Activity == domain.ActivityBlocked || strings.Contains(strings.ToLower(text), "wants to use"):
 				kind = "permission"
 			}

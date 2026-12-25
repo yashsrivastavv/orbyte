@@ -41,6 +41,9 @@ func OpenMenu(screen string) *domain.Asking { return openMenu(screen, false) }
 // openMenu with strict set needs the menu's key hints on screen: Codex draws
 // its message box differently, so a missing Claude Code box proves nothing.
 func openMenu(screen string, strict bool) *domain.Asking {
+	if a := DetectChecklist(screen); a != nil {
+		return a
+	}
 	a := DetectMenu(screen)
 	if a == nil {
 		return nil
@@ -97,6 +100,16 @@ var (
 	noOption     = regexp.MustCompile(`(?i)^(no|deny|reject|decline|cancel)\b`)
 )
 
+// IsYesNo reports whether a menu is a permission request: a yes or a no.
+func IsYesNo(a *domain.Asking) bool {
+	yes, no := false, false
+	for _, o := range a.Options {
+		yes = yes || yesOption.MatchString(o)
+		no = no || noOption.MatchString(o)
+	}
+	return yes && no
+}
+
 // MenuKey picks the key that gives choice on menu: an option's digit
 // ("1".."9"), or allow, always or deny matched to the menu's own wording.
 // deny falls back to Esc, which every Claude Code menu takes as "no".
@@ -142,6 +155,20 @@ func MenuKey(menu *domain.Asking, choice string) (string, string, error) {
 // click on a question that is already gone never ends up typed into the
 // agent's message box, and the key matches this menu's own options.
 func (m Manager) Answer(ctx context.Context, ref, choice string) (domain.Session, error) {
+	return m.Reply(ctx, ref, Reply{Choice: choice})
+}
+
+// Reply answers a question: one option (Choice), your own words (Text, for
+// the option that takes them), or the options to tick (Picks, 1-based).
+type Reply struct {
+	Choice string
+	Text   string
+	Picks  []int
+}
+
+// Reply is Answer for every kind of question.
+func (m Manager) Reply(ctx context.Context, ref string, r Reply) (domain.Session, error) {
+	choice := r.Choice
 	s, err := m.Resolve(ctx, ref)
 	if err != nil {
 		return domain.Session{}, err
@@ -160,24 +187,54 @@ func (m Manager) Answer(ctx context.Context, ref, choice string) (domain.Session
 		cur, _ := m.Store.Get(ctx, s.ID)
 		return cur, fmt.Errorf("%w: %s is not asking anything right now (it may have been answered in its terminal)", ErrNoMenu, s.Name)
 	}
-	key, label, err := MenuKey(menu, choice)
-	if err != nil {
-		return s, err
-	}
-	if err := m.pressMenu(ctx, s, screen, menu, key); err != nil {
-		return s, err
+	var key, label string
+	switch text := strings.Join(strings.Fields(r.Text), " "); {
+	case text != "":
+		if menu.Write == 0 || menu.Multi {
+			return s, fmt.Errorf("%s's question takes one of its options, not other words", s.Name)
+		}
+		if err := m.highlight(ctx, s, menu, menu.Write-1); err != nil {
+			return s, err
+		}
+		if err := m.Runtime.Send(ctx, s.Runtime, text); err != nil {
+			return s, err
+		}
+		label = "“" + clip(text, 200) + "”"
+	case menu.Multi && choice != "deny":
+		picks := r.Picks
+		if n := len(choice); picks == nil && n == 1 && choice[0] >= '1' && choice[0] <= '9' {
+			picks = []int{int(choice[0] - '0')} // the phone's buttons choose one
+		}
+		if picks == nil {
+			return s, errors.New("tick the options you want, then submit")
+		}
+		if label, err = m.tick(ctx, s, menu, picks); err != nil {
+			return s, err
+		}
+	default:
+		if key, label, err = MenuKey(menu, choice); err != nil {
+			return s, err
+		}
+		if menu.Write > 0 && key == fmt.Sprint(menu.Write) {
+			return s, errors.New("write your own answer for that option")
+		}
+		if err := m.pressMenu(ctx, s, screen, menu, key); err != nil {
+			return s, err
+		}
 	}
 	// Check it took: the same question with the same options still on
 	// screen means Claude Code did not accept the answer.
 	time.Sleep(450 * time.Millisecond)
+	var next *domain.Asking // the question that follows, if it is up already
 	if after, err := m.Runtime.Screen(ctx, s.Runtime); err == nil {
 		// The very same screen (a next request for another command differs).
-		if again := openMenu(after, s.IsCodex()); again != nil && sameMenu(again, menu) && after == screen {
-			return s, fmt.Errorf("%s's terminal did not take the answer; answer it there (Take over), and tell us what its menu looks like", s.Name)
+		next = openMenu(after, s.IsCodex())
+		if next != nil && sameMenu(next, menu) && after == screen {
+			return s, fmt.Errorf("%s's terminal did not take the answer. Try again; if it still does not, use its Terminal tab and tell us what the question looks like", s.Name)
 		}
 	}
 	m.Lifecycle.AddEvent(ctx, s.ID, "answer", "You", "Answered “"+menu.Question+"”: "+label)
-	_, _ = m.Lifecycle.SetMenu(ctx, s.ID, nil)
+	_, _ = m.Lifecycle.SetMenu(ctx, s.ID, next)
 	// Look again shortly: another request may follow (several tools in a
 	// row), or the agent is back at work.
 	go func(id domain.SessionID, denied bool) {
@@ -229,6 +286,122 @@ func (m Manager) pressMenu(ctx context.Context, s domain.Session, screen string,
 		}
 	}
 	return m.Runtime.Keys(ctx, s.Runtime, "Enter")
+}
+
+// readMenu is the menu on the agent's screen, which must still be asking q.
+func (m Manager) readMenu(ctx context.Context, s domain.Session, q string) (*domain.Asking, error) {
+	screen, err := m.Runtime.Screen(ctx, s.Runtime)
+	if err != nil {
+		return nil, err
+	}
+	a := openMenu(screen, s.IsCodex())
+	if a == nil || a.Question != q || a.Cursor == 0 {
+		return nil, fmt.Errorf("%s's question changed while it was being answered; look at it again", s.Name)
+	}
+	return a, nil
+}
+
+// highlight moves the menu's cursor to option i (0-based) and checks that it
+// is there.
+func (m Manager) highlight(ctx context.Context, s domain.Session, menu *domain.Asking, i int) error {
+	for try := 0; try < 4; try++ {
+		cur, err := m.readMenu(ctx, s, menu.Question)
+		if err != nil {
+			return err
+		}
+		at := cur.Cursor - 1
+		if at == i {
+			return nil
+		}
+		step := "Down"
+		if i < at {
+			step = "Up"
+		}
+		for n := abs(i - at); n > 0; n-- {
+			if err := m.Runtime.Keys(ctx, s.Runtime, step); err != nil {
+				return err
+			}
+		}
+		time.Sleep(menuPause)
+	}
+	return fmt.Errorf("%s's terminal did not move to that option", s.Name)
+}
+
+// menuPause gives Claude Code time to redraw a menu after a key.
+const menuPause = 180 * time.Millisecond
+
+// tick sets a question's tick boxes to exactly picks and submits it. It
+// reads the screen after every step, so nothing is submitted unless the
+// boxes show what was asked for.
+func (m Manager) tick(ctx context.Context, s domain.Session, menu *domain.Asking, picks []int) (string, error) {
+	want := make([]bool, len(menu.Options))
+	var names []string
+	for _, p := range picks {
+		if p < 1 || p > len(want) {
+			return "", fmt.Errorf("choose options from 1 to %d", len(want))
+		}
+		if p == menu.Write {
+			return "", errors.New("that option takes your own words")
+		}
+		if !want[p-1] {
+			want[p-1] = true
+			names = append(names, menu.Options[p-1])
+		}
+	}
+	for i := range want {
+		if i+1 == menu.Write {
+			continue
+		}
+		cur, err := m.readMenu(ctx, s, menu.Question)
+		if err != nil {
+			return "", err
+		}
+		if cur.Checked[i] == want[i] {
+			continue
+		}
+		if err := m.highlight(ctx, s, menu, i); err != nil {
+			return "", err
+		}
+		if err := m.Runtime.Keys(ctx, s.Runtime, "Space"); err != nil {
+			return "", err
+		}
+		time.Sleep(menuPause)
+		if cur, err = m.readMenu(ctx, s, menu.Question); err != nil {
+			return "", err
+		}
+		if cur.Checked[i] != want[i] {
+			return "", fmt.Errorf("%s's terminal did not tick “%s”; nothing was submitted", s.Name, menu.Options[i])
+		}
+	}
+	screen, err := m.Runtime.Screen(ctx, s.Runtime)
+	if err != nil {
+		return "", err
+	}
+	if !checklistFooter.MatchString(screen) {
+		// A Submit button sits under the options: go down to it.
+		if err := m.highlight(ctx, s, menu, len(want)-1); err != nil {
+			return "", err
+		}
+		if err := m.Runtime.Keys(ctx, s.Runtime, "Down"); err != nil {
+			return "", err
+		}
+		time.Sleep(menuPause)
+		if screen, err = m.Runtime.Screen(ctx, s.Runtime); err != nil {
+			return "", err
+		}
+		on := false
+		for _, l := range strings.Split(screen, "\n") {
+			l = strings.TrimSpace(strings.Trim(strings.TrimSpace(l), boxChars))
+			on = on || (submitRow.MatchString(l) && strings.ContainsAny(l, "❯›>"))
+		}
+		if !on {
+			return "", fmt.Errorf("%s's options are ticked, but Orbyte could not reach its Submit button", s.Name)
+		}
+	}
+	if len(names) == 0 {
+		names = []string{"none"}
+	}
+	return strings.Join(names, ", "), m.Runtime.Keys(ctx, s.Runtime, "Enter")
 }
 
 func abs(n int) int {

@@ -134,7 +134,7 @@ func TestAnswerUsesTheMenuOnScreen(t *testing.T) {
 		t.Fatalf("menu %+v", cur.Menu)
 	}
 	// A message now would be swallowed by the menu: refused.
-	if _, err := c.Send(ctx, s.Name, "hello"); err == nil || !strings.Contains(err.Error(), "Answer it first") {
+	if _, err := c.Send(ctx, s.Name, "hello"); err == nil || !strings.Contains(err.Error(), "Choose one of its options") {
 		t.Fatalf("send during a menu: %v", err)
 	}
 	if err := c.Answer(ctx, s.Name, "always"); err != nil {
