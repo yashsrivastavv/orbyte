@@ -6,6 +6,7 @@ import (
 	"strings"
 
 	"github.com/yashsrivastavv/orbyte/internal/domain"
+	"github.com/yashsrivastavv/orbyte/internal/runtime/tmux"
 )
 
 // A numbered menu option as Claude Code draws it: "❯ 1. Yes, proceed".
@@ -122,11 +123,27 @@ func DetectMenu(screen string) *domain.Asking {
 	return &domain.Asking{Question: q, Options: opts, Cursor: cursor}
 }
 
-// watchStartup reads the terminal of an agent that has not reported in yet
-// (or is known to be at a menu) and records the menu Claude shows, so the
-// person sees it in Needs you instead of an agent stuck at "Starting".
+// startupQuestion is a question Claude Code asks before it runs. It can come
+// after the SessionStart hook, so the agent already looks idle.
+var startupQuestion = regexp.MustCompile(`(?i)mcp server|\.mcp\.json|trust (the files|this folder)`)
+
+// mcpChecklist is that question when a repository brings several MCP
+// servers: a checklist without numbers, answered in the terminal.
+var mcpChecklist = regexp.MustCompile(`(?i)\d+ new MCP servers found`)
+
+const mcpChecklistNote = "Claude Code asks which of this repository's MCP servers to use. Choose in its terminal."
+
+func atChecklist(screen string) bool {
+	_, box := tmux.Composer(screen)
+	return !box && mcpChecklist.MatchString(screen) && menuFooter.MatchString(screen)
+}
+
+// watchStartup reads the terminal of an agent that may be at a question
+// Claude Code asks before it runs, and records it, so the person sees it in
+// Needs you instead of an agent that seems idle or stuck at "Starting".
 func (m Manager) watchStartup(ctx context.Context, s domain.Session) {
-	if s.Activity != domain.ActivityStarting && s.Asking == nil {
+	starting := s.Activity == domain.ActivityStarting || s.Asking != nil
+	if !starting && s.Activity != domain.ActivityIdle {
 		return
 	}
 	// Only the visible screen: an answered menu may linger in scrollback.
@@ -134,5 +151,17 @@ func (m Manager) watchStartup(ctx context.Context, s domain.Session) {
 	if err != nil {
 		return
 	}
-	_, _ = m.Lifecycle.SetAsking(ctx, s.ID, DetectMenu(screen))
+	if !s.IsCodex() && s.Asking == nil && atChecklist(screen) {
+		_, _ = m.Lifecycle.ApplyHook(ctx, s.ID, domain.ActivityWaiting, mcpChecklistNote)
+		return
+	}
+	if starting {
+		_, _ = m.Lifecycle.SetAsking(ctx, s.ID, DetectMenu(screen))
+		return
+	}
+	// Idle: only a real menu with one of those questions, never a list in
+	// the agent's reply or a menu you opened yourself.
+	if a := openMenu(screen, true); a != nil && startupQuestion.MatchString(a.Question+"\n"+strings.Join(a.Options, "\n")) {
+		_, _ = m.Lifecycle.SetAsking(ctx, s.ID, a)
+	}
 }

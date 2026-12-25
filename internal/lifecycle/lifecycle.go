@@ -78,11 +78,12 @@ func (m Manager) ApplyHook(ctx context.Context, id domain.SessionID, a domain.Ac
 	})
 }
 
-// AddEventSent records a message: logged in the history, and who sent the
-// text the agent actually received.
-func (m Manager) AddEventSent(ctx context.Context, id domain.SessionID, kind, from, logged, sent string) {
+// NoteSent remembers who is about to send a message, before it is typed: the
+// agent can write it to its transcript while Orbyte is still typing, and the
+// chat must know then that the words are yours. sent is the text the agent
+// receives, logged your own words in it.
+func (m Manager) NoteSent(ctx context.Context, id domain.SessionID, from, logged, sent string) {
 	_, _ = m.Store.Update(ctx, id, func(s *domain.Session) error {
-		s.AddEvent(kind, from, logged)
 		s.NoteSent(from, sent)
 		if logged != sent {
 			s.NoteSent(from, logged)
@@ -108,6 +109,9 @@ const (
 	ProbeFailed             // the probe itself failed: unknown, not dead
 )
 
+// exitGrace is how long a terminal may outlive its agent's "session ended".
+const exitGrace = 8 * time.Second
+
 // ApplyProbe records a liveness probe. Only a confirmed-dead runtime moves the
 // session to exited; a failed probe is counted and nothing else changes.
 func (m Manager) ApplyProbe(ctx context.Context, id domain.SessionID, r ProbeResult) (domain.Session, error) {
@@ -118,6 +122,16 @@ func (m Manager) ApplyProbe(ctx context.Context, id domain.SessionID, r ProbeRes
 		switch r {
 		case ProbeAlive:
 			s.ProbeFailures = 0
+			if now := m.now(); s.Activity == domain.ActivityExited && now.Sub(s.ActivityAt) > exitGrace {
+				// Its terminal closes when it exits, so it did not: the "session
+				// ended" came from another Claude Code started inside its folder
+				// (a hook, a plugin, claude -p), or it went on after one.
+				s.Activity = domain.ActivityIdle
+				if s.Turns == 0 {
+					s.Activity = domain.ActivityStarting
+				}
+				s.ActivityAt, s.UpdatedAt = now, now
+			}
 		case ProbeFailed:
 			s.ProbeFailures++
 		case ProbeDead:

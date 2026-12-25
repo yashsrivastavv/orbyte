@@ -751,7 +751,7 @@ func (s *Server) phoneState(w http.ResponseWriter, r *http.Request) {
 		case st == domain.StatusSignOff && x.SignOff != nil:
 			a.Needs = true
 			needs = append(needs, PhoneItem{Kind: "signoff", ID: string(x.ID), Name: x.Name, Role: string(x.Role), Mission: x.Mission,
-				Text: firstLineOf(x.Prompt), At: x.SignOff.At, PR: toPhonePR(x.PR), SignOff: x.SignOff,
+				Text: domain.TaskTitle(x.Prompt), At: x.SignOff.At, PR: toPhonePR(x.PR), SignOff: x.SignOff,
 				InPlan: s.planOf(r.Context(), x.ID), Checks: s.defaultChecks(x)})
 		case st == domain.StatusPRReady && x.PR != nil:
 			a.Needs = true
@@ -780,7 +780,7 @@ func (s *Server) phoneMission(w http.ResponseWriter, r *http.Request) {
 	}
 	out := map[string]any{"agent": PhoneAgent{ID: string(x.ID), Name: x.Name, Role: string(x.Role), Mission: x.Mission, Repo: repoName(x.RepoPath),
 		Status: string(x.Status()), Needs: x.Status() == domain.StatusNeedsInput || x.Status() == domain.StatusPRReady, PR: toPhonePR(x.PR)},
-		"title": firstLineOf(x.Prompt), "attention": x.Attention, "activity": string(x.Activity), "chat": []chatlog.Item{}}
+		"title": domain.TaskTitle(x.Prompt), "attention": x.Attention, "activity": string(x.Activity), "chat": []chatlog.Item{}}
 	if x.Asking != nil {
 		out["asking"] = x.Asking
 	}
@@ -801,17 +801,6 @@ func (s *Server) phoneMission(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	writeJSON(w, 200, out)
-}
-
-func firstLineOf(s string) string {
-	s = strings.TrimSpace(s)
-	if i := strings.IndexByte(s, '\n'); i >= 0 {
-		s = s[:i]
-	}
-	if len(s) > 200 {
-		s = s[:200] + "…"
-	}
-	return s
 }
 
 // phoneAnswer answers a permission menu: allow once, allow always, or deny.

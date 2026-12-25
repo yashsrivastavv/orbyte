@@ -264,7 +264,7 @@ func (m Manager) Spawn(ctx context.Context, req SpawnRequest) (domain.Session, e
 	if err := claudecode.ValidModel(rec.Model); err != nil {
 		return domain.Session{}, err
 	}
-	rec.AddEvent("spawn", req.By, firstLine(req.Prompt))
+	rec.AddEvent("spawn", req.By, domain.TaskTitle(req.Prompt))
 	if err := m.Store.Create(ctx, rec); err != nil {
 		return domain.Session{}, err
 	}
@@ -536,12 +536,26 @@ func (m Manager) SendLogged(ctx context.Context, ref, from, text, logged string)
 	if strings.TrimSpace(text) == "" {
 		return s, errors.New("message is empty")
 	}
-	if s.Activity == domain.ActivityStarting {
+	// It may be at a question Claude Code asks before it runs.
+	look := func() {
+		m.watchStartup(ctx, s)
+		if cur, err := m.Store.Get(ctx, s.ID); err == nil {
+			s = cur
+		}
+	}
+	look()
+	if s.Activity == domain.ActivityStarting && s.Asking == nil {
 		// Typed before its box is up, a message is lost.
 		if w, ok := m.Runtime.(interface {
 			WaitReady(ctx context.Context, name string, d time.Duration)
 		}); ok {
 			w.WaitReady(ctx, s.Runtime, 20*time.Second)
+			look()
+		}
+	}
+	if s.Attention == mcpChecklistNote {
+		if screen, err := m.Runtime.Screen(ctx, s.Runtime); err == nil && atChecklist(screen) {
+			return s, fmt.Errorf("%w: %s Then send your message", ErrMenuOpen, mcpChecklistNote)
 		}
 	}
 	if menu := m.menuInTheWay(ctx, s); menu != nil {
@@ -553,6 +567,10 @@ func (m Manager) SendLogged(ctx context.Context, ref, from, text, logged string)
 		// Pasting now would join the message onto what is already typed there.
 		return s, fmt.Errorf("%w: %s's message box already has text typed in it, not sent: “%s”. Send or clear it in the terminal first, so your message is not joined onto it", ErrDraft, s.Name, clip(draft, 80))
 	}
+	if from == "" {
+		from = "You"
+	}
+	m.Lifecycle.NoteSent(ctx, s.ID, from, logged, text)
 	if err := m.Runtime.Send(ctx, s.Runtime, text); err != nil {
 		if errors.Is(err, tmux.ErrNotTaken) {
 			stuck.Store(s.ID, text)
@@ -560,10 +578,7 @@ func (m Manager) SendLogged(ctx context.Context, ref, from, text, logged string)
 		}
 		return s, err
 	}
-	if from == "" {
-		from = "You"
-	}
-	m.Lifecycle.AddEventSent(ctx, s.ID, "message", from, logged, text)
+	m.Lifecycle.AddEvent(ctx, s.ID, "message", from, logged)
 	return m.Store.Get(ctx, s.ID)
 }
 
@@ -704,7 +719,9 @@ func (m Manager) Probe(ctx context.Context, s domain.Session) {
 	case !alive:
 		result = lifecycle.ProbeDead
 	}
-	_, _ = m.Lifecycle.ApplyProbe(ctx, s.ID, result)
+	if cur, err := m.Lifecycle.ApplyProbe(ctx, s.ID, result); err == nil {
+		s = cur
+	}
 	if result == lifecycle.ProbeAlive {
 		m.watchStartup(ctx, s)
 		m.WatchMenu(ctx, s)

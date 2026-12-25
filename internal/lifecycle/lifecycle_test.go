@@ -4,6 +4,7 @@ import (
 	"context"
 	"path/filepath"
 	"testing"
+	"time"
 
 	"github.com/yashsrivastavv/orbyte/internal/domain"
 	"github.com/yashsrivastavv/orbyte/internal/store"
@@ -41,6 +42,23 @@ func TestFailedProbeIsNotDeath(t *testing.T) {
 	s, _ = m.ApplyProbe(ctx, id, ProbeDead)
 	if s.Status() != domain.StatusExited {
 		t.Fatalf("confirmed dead runtime should show exited, got %s", s.Status())
+	}
+}
+
+// A nested Claude Code (a hook, a plugin) reports its own end with this
+// agent's id: with the terminal still open, the agent is not gone.
+func TestAnOpenTerminalUndoesAFalseExit(t *testing.T) {
+	ctx := context.Background()
+	m, id := setup(t)
+	at := time.Now()
+	m.Now = func() time.Time { return at }
+	m.ApplyHook(ctx, id, domain.ActivityExited, "")
+	if s, _ := m.ApplyProbe(ctx, id, ProbeAlive); s.Activity != domain.ActivityExited {
+		t.Fatal("its terminal may take a moment to close")
+	}
+	at = at.Add(exitGrace + time.Second)
+	if s, _ := m.ApplyProbe(ctx, id, ProbeAlive); s.Activity != domain.ActivityStarting {
+		t.Fatalf("still %s with its terminal open", s.Activity)
 	}
 }
 

@@ -38,6 +38,7 @@ type SessionDTO struct {
 	Usage     domain.Usage  `json:"usage"`
 	RoleLabel string        `json:"roleLabel"`
 	Hands     string        `json:"hands"`
+	Title     string        `json:"title"` // its task in a few words
 	Attach    []string      `json:"attach,omitempty"`
 	// Watch: why the PR cannot be watched, or what feedback is held back.
 	Watch observe.Watch `json:"watch"`
@@ -251,7 +252,7 @@ func (s *Server) autoReview() bool {
 }
 
 func (s *Server) dto(x domain.Session) SessionDTO {
-	d := SessionDTO{Session: x, Status: x.Status(), RoleLabel: x.Role.Label(), Hands: x.Hands(), Usage: x.TotalUsage()}
+	d := SessionDTO{Session: x, Status: x.Status(), RoleLabel: x.Role.Label(), Hands: x.Hands(), Title: domain.TaskTitle(x.Prompt), Usage: x.TotalUsage()}
 	d.Sent = nil // only for naming senders in the chat; not sent to the UI
 	if x.SignOff != nil {
 		d.InPlan, d.Checks = s.planOf(context.Background(), x.ID), s.defaultChecks(x)

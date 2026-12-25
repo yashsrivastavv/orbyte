@@ -123,9 +123,7 @@ function title(s) {
     const dev = sessions.find((x) => x.id === s.reviewOf);
     if (dev) return title(dev);
   }
-  let t = (s.prompt || "").split("\n")[0];
-  t = t.replace(/^Jira ticket [A-Z][A-Z0-9]+-\d+:\s*/, "").replace(/^Review the work of /, "Review: ");
-  return t || "(no task)";
+  return (s.title || "").replace(/^Review the work of /, "Review: ") || "(no task)";
 }
 
 // A QA or Review card names whose work it checks, so it does not read as a
@@ -1365,6 +1363,7 @@ function fillDrawer() {
   $("d-title").replaceChildren(...(s.resident
     ? [h("span", { class: "core-mark", "aria-hidden": "true" }, h("img", { src: "mark-light.svg", alt: "" })), "Core, your orchestrator"]
     : [title(s)]));
+  $("d-title").title = s.resident ? "" : (s.prompt || "").slice(0, 600);
   const meta = [];
   if (s.resident) meta.push(h("span", {}, "Tell Core what you want; it assigns the work and watches the crew"));
   else {
@@ -1855,7 +1854,9 @@ function normText(t) { return String(t || "").replace(/\[Image #\d+\]|\S*\/\.orb
 function settlePending(id, items) {
   const list = pendingBy[id];
   if (!list || !list.length) return;
-  const seen = items.filter((it) => it.kind === "user" && (it.from || "You") === "You");
+  // "Terminal" is Orbyte's guess when it has no record of who sent the words:
+  // if they are the ones just sent from here, they are these.
+  const seen = items.filter((it) => it.kind === "user" && ["You", "Terminal"].includes(it.from || "You"));
   const s = sessions.find((x) => x.id === id);
   const idle = s && s.status !== "working" && s.status !== "starting";
   const lastReply = Math.max(0, ...items.filter((it) => it.kind === "assistant" && it.at).map((it) => Date.parse(it.at)));
@@ -1865,6 +1866,7 @@ function settlePending(id, items) {
     return !seen.some((it) => {
       const got = normText(it.text);
       const when = it.at ? Date.parse(it.at) : 0;
+      if (when && when < p.at - 5000) return false; // the same words, said earlier
       return (want && got.startsWith(want)) || (!want && it.images && when >= p.at - 5000);
     });
   });
