@@ -144,10 +144,13 @@ jobs:
           cache: false
       - run: sudo apt-get update && sudo apt-get install -y imagemagick binutils-mingw-w64-x86-64 nsis
       - run: scripts/package-windows.sh v0.0.1
+      - run: CGO_ENABLED=0 go build -o dist/orbyte ./cmd/orbyte # for WSL, below
       - uses: actions/upload-artifact@v4
         with:
           name: windows-installer
-          path: dist/Orbyte-Setup.exe
+          path: |
+            dist/Orbyte-Setup.exe
+            dist/orbyte
 
   windows-app:
     needs: windows-installer
@@ -184,6 +187,45 @@ jobs:
           Start-Sleep 2
           if (Get-Process Orbyte -ErrorAction SilentlyContinue) { throw "still running after uninstalling" }
           if (Test-Path "$dir\Orbyte.exe") { throw "still installed" }
+
+  windows-wsl:
+    # The whole thing: the app starts the daemon inside WSL, Windows reaches
+    # it, the board opens in its own window, and WSL stays up while it runs.
+    needs: windows-installer
+    runs-on: windows-latest
+    timeout-minutes: 25
+    steps:
+      - uses: Vampire/setup-wsl@v5
+        with:
+          distribution: Ubuntu-24.04
+          wsl-version: 2
+          additional-packages: tmux git curl
+      - uses: actions/download-artifact@v4
+        with:
+          name: windows-installer
+          path: dist
+      - name: Start Orbyte in WSL
+        shell: pwsh
+        run: |
+          $env:WSL_UTF8 = 1
+          wsl --list --verbose
+          wsl -e sh -c 'mkdir -p ~/.local/bin && cp dist/orbyte ~/.local/bin/ && chmod +x ~/.local/bin/orbyte'
+          Start-Process dist\Orbyte-Setup.exe -ArgumentList /S -Wait
+          Start-Process "$env:LOCALAPPDATA\Programs\Orbyte\Orbyte.exe"
+          $ok = $false
+          foreach ($i in 1..60) {
+            Start-Sleep 2
+            try { $t = Invoke-RestMethod http://127.0.0.1:7733/api/v1/tray -TimeoutSec 3; $ok = $true; break } catch {}
+          }
+          wsl -e sh -c 'tail -n 20 ~/.orbyte/app-daemon.log'
+          if (!$ok) { throw "Windows cannot reach the daemon in WSL" }
+          $t | ConvertTo-Json
+          $w = $null
+          foreach ($i in 1..15) { Start-Sleep 2; $w = Get-Process msedge -ErrorAction SilentlyContinue | Where-Object MainWindowTitle -eq "Orbyte"; if ($w) { break } }
+          if (!$w) { throw "the board's window did not open" }
+          Start-Sleep 90
+          Invoke-RestMethod http://127.0.0.1:7733/api/v1/tray -TimeoutSec 5 | Out-Null
+          "Still up after 90 seconds"
 
   android:
     needs: changes
