@@ -23,7 +23,7 @@
 <p align="center">
   <a href="https://github.com/yashsrivastavv/orbyte/releases/latest"><img alt="latest release" src="https://img.shields.io/github/v/release/yashsrivastavv/orbyte?color=C9A2FF"></a>
   <a href="LICENSE"><img alt="license" src="https://img.shields.io/badge/license-Apache--2.0-8B7CFF"></a>
-  <img alt="platforms" src="https://img.shields.io/badge/platform-macOS%20%7C%20Linux-3DDC97">
+  <img alt="platforms" src="https://img.shields.io/badge/platform-macOS%20%7C%20Linux%20%7C%20Windows%20(WSL)-3DDC97">
   <img alt="agents" src="https://img.shields.io/badge/agents-Claude%20Code%20%7C%20Codex-FFB547">
   <img alt="code hosts" src="https://img.shields.io/badge/code%20host-GitHub%20%7C%20GitLab-8A93A6">
   <a href="https://github.com/yashsrivastavv/orbyte/stargazers"><img alt="GitHub stars" src="https://img.shields.io/github/stars/yashsrivastavv/orbyte?style=social"></a>
@@ -83,9 +83,9 @@ an agent that is waiting for you.
 | Feedback loop | CI failures, review comments and merge conflicts routed back to the Dev agent |
 | Existing PRs | Link a PR or MR in the task and the agent continues it instead of opening a new one |
 | Permissions | Answer Claude Code's prompts from the board or phone; "Allow always" carries to every new agent on the repo |
-| Apps | macOS app, Linux app (.deb), browser board, iPhone and Android apps |
+| Apps | macOS app, Linux app (.deb), Windows app (agents in WSL), browser board, iPhone and Android apps |
 | Phone access | On your Wi-Fi or [Tailscale](https://tailscale.com) network; no hosted relay yet |
-| Not yet | Windows, other agents (Gemini CLI, OpenCode, Cursor), cloud agents, scheduled tasks |
+| Not yet | Native Windows without WSL, other agents (Gemini CLI, OpenCode, Cursor), cloud agents, scheduled tasks |
 
 ## Install
 
@@ -168,7 +168,7 @@ To report a security problem, see [SECURITY.md](SECURITY.md).
 | Reach your crew away from home without Tailscale | The phone app should work anywhere |
 | Gemini CLI and OpenCode agents | More agents, same pipeline |
 | Wrap up an agent when its PR merges | Fewer finished agents to tidy by hand |
-| Linux AppImage, Windows through WSL | More machines |
+| Linux AppImage, native Windows terminals without WSL | More machines |
 | Scheduled and webhook-started tasks | "Every night, fix flaky tests" |
 
 The full plan and design rules: [PLAN.md](PLAN.md). Ideas and bugs: [open an issue](https://github.com/yashsrivastavv/orbyte/issues/new/choose).

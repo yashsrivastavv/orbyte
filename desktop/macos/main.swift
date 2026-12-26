@@ -27,9 +27,15 @@ final class TitleBarStrip: NSView {
     override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
 }
 
-final class AppDelegate: NSObject, NSApplicationDelegate, WKNavigationDelegate, WKUIDelegate, WKScriptMessageHandler {
+final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMenuDelegate, WKNavigationDelegate, WKUIDelegate, WKScriptMessageHandler {
     var window: NSWindow!
     var webView: WKWebView!
+    var statusItem: NSStatusItem!
+    var tray = Tray()
+    var pendingAgent: String? // opened from the menu bar before the page was up
+    let launchedVersion = AppDelegate.versionOnDisk()
+    // Started again after an update while only the menu bar icon showed.
+    let background = CommandLine.arguments.contains("--background")
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         buildMenu()
@@ -79,14 +85,168 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKNavigationDelegate, 
 
         window.center()
         window.setFrameAutosaveName("Orbyte.main")
-        window.makeKeyAndOrderFront(nil)
-        NSApp.activate(ignoringOtherApps: true)
+        window.isReleasedWhenClosed = false // closing hides it; the menu bar icon brings it back
+        window.delegate = self
+        buildStatusItem()
+        if background {
+            NSApp.setActivationPolicy(.accessory)
+        } else {
+            window.makeKeyAndOrderFront(nil)
+            NSApp.activate(ignoringOtherApps: true)
+        }
 
         showMessage("Connecting to the Orbyte daemon…")
         connect(attempt: 0)
     }
 
-    func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool { true }
+    // Closing the window leaves Orbyte in the menu bar; Quit ends the app.
+    func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool { false }
+
+    func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows: Bool) -> Bool {
+        showWindow(nil)
+        return true
+    }
+
+    func windowWillClose(_ notification: Notification) {
+        // No window, no Dock icon: only the menu bar.
+        NSApp.setActivationPolicy(.accessory)
+    }
+
+    @objc func showWindow(_ sender: Any?) {
+        NSApp.setActivationPolicy(.regular)
+        window.makeKeyAndOrderFront(nil)
+        NSApp.activate(ignoringOtherApps: true)
+    }
+
+    // MARK: menu bar
+
+    struct Tray: Decodable {
+        struct Item: Decodable { let id: String; let name: String; let text: String }
+        var running = 0
+        var working = 0
+        var needs: [Item] = []
+    }
+
+    func buildStatusItem() {
+        statusItem = NSStatusBar.system.statusItem(withLength: NSStatusItem.variableLength)
+        statusItem.button?.image = AppDelegate.statusIcon()
+        statusItem.button?.imagePosition = .imageLeading
+        statusItem.button?.toolTip = "Orbyte"
+        let menu = NSMenu()
+        menu.delegate = self // filled each time it opens
+        menu.autoenablesItems = false
+        statusItem.menu = menu
+        let timer = Timer(timeInterval: 5, repeats: true) { [weak self] _ in self?.refreshTray() }
+        RunLoop.main.add(timer, forMode: .common)
+        refreshTray()
+    }
+
+    // The planet and its ring, drawn as a template so macOS colours it for
+    // light and dark menu bars.
+    static func statusIcon() -> NSImage {
+        let image = NSImage(size: NSSize(width: 20, height: 18), flipped: false) { rect in
+            NSColor.black.set()
+            let center = NSPoint(x: rect.midX, y: rect.midY)
+            let planet = NSBezierPath(ovalIn: NSRect(x: center.x - 4.6, y: center.y - 4.6, width: 9.2, height: 9.2))
+            planet.fill()
+            let ring = NSBezierPath(ovalIn: NSRect(x: -9.2, y: -3.1, width: 18.4, height: 6.2))
+            var turn = AffineTransform(translationByX: center.x, byY: center.y)
+            turn.rotate(byDegrees: 24)
+            ring.transform(using: turn)
+            // A gap between ring and planet, so both read at this size.
+            NSGraphicsContext.current?.compositingOperation = .clear
+            ring.lineWidth = 3.2
+            ring.stroke()
+            NSGraphicsContext.current?.compositingOperation = .sourceOver
+            ring.lineWidth = 1.5
+            ring.stroke()
+            return true
+        }
+        image.isTemplate = true
+        return image
+    }
+
+    func refreshTray() {
+        var req = URLRequest(url: boardURL.appendingPathComponent("api/v1/tray"))
+        req.timeoutInterval = 3
+        URLSession.shared.dataTask(with: req) { data, _, _ in
+            let next = data.flatMap { try? JSONDecoder().decode(Tray.self, from: $0) } ?? Tray()
+            DispatchQueue.main.async {
+                self.tray = next
+                self.statusItem.button?.title = next.needs.isEmpty ? "" : " \(next.needs.count)"
+                self.statusItem.button?.toolTip = self.trayLine()
+                self.restartIfUpdated()
+            }
+        }.resume()
+    }
+
+    func trayLine() -> String {
+        if tray.running == 0 { return "Orbyte: no agents running" }
+        let agents = tray.running == 1 ? "1 agent" : "\(tray.running) agents"
+        let needs = tray.needs.isEmpty ? "" : " · \(tray.needs.count) \(tray.needs.count == 1 ? "needs" : "need") you"
+        return "\(agents) · \(tray.working) working\(needs)"
+    }
+
+    func menuNeedsUpdate(_ menu: NSMenu) {
+        guard menu === statusItem.menu else { return }
+        menu.removeAllItems()
+        let line = NSMenuItem(title: trayLine(), action: nil, keyEquivalent: "")
+        line.isEnabled = false
+        menu.addItem(line)
+        if !tray.needs.isEmpty {
+            menu.addItem(.separator())
+            for item in tray.needs.prefix(8) {
+                let row = NSMenuItem(title: "\(item.name): \(item.text)", action: #selector(openAgent(_:)), keyEquivalent: "")
+                row.target = self
+                row.representedObject = item.id
+                menu.addItem(row)
+            }
+        }
+        menu.addItem(.separator())
+        let open = NSMenuItem(title: "Open Orbyte", action: #selector(showWindow(_:)), keyEquivalent: "")
+        open.target = self
+        menu.addItem(open)
+        let quit = NSMenuItem(title: "Quit Orbyte", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "")
+        quit.target = NSApp
+        quit.toolTip = "Closes the app. Your agents keep running."
+        menu.addItem(quit)
+    }
+
+    @objc func openAgent(_ sender: NSMenuItem) {
+        guard let id = sender.representedObject as? String else { return }
+        pendingAgent = id
+        showWindow(nil)
+        openPendingAgent()
+    }
+
+    func openPendingAgent() {
+        guard let id = pendingAgent, let data = try? JSONEncoder().encode([id]), let arg = String(data: data, encoding: .utf8) else { return }
+        webView.evaluateJavaScript("typeof openFromTray === 'function' && sessions.length > 0 ? (openFromTray(\(arg)[0]), true) : false") { done, _ in
+            if done as? Bool == true { self.pendingAgent = nil }
+        }
+    }
+
+    func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
+        if pendingAgent == nil { return }
+        DispatchQueue.main.asyncAfter(deadline: .now() + 1) { self.openPendingAgent() }
+    }
+
+    static func versionOnDisk() -> String {
+        let plist = Bundle.main.bundleURL.appendingPathComponent("Contents/Info.plist")
+        return NSDictionary(contentsOf: plist)?["CFBundleShortVersionString"] as? String ?? ""
+    }
+
+    // An in-app update replaces Orbyte.app while this process runs. With the
+    // window closed nobody is looking, so start the new one in its place.
+    func restartIfUpdated() {
+        let now = AppDelegate.versionOnDisk()
+        guard !now.isEmpty, now != launchedVersion, !window.isVisible, !window.isMiniaturized else { return }
+        let p = Process()
+        p.executableURL = URL(fileURLWithPath: "/usr/bin/open")
+        p.arguments = ["-n", Bundle.main.bundlePath, "--args", "--background"]
+        do { try p.run() } catch { return }
+        NSApp.terminate(nil)
+    }
 
     // MARK: daemon
 

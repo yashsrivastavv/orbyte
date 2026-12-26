@@ -27,6 +27,7 @@ jobs:
       mac: ${{ steps.f.outputs.mac }}
       ios: ${{ steps.f.outputs.ios }}
       android: ${{ steps.f.outputs.android }}
+      windows: ${{ steps.f.outputs.windows }}
     steps:
       - uses: actions/checkout@v4
         with:
@@ -50,6 +51,7 @@ jobs:
           out mac "$go|^desktop/macos/|^assets/dmg/|^assets/icon-macos\.png$|^scripts/(package-macos|install)\.sh$|$ci"
           out ios "^ios/|$ci"
           out android "$go|^android/|^scripts/(android-screens|fake-agent)\.sh$|$ci"
+          out windows "^desktop/windows/|^internal/(wsl|update)/|^assets/logo\.png$|^scripts/package-windows\.sh$|$ci"
           cat "$GITHUB_OUTPUT"
 
   test:
@@ -128,6 +130,60 @@ jobs:
           /usr/local/bin/orbyte version | head -1
           # Installed by curl, so not quarantined: Gatekeeper does not block it.
           ! xattr -p com.apple.quarantine /Applications/Orbyte.app 2>/dev/null
+
+  windows-installer:
+    # Built on Linux, as a release does, then installed on Windows below.
+    needs: changes
+    if: needs.changes.outputs.windows == 'true'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+          cache: false
+      - run: sudo apt-get update && sudo apt-get install -y imagemagick binutils-mingw-w64-x86-64 nsis
+      - run: scripts/package-windows.sh v0.0.1
+      - uses: actions/upload-artifact@v4
+        with:
+          name: windows-installer
+          path: dist/Orbyte-Setup.exe
+
+  windows-app:
+    needs: windows-installer
+    runs-on: windows-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+          cache: false
+      - run: go vet ./desktop/windows ./internal/wsl
+      - run: go test -v ./desktop/windows
+      - uses: actions/download-artifact@v4
+        with:
+          name: windows-installer
+          path: dist
+      - name: Install, run, start it twice, uninstall
+        shell: pwsh
+        run: |
+          $dir = "$env:LOCALAPPDATA\Programs\Orbyte"
+          Start-Process dist\Orbyte-Setup.exe -ArgumentList /S -Wait
+          if (!(Test-Path "$dir\Orbyte.exe")) { throw "not installed" }
+          if (!(Test-Path "$env:APPDATA\Microsoft\Windows\Start Menu\Programs\Orbyte.lnk")) { throw "no Start menu entry" }
+          (Get-Item "$dir\Orbyte.exe").VersionInfo | Format-List ProductName, ProductVersion
+          Start-Process "$dir\Orbyte.exe" -ArgumentList --background
+          Start-Sleep 8
+          if (@(Get-Process Orbyte).Count -ne 1) { throw "not running" }
+          Start-Process "$dir\Orbyte.exe" -ArgumentList --background
+          Start-Sleep 3
+          if (@(Get-Process Orbyte).Count -ne 1) { throw "a second copy stayed open" }
+          # _?= keeps the uninstaller in place, so -Wait really waits for it.
+          Start-Process "$dir\Uninstall.exe" -ArgumentList "/S _?=$dir" -Wait
+          Start-Sleep 2
+          if (Get-Process Orbyte -ErrorAction SilentlyContinue) { throw "still running after uninstalling" }
+          if (Test-Path "$dir\Orbyte.exe") { throw "still installed" }
 
   android:
     needs: changes

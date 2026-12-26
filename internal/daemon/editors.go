@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/yashsrivastavv/orbyte/internal/domain"
+	"github.com/yashsrivastavv/orbyte/internal/wsl"
 )
 
 // Open an agent's worktree in a code editor (the "Open in…" menu): VS Code,
@@ -135,6 +136,13 @@ func (e editor) command(dir string) *exec.Cmd {
 			}
 			return exec.Command("open", "-a", "Terminal", dir)
 		}
+		if wsl.Inside() {
+			// Windows Terminal, in the same Linux system. It splits its
+			// arguments at semicolons.
+			if p := findCLI([]string{"wt.exe"}); p != "" {
+				return exec.Command(p, "wsl.exe", "-d", os.Getenv("WSL_DISTRO_NAME"), "--cd", strings.ReplaceAll(dir, ";", `\;`))
+			}
+		}
 		for _, t := range linuxTerminals {
 			if p := findCLI([]string{t.cli}); p != "" {
 				return exec.Command(p, t.args(dir)...)
@@ -147,6 +155,11 @@ func (e editor) command(dir string) *exec.Cmd {
 		case "darwin":
 			return exec.Command("open", dir)
 		case "linux":
+			if wsl.Inside() {
+				if p := findCLI([]string{"explorer.exe"}); p != "" {
+					return exec.Command(p, ".") // the caller starts it in dir
+				}
+			}
 			if p := findCLI([]string{"xdg-open"}); p != "" {
 				return exec.Command(p, dir)
 			}

@@ -3,15 +3,20 @@
 
 `orbyte app` starts the daemon, then runs this with the board's URL. It is a
 single-instance app: opening Orbyte again brings the open window to the front.
-Links to other sites open in your browser. Shortcuts: Ctrl+R reload,
+Links to other sites open in your browser. Closing the window leaves an icon
+in the top bar where the desktop shows app indicators (Ubuntu does); where it
+does not, closing quits. The agents keep running either way. Shortcuts: Ctrl+R reload,
 Ctrl+Q quit, Ctrl+= / Ctrl+- / Ctrl+0 zoom. ORBYTE_DEVTOOLS=1 turns the web
 inspector on, for debugging.
 
 Needs python3-gi, gir1.2-gtk-3.0 and gir1.2-webkit2-4.1 (or 4.0); the .deb
 package depends on them.
 """
+import json
 import os
 import sys
+import threading
+import urllib.request
 from urllib.parse import urlparse
 
 import gi
@@ -25,6 +30,16 @@ for _v in ("4.1", "4.0"):
     except ValueError:
         continue
 from gi.repository import Gdk, Gio, GLib, Gtk, WebKit2  # noqa: E402
+
+# The top bar icon: Ayatana's library, or the older one it replaced.
+Indicator = None
+for _n in ("AyatanaAppIndicator3", "AppIndicator3"):
+    try:
+        gi.require_version(_n, "0.1")
+        Indicator = getattr(__import__("gi.repository", fromlist=[_n]), _n)
+        break
+    except (ValueError, ImportError, AttributeError):
+        continue
 
 APP_ID = "dev.getorbyte.Orbyte"
 LOCAL_HOSTS = {"127.0.0.1", "localhost", "[::1]", "::1"}
@@ -72,8 +87,20 @@ class Window(Gtk.ApplicationWindow):
         self.view.connect("notify::title", self.on_title)
         self.add(self.view)
         self.connect("key-press-event", self.on_key)
+        self.connect("delete-event", self.on_close)
         self.failures = 0
         self.view.load_uri(url)
+
+    def on_close(self, *_):
+        tray = self.get_application().tray
+        if tray and tray.visible():
+            self.hide()
+            return True
+        return False
+
+    def open_agent(self, agent):
+        arg = json.dumps(agent)
+        self.view.run_javascript("typeof openFromTray === 'function' && openFromTray(%s)" % arg, None, None)
 
     def on_title(self, view, _):
         t = view.get_title()
@@ -157,25 +184,118 @@ class Window(Gtk.ApplicationWindow):
         return True
 
 
+def tray_line(t):
+    """What the crew is doing, in one line."""
+    if not t.get("running"):
+        return "No agents running"
+    n, needs = t["running"], len(t.get("needs") or [])
+    line = "%d agent%s · %d working" % (n, "" if n == 1 else "s", t.get("working", 0))
+    return line + (" · %d need%s you" % (needs, "s" if needs == 1 else "") if needs else "")
+
+
+class Tray:
+    """The icon in the top bar: how many need you, and a menu to get to them."""
+
+    def __init__(self, app, url):
+        self.app, self.url, self.state, self.drawn = app, url, {}, None
+        self.started = os.stat(__file__).st_mtime
+        self.ind = Indicator.Indicator.new(APP_ID, "orbyte", Indicator.IndicatorCategory.APPLICATION_STATUS)
+        self.ind.set_status(Indicator.IndicatorStatus.ACTIVE)
+        self.ind.set_title("Orbyte")
+        self.draw()
+        self.poll()
+        GLib.timeout_add_seconds(5, self.poll)
+
+    def visible(self):
+        # Connected: something (the shell, its extension) really shows it.
+        return bool(self.ind.get_property("connected"))
+
+    def poll(self):
+        direct = urllib.request.build_opener(urllib.request.ProxyHandler({}))  # this computer, never a proxy
+
+        def fetch():
+            try:
+                with direct.open(self.url.rstrip("/") + "/api/v1/tray", timeout=3) as r:
+                    state = json.load(r)
+            except (OSError, ValueError):
+                state = {}
+            GLib.idle_add(self.update, state)
+        threading.Thread(target=fetch, daemon=True).start()
+        return True
+
+    def update(self, state):
+        self.state = state
+        self.draw()
+        # The package was updated while only the icon showed: run the new one.
+        w = self.app.window
+        try:
+            changed = os.stat(__file__).st_mtime != self.started
+        except OSError:
+            changed = False
+        if changed and w is not None and not w.get_visible():
+            os.execv(__file__, [__file__, self.url, "--background"])
+        return False
+
+    def draw(self):
+        needs = self.state.get("needs") or []
+        now = (tray_line(self.state), [(n["id"], n["name"], n["text"]) for n in needs])
+        if now == self.drawn:
+            return  # an open menu is not pulled away
+        self.drawn = now
+        self.ind.set_label(str(len(needs)) if needs else "", "9")
+        menu = Gtk.Menu()
+
+        def add(label, fn=None):
+            it = Gtk.MenuItem(label=label)
+            it.set_sensitive(fn is not None)
+            if fn:
+                it.connect("activate", lambda *_: fn())
+            menu.append(it)
+        add(now[0])
+        if needs:
+            menu.append(Gtk.SeparatorMenuItem())
+            for n in needs[:8]:
+                add("%s: %s" % (n["name"], n["text"]), lambda i=n["id"]: self.app.show(i))
+        menu.append(Gtk.SeparatorMenuItem())
+        add("Open Orbyte", self.app.show)
+        add("Quit Orbyte", self.app.quit)
+        menu.show_all()
+        self.ind.set_menu(menu)
+        self.menu = menu
+
+
 class App(Gtk.Application):
-    def __init__(self, url):
+    def __init__(self, url, background=False):
         super().__init__(application_id=APP_ID, flags=Gio.ApplicationFlags.FLAGS_NONE)
         self.url = url
         self.window = None
+        self.tray = None
+        self.background = background  # start with only the icon
 
     def do_activate(self):
         if self.window is None:
             self.window = Window(self, self.url)
-            self.window.show_all()
+            if Indicator is not None:
+                self.tray = Tray(self, self.url)
+            if self.background and self.tray:
+                self.window.get_child().show()
+                return
+        self.show()
+
+    def show(self, agent=None):
+        self.window.show_all()
         self.window.present()
+        if agent:
+            self.window.open_agent(agent)
 
 
 def main():
-    url = sys.argv[1] if len(sys.argv) > 1 else "http://127.0.0.1:7733/"
+    args = [a for a in sys.argv[1:] if a != "--background"]
+    url = args[0] if args else "http://127.0.0.1:7733/"
     GLib.set_prgname("orbyte")       # matches the menu entry's StartupWMClass
     GLib.set_application_name("Orbyte")
     Gdk.set_program_class("Orbyte")
-    return App(url).run([sys.argv[0]])
+    return App(url, "--background" in sys.argv).run([sys.argv[0]])
 
 
 if __name__ == "__main__":

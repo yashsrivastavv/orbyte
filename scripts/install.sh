@@ -9,6 +9,8 @@
 #   the "could not verify" warning a browser download gets.
 # Debian/Ubuntu: downloads the .deb for this machine and installs it with apt
 #   (asks for your password).
+# Windows (run inside WSL; the Windows app does it for you): installs tmux and
+#   git if missing and puts the `orbyte` binary in ~/.local/bin.
 # Other Linux: puts the `orbyte` binary in ~/.local/bin and adds Orbyte to
 #   your app menu.
 #
@@ -126,7 +128,20 @@ Linux)
     aarch64|arm64) ARCH=arm64 ;;
     *) die "no Orbyte build for $(uname -m)" ;;
   esac
-  if command -v apt-get >/dev/null 2>&1 && command -v dpkg >/dev/null 2>&1; then
+  # In WSL (the Windows app runs Orbyte there) the binary goes in your home:
+  # the window is the Windows app's, and updates then need no password.
+  WSL=
+  if grep -qi microsoft /proc/sys/kernel/osrelease 2>/dev/null; then
+    WSL=1
+    if ! command -v tmux >/dev/null 2>&1 || ! command -v git >/dev/null 2>&1; then
+      command -v apt-get >/dev/null 2>&1 || die "install tmux and git with your package manager, then run this again"
+      say "Installing tmux and git (your Linux password)…"
+      SUDO=sudo
+      [ "$(id -u)" = 0 ] && SUDO=
+      { $SUDO apt-get update -q && $SUDO apt-get install -y -q tmux git; } </dev/tty || die "could not install tmux and git"
+    fi
+  fi
+  if [ -z "$WSL" ] && command -v apt-get >/dev/null 2>&1 && command -v dpkg >/dev/null 2>&1; then
     say "Downloading Orbyte for Debian/Ubuntu ($ARCH)…"
     fetch "orbyte_$ARCH.deb"
     check "orbyte_$ARCH.deb"
@@ -147,10 +162,15 @@ Linux)
     tar -xzf "$TMP/$NAME" -C "$TMP"
     mkdir -p "$HOME/.local/bin"
     install -m 0755 "$TMP/orbyte_${V}_linux_${ARCH}/orbyte" "$HOME/.local/bin/orbyte"
-    "$HOME/.local/bin/orbyte" install-app >/dev/null 2>&1 || true
-    say "Orbyte $V is in ~/.local/bin and your app menu."
+    if [ -n "$WSL" ]; then
+      say "Orbyte $V is in ~/.local/bin."
+      command -v claude >/dev/null 2>&1 || say "Next, install Claude Code here in WSL and sign in: https://docs.claude.com/en/docs/claude-code"
+    else
+      "$HOME/.local/bin/orbyte" install-app >/dev/null 2>&1 || true
+      say "Orbyte $V is in ~/.local/bin and your app menu."
+    fi
     case ":$PATH:" in *":$HOME/.local/bin:"*) ;; *) say "Add ~/.local/bin to your PATH to run orbyte from a terminal." ;; esac
   fi
   ;;
-*) die "Orbyte runs on macOS and Linux" ;;
+*) die "Orbyte runs on macOS, Linux and Windows (inside WSL)" ;;
 esac

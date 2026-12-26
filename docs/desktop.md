@@ -1,6 +1,6 @@
 # The desktop app
 
-The board, each agent's terminal and chat, and the Mac and Linux apps. Back to the [README](../README.md).
+The board, each agent's terminal and chat, and the Mac, Linux and Windows apps. Back to the [README](../README.md).
 
 ## Desktop UI
 
@@ -32,6 +32,18 @@ Click a card to open its mission: whose hands it is in, the pipeline from plan t
 <p align="center">
   <img src="../assets/ui-mission.png" alt="Mission PAY-147: Anvil's live terminal fixing a failing CI run, the pipeline and the hand-offs" width="100%">
 </p>
+
+### In the menu bar
+
+Close the window and Orbyte stays in the Mac menu bar, or the tray on Linux and Windows. The number beside the
+icon (on Windows, a dot on it) is how many agents need you. Click it for one line about the crew, the agents
+waiting on you with what each one asks (click one to open it), **Open Orbyte** and **Quit Orbyte**.
+
+Quitting closes the app; on macOS and Linux the agents keep running. On Windows the app is what keeps WSL awake, so
+quitting can stop them and it asks first. On Windows the tray also shows a notification when an agent needs you
+and has **Start with Windows**. On Linux the icon needs a desktop that shows app indicators (Ubuntu does; plain GNOME needs the
+AppIndicator extension) and the `gir1.2-ayatanaappindicator3-0.1` package, which the `.deb` recommends. Without them,
+closing the window quits the app as before.
 
 ### Terminal and Chat views
 

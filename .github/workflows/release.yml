@@ -1,7 +1,7 @@
 name: Release
 # On a v* tag: builds the command-line archives, Orbyte.dmg (macOS) and
 # orbyte_amd64.deb / orbyte_arm64.deb (Debian, Ubuntu), orbyte-android.apk
-# (the phone app) and publishes them.
+# (the phone app), Orbyte-Setup.exe (Windows) and publishes them.
 # Asset names stay the same in every release, so the site can link to
 #   https://github.com/yashsrivastavv/orbyte/releases/latest/download/Orbyte.dmg
 # Run by hand (Actions › Release › Run workflow) with a version to build the
@@ -109,8 +109,23 @@ jobs:
           name: android
           path: dist/orbyte-android.apk
 
+  windows:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+          cache: false
+      - run: sudo apt-get update && sudo apt-get install -y imagemagick binutils-mingw-w64-x86-64 nsis
+      - run: scripts/package-windows.sh "$VERSION"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: windows
+          path: dist/Orbyte-Setup.exe
+
   publish:
-    needs: [linux, macos, android]
+    needs: [linux, macos, android, windows]
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -123,7 +138,7 @@ jobs:
       - name: Checksums
         run: |
           cp scripts/install.sh dist/install.sh
-          cd dist && sha256sum Orbyte.dmg *.deb *.tar.gz orbyte-android.apk install.sh > SHA256SUMS && cat SHA256SUMS
+          cd dist && sha256sum Orbyte.dmg Orbyte-Setup.exe *.deb *.tar.gz orbyte-android.apk install.sh > SHA256SUMS && cat SHA256SUMS
       - name: Release notes
         run: |
           # What's new: commit subjects since the previous release (the app
@@ -147,6 +162,7 @@ jobs:
           | Your computer | Download |
           | --- | --- |
           | Mac (Apple silicon or Intel) | **Orbyte.dmg** |
+          | Windows 10 or 11 (runs its agents in WSL) | **Orbyte-Setup.exe** |
           | Ubuntu / Debian on a normal PC or laptop (Intel or AMD) | **orbyte_amd64.deb** |
           | Ubuntu / Debian on ARM (Raspberry Pi, ARM servers) | **orbyte_arm64.deb** |
           | Any other Linux | **orbyte_…_linux_amd64.tar.gz** (or `_arm64`) |
@@ -164,6 +180,11 @@ jobs:
           to Applications. The app is not notarized yet, so the first time macOS blocks it: open
           System Settings › Privacy & Security and click **Open Anyway** (once). For `orbyte` in
           Terminal, choose Orbyte › Install Command Line Tool… in the app.
+
+          **Windows** (10 or 11): run **Orbyte-Setup.exe**. It is not code-signed yet, so SmartScreen may
+          stop it: click **More info**, then **Run anyway**. Orbyte runs its agents in WSL, Linux inside
+          Windows, and offers to set up WSL and install itself there. Claude Code must be installed and
+          signed in inside WSL.
 
           **Debian / Ubuntu**: download **orbyte_amd64.deb** (or **orbyte_arm64.deb**), then
           `sudo apt install ./orbyte_amd64.deb`. Open Orbyte from the app menu, or run `orbyte app`.

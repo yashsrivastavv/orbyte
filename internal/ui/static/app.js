@@ -4075,6 +4075,10 @@ $("d-attach").addEventListener("click", async () => {
   catch { flash("Run \"" + cmd + "\" in a terminal to take over; detach with Ctrl-b then d."); }
 });
 
+function openFromTray(id) {
+  if (sessions.some((s) => s.id === id)) openDrawer(id);
+}
+
 function connect() {
   const es = new EventSource("/api/v1/events");
   es.addEventListener("sessions", (e) => {
@@ -4084,7 +4088,12 @@ function connect() {
     $("daemon-dot").className = "dot up";
     render();
     drawStatusBar();
+    // A new window the tray icon opened for one agent: /#agent=<id>.
+    const want = /^#agent=([\w-]+)$/.exec(location.hash);
+    if (want) { location.hash = ""; openFromTray(want[1]); }
   });
+  // The menu bar or tray icon asked for an agent.
+  es.addEventListener("show-agent", (e) => openFromTray(JSON.parse(e.data).id));
   es.addEventListener("plans", (e) => {
     plans = JSON.parse(e.data);
     render();

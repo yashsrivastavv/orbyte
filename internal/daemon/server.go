@@ -143,6 +143,8 @@ type Server struct {
 	held sync.Map
 	// uiFocus: when the app last said its window is in front (time.Time).
 	uiFocus atomic.Value
+	// uiOpen: the agent the tray icon last asked the window to open (uiOpen).
+	uiOpen atomic.Value
 	// CoreLive types crew updates into Core's chat as they happen; Settings,
 	// when set, takes its place. Off: they come with your next message.
 	CoreLive bool
@@ -586,6 +588,7 @@ func (s *Server) Handler() http.Handler {
 		writeJSON(w, 200, s.dto(x))
 	})
 	mux.HandleFunc("GET /api/v1/stats", s.handleStats)
+	s.trayRoutes(mux)
 	mux.HandleFunc("GET /api/v1/info", func(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, 200, map[string]any{"version": Version, "jira": s.Tracker != nil, "codeHosts": s.CodeHosts,
 			"autoReview": s.autoReview(), "maxAgents": s.Sessions.MaxAgents(), "issues": s.connectionIssues(r.Context())})
@@ -889,6 +892,7 @@ func (s *Server) events(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Content-Type", "text/event-stream")
 	w.Header().Set("Cache-Control", "no-cache")
 	var last, lastPlans []byte
+	lastOpen, _ := s.uiOpen.Load().(uiOpen) // only what is asked for from now on
 	tick := time.NewTicker(time.Second)
 	defer tick.Stop()
 	for {
@@ -904,6 +908,12 @@ func (s *Server) events(w http.ResponseWriter, r *http.Request) {
 				fmt.Fprintf(w, "event: sessions\ndata: %s\n\n", raw)
 				fl.Flush()
 			}
+		}
+		if o, _ := s.uiOpen.Load().(uiOpen); o != lastOpen {
+			lastOpen = o
+			raw, _ := json.Marshal(o)
+			fmt.Fprintf(w, "event: show-agent\ndata: %s\n\n", raw)
+			fl.Flush()
 		}
 		if plans, err := s.Sessions.Store.ListPlans(r.Context()); err == nil {
 			raw, _ := json.Marshal(plans)

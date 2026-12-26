@@ -25,6 +25,7 @@ Or download a file yourself:
 | **macOS** 12+ (Apple silicon and Intel) | [Orbyte.dmg](https://github.com/yashsrivastavv/orbyte/releases/latest/download/Orbyte.dmg) | Open it, drag Orbyte to Applications. `brew install tmux` if you do not have it. |
 | **Debian / Ubuntu** (x86-64) | [orbyte_amd64.deb](https://github.com/yashsrivastavv/orbyte/releases/latest/download/orbyte_amd64.deb) | `sudo apt install ./orbyte_amd64.deb` (installs tmux and git too) |
 | **Debian / Ubuntu** (ARM64) | [orbyte_arm64.deb](https://github.com/yashsrivastavv/orbyte/releases/latest/download/orbyte_arm64.deb) | `sudo apt install ./orbyte_arm64.deb` |
+| **Windows** 10 and 11 | [Orbyte-Setup.exe](https://github.com/yashsrivastavv/orbyte/releases/latest/download/Orbyte-Setup.exe) | Run it, then see [Windows](#windows) |
 | Other Linux | [Releases](https://github.com/yashsrivastavv/orbyte/releases/latest) | Unpack `orbyte_*_linux_*.tar.gz`, put `orbyte` on your PATH, run `orbyte install-app` |
 
 **macOS, first open after a browser download:** the app is not notarized yet (that needs a paid
@@ -36,6 +37,23 @@ The app carries its own `orbyte`; for the command in Terminal too, choose **Orby
 Command Line Tool…**.
 
 **Linux:** open Orbyte from your app menu, or run `orbyte app`. The package gives Orbyte its own window (GTK and WebKitGTK, installed with it). Without the package, `orbyte app` uses Chrome or Chromium's app mode if you have one, and otherwise opens a browser tab.
+
+### Windows
+
+Orbyte's agents run in tmux, which Windows does not have, so on Windows they run in
+[WSL](https://learn.microsoft.com/windows/wsl/install), Linux inside Windows. The app takes care of most of it:
+
+1. Run **Orbyte-Setup.exe** (no administrator needed). It is not code-signed yet, so SmartScreen may stop it:
+   **More info**, then **Run anyway**.
+2. Open Orbyte. If WSL is missing it offers to set it up (Windows asks for permission; restart afterwards and open
+   Ubuntu once to choose a username). If Orbyte is not in WSL yet it offers to install it there.
+3. Install [Claude Code](https://docs.claude.com/en/docs/claude-code) **inside WSL** and sign in there. A Claude Code
+   installed in Windows itself is not used.
+
+Keep your repositories in WSL's own disk (`~/code`, not `/mnt/c/...`): git is much slower across the two.
+Orbyte uses your default WSL system; set `ORBYTE_WSL_DISTRO` in Windows to choose another. The board opens in a
+window drawn by Microsoft Edge. The orbyte in WSL updates itself as on Linux; when the Windows app has a newer
+version too, its tray menu says so. Uninstalling the app in Settings › Apps leaves the orbyte in WSL and its data alone.
 
 **Updates:** Orbyte checks GitHub for a new release when it starts, every hour and when you open Settings (turn it off in
 Settings › Updates, or `ORBYTE_UPDATE_CHECK=0`). When one is out, the sidebar shows **Update available**;

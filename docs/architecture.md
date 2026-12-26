@@ -45,7 +45,8 @@ How Orbyte is put together, for contributors. Back to the [README](../README.md)
 | `internal/chatlog`, `usage` | Read Claude Code and Codex transcripts into the Chat view and token use |
 | `internal/store`, `settings`, `config` | Durable facts, your settings, data folder and address |
 | `internal/ui/static` | The desktop board (plain HTML, CSS and JavaScript, compiled into the binary) |
-| `desktop/macos`, `desktop/linux` | The native windows around the board |
+| `desktop/macos`, `desktop/linux` | The native windows around the board, and their menu bar or tray icon |
+| `desktop/windows`, `internal/wsl` | The Windows app: a tray icon that runs the daemon inside WSL and opens the board in Edge |
 | `ios/`, `android/` | The phone apps |
 
 ## An agent's life

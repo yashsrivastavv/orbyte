@@ -10,6 +10,8 @@ import (
 	"runtime"
 	"strings"
 	"time"
+
+	"github.com/yashsrivastavv/orbyte/internal/wsl"
 )
 
 // The page cannot see your disk: a browser only hands it a file's contents,
@@ -29,6 +31,8 @@ func pickFolder(ctx context.Context, title, start string) (string, error) {
 		cmd = exec.CommandContext(ctx, "osascript", "-e", script)
 	case "linux":
 		switch {
+		case wsl.Inside() && have("powershell.exe"):
+			return pickFolderWindows(ctx, title, start)
 		case have("zenity"):
 			cmd = exec.CommandContext(ctx, "zenity", "--file-selection", "--directory", "--title="+title, "--filename="+strings.TrimRight(start, "/")+"/")
 		case have("kdialog"):
@@ -58,6 +62,29 @@ func pickFolder(ctx context.Context, title, start string) (string, error) {
 		return "", errors.New("that is not a folder: " + p)
 	}
 	return p, nil
+}
+
+// pickFolderWindows opens Windows' folder chooser from inside WSL and turns
+// the answer into a Linux path.
+func pickFolderWindows(ctx context.Context, title, start string) (string, error) {
+	win, _ := exec.CommandContext(ctx, "wslpath", "-w", start).Output()
+	quote := func(s string) string { return "'" + strings.ReplaceAll(strings.TrimSpace(s), "'", "''") + "'" }
+	script := "[Console]::OutputEncoding=[Text.Encoding]::UTF8;Add-Type -AssemblyName System.Windows.Forms;" +
+		"$d=New-Object System.Windows.Forms.FolderBrowserDialog;$d.Description=" + quote(title) + ";$d.SelectedPath=" + quote(string(win)) + ";" +
+		"$f=New-Object System.Windows.Forms.Form;$f.TopMost=$true;if($d.ShowDialog($f) -eq 'OK'){[Console]::Write($d.SelectedPath)}"
+	out, err := exec.CommandContext(ctx, "powershell.exe", "-NoProfile", "-STA", "-Command", script).Output()
+	if err != nil {
+		return "", errors.New("Windows' folder chooser did not open: type the path")
+	}
+	picked := strings.TrimSpace(string(out))
+	if picked == "" {
+		return "", nil // cancelled
+	}
+	p, err := exec.CommandContext(ctx, "wslpath", "-u", picked).Output()
+	if err != nil {
+		return "", errors.New("WSL cannot see that folder: " + picked)
+	}
+	return filepath.Clean(strings.TrimSpace(string(p))), nil
 }
 
 func have(bin string) bool { _, err := exec.LookPath(bin); return err == nil }
