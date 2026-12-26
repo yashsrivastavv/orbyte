@@ -44,6 +44,7 @@ var (
 	pShellExecute      = shell32.NewProc("ShellExecuteW")
 	pCreateMutex       = kernel32.NewProc("CreateMutexW")
 	pGetModuleHandle   = kernel32.NewProc("GetModuleHandleW")
+	pRegCreateKey      = advapi32.NewProc("RegCreateKeyExW")
 	pRegSetValue       = advapi32.NewProc("RegSetValueExW")
 	pRegDeleteValue    = advapi32.NewProc("RegDeleteValueW")
 	errAlreadyExists   = syscall.Errno(183)
@@ -147,10 +148,15 @@ func shellOpen(verb, file, args string) error {
 	return nil
 }
 
+// openRun opens the list of programs that start when you sign in, making it
+// first on an account that never had one.
 func openRun(access uint32) (syscall.Handle, error) {
 	var k syscall.Handle
-	err := syscall.RegOpenKeyEx(currentUser, u16(runKey), 0, access, &k)
-	return k, err
+	r, _, _ := pRegCreateKey.Call(uintptr(currentUser), uintptr(unsafe.Pointer(u16(runKey))), 0, 0, 0, uintptr(access), 0, uintptr(unsafe.Pointer(&k)), 0)
+	if r != 0 {
+		return 0, syscall.Errno(r)
+	}
+	return k, nil
 }
 
 // startsWithWindows reports whether Orbyte opens when you sign in.
