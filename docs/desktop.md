@@ -14,8 +14,8 @@ orbyte ui          # opens http://127.0.0.1:7733 in your browser
 <p align="center"><sub>Screenshots use stand-in agents and a sample Jira project. <a href="../assets/ui-board-light.png">Light theme</a>.</sub></p>
 
 Everything waiting on you sits in one **Needs you** list at the top: permission requests you can allow or deny
-in place, plans to review, and PRs ready to merge. The **Light / Dark** switch at the bottom of the sidebar
-changes the theme; Orbyte follows your system setting until you pick one.
+in place, plans to review, and PRs ready to merge. At the bottom of the
+sidebar, **Connect phone** shows a QR code to pair your phone, and the gear opens Settings.
 
 Drag a Dev card onto **QA** to hand its work to a QA agent, or onto **Review & CI** to start a review
 (the same as Hand to QA and Start review in the mission's menu). If a QA or Review agent is already on
@@ -98,9 +98,10 @@ On the right are:
 
 ### Updates
 
-**Update and restart** (Settings › Updates, or the sidebar's update button) shows each step: the
-download filling up with MB and percent, the install, then the restart, after which the window
-reloads into the new version.
+When a new version is out, a bar at the bottom of the sidebar says **Update available**. Click it to
+download; the ring fills as it arrives. Orbyte then shows what is new and asks to restart:
+**Restart & install** installs it and reloads the window into the new version, **Later** keeps it
+ready in the bar. Settings › Updates does the same and shows each step.
 
 When a newer Claude Code or Codex is out, a card in the sidebar shows the agent and both versions;
 **Update** runs `claude update`, or for Codex `brew upgrade` / `npm install -g`, matching how it was
@@ -114,7 +115,8 @@ Claude Code card shows the Claude mark; Codex shows a plain badge until OpenAI's
 
 **Settings › Appearance › Theme** shows a small preview of each theme: Orbyte Dark and Light, Graphite,
 Midnight, Nord, Dracula, Catppuccin Mocha and Latte, Solarized Dark and Light, and Paper. Your choice is
-remembered on this computer. The moon and sun in the sidebar switch back to Orbyte Dark and Light.
+remembered on this computer. Until you pick one, Orbyte follows your
+system's light or dark setting.
 
 ### Claude Code commands
 

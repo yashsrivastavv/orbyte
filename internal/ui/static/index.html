@@ -28,11 +28,6 @@
         <span class="grow">Usage</span>
       </button>
     </nav>
-    <button class="upd-pill" id="upd-pill" type="button" hidden>
-      <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M12 4v11M7 10l5 5 5-5M5 20h14"/></svg>
-      <span id="upd-pill-t">Update available</span>
-    </button>
-    <div class="upd-card" id="upd-card" hidden aria-live="polite"></div>
     <div class="cc-cards" id="cc-cards"></div>
 
     <section class="core-card" id="core-card" aria-label="Core, your orchestrator"></section>
@@ -52,14 +47,22 @@
     </section>
 
     <div class="side-foot">
-      <button class="side-btn" id="settings-btn" type="button">
-        <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 00.3 1.8l.1.1a2 2 0 11-2.8 2.8l-.1-.1a1.7 1.7 0 00-1.8-.3 1.7 1.7 0 00-1 1.5V21a2 2 0 11-4 0v-.1a1.7 1.7 0 00-1.1-1.5 1.7 1.7 0 00-1.8.3l-.1.1a2 2 0 11-2.8-2.8l.1-.1a1.7 1.7 0 00.3-1.8 1.7 1.7 0 00-1.5-1H3a2 2 0 110-4h.1a1.7 1.7 0 001.5-1.1 1.7 1.7 0 00-.3-1.8l-.1-.1a2 2 0 112.8-2.8l.1.1a1.7 1.7 0 001.8.3H9a1.7 1.7 0 001-1.5V3a2 2 0 114 0v.1a1.7 1.7 0 001 1.5 1.7 1.7 0 001.8-.3l.1-.1a2 2 0 112.8 2.8l-.1.1a1.7 1.7 0 00-.3 1.8V9a1.7 1.7 0 001.5 1H21a2 2 0 110 4h-.1a1.7 1.7 0 00-1.5 1z"/></svg>
-        Settings</button>
-      <div class="seg-group" role="group" aria-label="Theme">
-        <button type="button" class="seg" id="theme-light" aria-pressed="false">
-          <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M2 12h2M20 12h2M5 5l1.5 1.5M17.5 17.5L19 19M5 19l1.5-1.5M17.5 6.5L19 5"/></svg>Light</button>
-        <button type="button" class="seg" id="theme-dark" aria-pressed="true">
-          <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M20 14.5A8 8 0 019.5 4 8 8 0 1020 14.5z"/></svg>Dark</button>
+      <button class="upd-bar" id="upd-bar" type="button" hidden aria-live="polite">
+        <span class="ub-text"><span id="ub-title"></span><small id="ub-sub"></small></span>
+        <svg class="ub-ring" id="ub-ring" viewBox="0 0 36 36" width="26" height="26" aria-hidden="true" fill="none">
+          <circle class="ub-track" cx="18" cy="18" r="15.9"/>
+          <circle class="ub-fill" id="ub-fill" cx="18" cy="18" r="15.9" pathLength="100" stroke-dasharray="0 100"/>
+          <path class="ub-ico" id="ub-ico" d="M18 11v13M12.5 18.5 18 24l5.5-5.5"/>
+        </svg>
+      </button>
+      <div class="foot-row">
+        <button class="side-btn" id="phone-btn" type="button" title="Use Orbyte from your phone: pair it with a QR code">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><rect x="7" y="3" width="10" height="18" rx="2.5"/><path d="M11 18h2"/></svg>
+          <span class="grow" id="phone-label">Connect phone</span>
+        </button>
+        <button class="foot-ico" id="settings-btn" type="button" title="Settings" aria-label="Settings">
+          <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 00.3 1.8l.1.1a2 2 0 11-2.8 2.8l-.1-.1a1.7 1.7 0 00-1.8-.3 1.7 1.7 0 00-1 1.5V21a2 2 0 11-4 0v-.1a1.7 1.7 0 00-1.1-1.5 1.7 1.7 0 00-1.8.3l-.1.1a2 2 0 11-2.8-2.8l.1-.1a1.7 1.7 0 00.3-1.8 1.7 1.7 0 00-1.5-1H3a2 2 0 110-4h.1a1.7 1.7 0 001.5-1.1 1.7 1.7 0 00-.3-1.8l-.1-.1a2 2 0 112.8-2.8l.1.1a1.7 1.7 0 001.8.3H9a1.7 1.7 0 001-1.5V3a2 2 0 114 0v.1a1.7 1.7 0 001 1.5 1.7 1.7 0 001.8-.3l.1-.1a2 2 0 112.8 2.8l-.1.1a1.7 1.7 0 00-.3 1.8V9a1.7 1.7 0 001.5 1H21a2 2 0 110 4h-.1a1.7 1.7 0 00-1.5 1z"/></svg>
+        </button>
       </div>
     </div>
   </aside>

@@ -42,6 +42,7 @@ func TestInstallUpdateReplacesBinaryThenRestarts(t *testing.T) {
 	tw.Close()
 	gz.Close()
 	sum := sha256.Sum256(tgz.Bytes())
+	downloads := 0
 	var api *httptest.Server
 	api = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch r.URL.Path {
@@ -49,6 +50,7 @@ func TestInstallUpdateReplacesBinaryThenRestarts(t *testing.T) {
 			fmt.Fprintf(w, `{"tag_name":"v0.3.2","body":"Faster sign-off","html_url":"https://x/rel","assets":[{"name":%q,"browser_download_url":%q},{"name":"SHA256SUMS","browser_download_url":%q}]}`,
 				name, api.URL+"/dl/"+name, api.URL+"/dl/SHA256SUMS")
 		case "/dl/" + name:
+			downloads++
 			w.Write(tgz.Bytes())
 		case "/dl/SHA256SUMS":
 			fmt.Fprintf(w, "%s  %s\n", hex.EncodeToString(sum[:]), name)
@@ -73,7 +75,24 @@ func TestInstallUpdateReplacesBinaryThenRestarts(t *testing.T) {
 	if !v.Available || !v.CanInstall || v.Latest != "0.3.2" || v.Method != "binary" || v.Notes != "Faster sign-off" {
 		t.Fatalf("view: %+v", v)
 	}
+	// Downloading alone changes nothing: it waits for you to restart.
 	rec := httptest.NewRecorder()
+	h.ServeHTTP(rec, httptest.NewRequest("POST", "/api/v1/update/download", strings.NewReader("{}")))
+	if rec.Code != 202 {
+		t.Fatalf("download: %d %s", rec.Code, rec.Body)
+	}
+	for i := 0; i < 200 && s.updateView().State != "ready"; i++ {
+		time.Sleep(25 * time.Millisecond)
+	}
+	if v := s.updateView(); v.State != "ready" || !v.Ready || downloads != 1 {
+		t.Fatalf("after the download: %+v (%d downloads)", v, downloads)
+	}
+	if b, _ := os.ReadFile(exe); string(b) != "old binary" {
+		t.Fatalf("replaced before you said so: %q", b)
+	}
+	// A file changed since it was checked is not installed: fetched again.
+	os.WriteFile(s.upd.file, []byte("tampered"), 0o600)
+	rec = httptest.NewRecorder()
 	h.ServeHTTP(rec, httptest.NewRequest("POST", "/api/v1/update/install", strings.NewReader("{}")))
 	if rec.Code != 202 {
 		t.Fatalf("install: %d %s", rec.Code, rec.Body)

@@ -2509,9 +2509,8 @@ function updLabel(u) { return "Orbyte " + u.latest; }
 const UPD_BUSY = ["downloading", "verifying", "installing", "restarting"];
 function updBusy(u) { return !!u && UPD_BUSY.includes(u.state); }
 function mb(n) { return (n / 1048576).toFixed(n < 10485760 ? 1 : 0) + " MB"; }
-// updProgress: the steps of an update and a bar, for the sidebar card and
-// Settings. Downloading shows how much has arrived; the other steps run on.
-function updProgress(u, compact) {
+// updProgress: the steps of an update and a bar, for Settings. Downloading shows how much has arrived; the other steps run on.
+function updProgress(u) {
   const steps = [["downloading", "Download"], ["installing", "Install"], ["restarting", "Restart"]];
   const at = u.state === "verifying" ? 0 : steps.findIndex(([k]) => k === u.state);
   const pct = u.state === "downloading" && u.total > 0 ? Math.min(100, Math.round(u.done * 100 / u.total)) : -1;
@@ -2520,9 +2519,7 @@ function updProgress(u, compact) {
   const bar = h("div", { class: "pbar" + (pct < 0 ? " pbar-run" : ""), role: "progressbar", "aria-label": u.message || "Updating",
     "aria-valuemin": "0", "aria-valuemax": "100" }, h("i", {}));
   if (pct >= 0) { bar.firstChild.style.width = pct + "%"; bar.setAttribute("aria-valuenow", String(pct)); }
-  const stepsEl = compact
-    ? h("span", { class: "meta upd-step" }, "Step " + (at + 1) + " of 3 · " + (u.state === "verifying" ? "Checking" : steps[at][1]))
-    : h("ol", { class: "upd-steps" }, ...steps.map(([, label], i) =>
+  const stepsEl = h("ol", { class: "upd-steps" }, ...steps.map(([, label], i) =>
       h("li", { class: i < at ? "done" : i === at ? "now" : "" }, h("span", { class: "sdot", "aria-hidden": "true" }, i < at ? "✓" : String(i + 1)), label)));
   return h("div", { class: "upd-prog", "data-key": updKey(u, pct) },
     stepsEl,
@@ -2540,29 +2537,93 @@ function patchProgress(prog, u) {
   if (!prog) return false;
   const pct = u.state === "downloading" && u.total > 0 ? Math.min(100, Math.round(u.done * 100 / u.total)) : -1;
   if (prog.dataset.key !== updKey(u, pct)) return false;
-  const fresh = updProgress(u, !!prog.querySelector(".upd-step"));
+  const fresh = updProgress(u);
   const bar = prog.querySelector(".pbar > i");
   if (pct >= 0 && bar) { bar.style.width = pct + "%"; prog.querySelector(".pbar").setAttribute("aria-valuenow", String(pct)); }
   prog.querySelector(".upd-detail").textContent = fresh.querySelector(".upd-detail").textContent;
-  const step = prog.querySelector(".upd-step");
-  if (step) step.textContent = fresh.querySelector(".upd-step").textContent;
   return true;
 }
 
+// updatePill draws the bar at the foot of the sidebar: an update to get, the
+// download as a ring that fills, then the restart.
+const UB_ICON = { get: "M18 11v13M12.5 18.5 18 24l5.5-5.5", restart: "M24.5 18a6.5 6.5 0 1 1-2-4.7M24.5 10.5v4h-4", bad: "M18 11.5v8M18 24v.2" };
 function updatePill() {
-  const u = updData, pill = $("upd-pill"), card = $("upd-card");
-  const busy = updBusy(u);
-  pill.hidden = !(u && u.available && !busy);
-  if (!pill.hidden) $("upd-pill-t").textContent = "Update to " + u.latest;
-  card.hidden = !busy;
-  if (busy && !u.slow && !card.querySelector(".upd-slow") && patchProgress(card.querySelector(".upd-prog"), u)) {
-    card.firstChild.textContent = u.state === "restarting" ? "Restarting Orbyte" : "Updating Orbyte to " + u.latest;
-  } else if (busy) {
-    card.replaceChildren(h("strong", {}, u.state === "restarting" ? "Restarting Orbyte" : "Updating Orbyte to " + u.latest), updProgress(u, true),
-      u.slow ? h("span", { class: "meta upd-slow" }, "Orbyte is taking longer than usual to come back. If this stays, reload the window, or run: orbyte start") : null,
-      u.slow ? h("button", { class: "btn", type: "button", onclick: () => location.reload() }, "Reload window") : null);
-  }
+  const u = updData, bar = $("upd-bar");
+  const st = u && u.state;
+  bar.hidden = !(u && (updBusy(u) || u.available));
+  if (bar.hidden) return;
+  let title, sub = u.latest || "", icon = "get", ring = 0, spin = false;
+  if (st === "downloading") {
+    title = "Downloading update";
+    spin = !(u.total > 0);
+    ring = spin ? 25 : Math.min(100, Math.round(u.done * 100 / u.total));
+    sub = spin ? "Starting…" : mb(u.done) + " of " + mb(u.total);
+  } else if (st === "verifying") { title = "Checking the download"; ring = 100; sub = ""; }
+  else if (st === "installing" || st === "restarting") {
+    title = st === "installing" ? "Installing update" : u.slow ? "Still restarting" : "Restarting Orbyte";
+    // The password request of a .deb install must be seen.
+    sub = u.slow ? "Taking longer than usual. Click to reload." : /password/i.test(u.message || "") ? u.message : "";
+    icon = "restart"; ring = 25; spin = true;
+  } else if (st === "failed") { title = "Update failed"; sub = "Click to see why"; icon = "bad"; ring = 0; }
+  else if (u.ready) { title = "Restart to update"; icon = "restart"; ring = 100; }
+  else title = "Update available";
+  bar.className = "upd-bar" + (spin ? " spin" : "") + (st === "failed" ? " bad" : "") + (u.ready && !updBusy(u) ? " ready" : "");
+  $("ub-title").textContent = title;
+  $("ub-sub").textContent = sub;
+  $("ub-sub").hidden = !sub;
+  $("ub-fill").setAttribute("stroke-dasharray", ring + " 100");
+  $("ub-ico").setAttribute("d", UB_ICON[icon]);
+  bar.title = u.message || "Orbyte " + u.latest;
 }
+$("upd-bar").addEventListener("click", () => {
+  const u = updData;
+  if (!u) return;
+  if (u.slow) { location.reload(); return; }
+  if (updBusy(u)) return;
+  if (u.state === "failed" || !u.canInstall) { openSettings("updates"); return; }
+  if (u.ready) restartDialog(); else downloadUpdate();
+});
+
+// whatsNew: release notes open with "What's new"; the install steps after it
+// are for people downloading by hand, so they are left out here.
+function whatsNew(u) { return (u.notes || "").split(/^##\s+Install\b/m)[0].replace(/^##\s+What's new\s*$/m, "").trim(); }
+
+// restartDialog shows what the downloaded version brings and asks to
+// restart into it.
+function restartDialog() {
+  const u = updData;
+  if (!u || !u.ready || updBusy(u)) return;
+  const news = whatsNew(u);
+  const how = u.method === "deb" ? "Installing asks for your password. " : "";
+  modal("Restart to update", [
+    h("p", { class: "meta ru-ver" }, "Orbyte " + u.latest + " · you have " + u.current),
+    h("div", { class: "ru-notes" }, h("h3", { class: "so-h" }, "What's new"),
+      news ? md(news) : h("p", { class: "meta" }, "This release has no notes here. ", u.url ? h("a", { href: u.url, target: "_blank", rel: "noopener" }, "See it on GitHub") : null)),
+    h("p", { class: "meta" }, how + "Orbyte closes for a few seconds and comes back. Running agents keep working."),
+  ], "Restart & install", async () => { await installUpdate(); });
+  $("m-cancel").textContent = "Later";
+  $("m-ok").focus();
+}
+
+async function downloadUpdate() {
+  const from = updData && updData.current;
+  try { updData = await api("POST", "/api/v1/update/download", {}); } catch (e) { flash(e.message, true); return; }
+  askRestart = true;
+  updatePill();
+  redrawUpdRow();
+  watchUpdate(from);
+}
+// You asked for the download here: the restart is offered when it is done,
+// unless you are busy typing or in another dialog (the bar keeps it).
+let askRestart = false;
+function offerRestart() {
+  if (!askRestart || !updData || !updData.ready) return;
+  askRestart = false;
+  const el = document.activeElement;
+  if (!$("modal").hidden || document.hidden || (el && /^(INPUT|TEXTAREA|SELECT)$/.test(el.tagName))) return;
+  restartDialog();
+}
+
 // ---- Open an agent's folder in an app (Files, Terminal, VS Code, IntelliJ…).
 let editorList = null;
 function lastEditor() { try { return localStorage.getItem("orbyte.editor") || ""; } catch { return ""; } }
@@ -2831,13 +2892,14 @@ async function watchUpdate(from) {
     updatePill();
     if (u.current !== from) { location.reload(); return; }
     redrawUpdRow();
+    if (u.state === "ready") { offerRestart(); return; }
     if (u.state === "failed" || (!u.state && !u.available)) return;
   }
   updTimer = setTimeout(() => watchUpdate(from), updData && updData.state === "downloading" ? 400 : 900);
 }
 async function installUpdate() {
   const from = updData && updData.current;
-  try { updData = await api("POST", "/api/v1/update/install", {}); } catch (e) { flash(e.message, true); return; }
+  updData = await api("POST", "/api/v1/update/install", {});
   updatePill();
   redrawUpdRow();
   watchUpdate(from);
@@ -2859,6 +2921,7 @@ function updatesSection(f, row, toggle) {
   let status, tone = null;
   if (updBusy(u)) { status = u.message; tone = true; }
   else if (u.state === "failed") { status = "Update failed: " + u.message; tone = false; }
+  else if (u.ready) { status = "Orbyte " + u.latest + " is downloaded. Restart to install it."; tone = true; }
   else if (u.available) { status = "Orbyte " + u.latest + " is available" + (when(u.published) ? " (released " + when(u.published) + ")" : "") + "."; tone = true; }
   else if (u.checkError) { status = "Could not check for updates: " + u.checkError; tone = false; }
   else if (u.latest) { status = "You have the latest version."; tone = true; }
@@ -2866,15 +2929,13 @@ function updatesSection(f, row, toggle) {
   const busy = updBusy(u);
   const check = h("button", { class: "btn", type: "button", disabled: busy }, "Check now");
   check.addEventListener("click", async () => { check.disabled = true; check.textContent = "Checking…"; await refreshUpdate(true); });
-  const install = u.available && u.canInstall ? h("button", { class: "btn btn-p", type: "button", disabled: busy, onclick: installUpdate },
-    busy ? "Updating…" : "Update and restart") : null;
+  const install = u.available && u.canInstall ? h("button", { class: "btn btn-p", type: "button", disabled: busy, onclick: () => (u.ready ? restartDialog() : downloadUpdate()) },
+    busy ? "Updating…" : u.ready ? "Restart to update" : "Download update") : null;
   const how = { app: "Replaces Orbyte.app and restarts.", deb: "Installs the new package (asks for your password), then restarts.", binary: "Replaces the orbyte binary and restarts.", source: "" }[u.method] || "";
-  // Release notes open with "What's new"; the install steps after it are for
-  // people downloading by hand, so they are left out here.
-  const whatsNew = (u.notes || "").split(/^##\s+Install\b/m)[0].replace(/^##\s+What's new\s*$/m, "").trim();
+  const news = whatsNew(u);
   // Without notes (found through github.com's page when the API was busy),
   // point at the release page instead.
-  const notes = u.available && whatsNew ? h("details", { class: "upd-notes", open: true }, h("summary", {}, "What's new in " + u.latest), md(whatsNew))
+  const notes = u.available && news ? h("details", { class: "upd-notes", open: true }, h("summary", {}, "What's new in " + u.latest), md(news))
     : u.available && u.url ? h("a", { class: "meta", href: u.url, target: "_blank", rel: "noopener" }, "What's new in " + u.latest + " (on GitHub)") : null;
   const rows = [
     h("div", { class: "set-row", id: "s-upd-row" },
@@ -2895,6 +2956,65 @@ function updatesSection(f, row, toggle) {
     ...rows, ccRow());
 }
 
+// When the phone finds the address but the page never loads, a firewall
+// is the usual cause; Linux desktops often block incoming ports.
+function firewallHint(info) {
+  const port = ((info.addr || "").split(":").pop()) || "7734";
+  if (/^127\./.test(info.addr || "")) return null;
+  return h("span", { class: "meta" }, "Page doesn't load on the phone? Check it is on the same Wi-Fi (or on Tailscale), then ",
+    info.os === "linux"
+      ? ["let the port through the firewall: ", h("code", {}, "sudo ufw allow " + port + "/tcp"), " (Ubuntu) or ", h("code", {}, "sudo firewall-cmd --add-port=" + port + "/tcp"), " (Fedora)."]
+      : ["allow incoming connections for orbyte if macOS asks, or in System Settings › Network › Firewall."]);
+}
+
+// pairView is what you need to pair a phone: the QR code, or the address
+// and code to type.
+function pairView(x, info) {
+  return [
+    x.qr ? h("img", { class: "pair-qr", src: "data:image/svg+xml;charset=utf-8," + encodeURIComponent(x.qr), alt: "QR code for the pairing link", width: "220", height: "220" }) : null,
+    h("span", { class: "meta" }, "Scan it with the Orbyte app for iPhone or Android, or with the phone's camera to pair in the browser. It works once, for 10 minutes."),
+    h("code", { class: "code pair-link" }, x.url),
+    h("span", { class: "meta" }, "Or open ", h("code", {}, x.url.split("/pair")[0]), " on the phone and enter the code"),
+    h("span", { class: "pair-code mono" }, x.code),
+    firewallHint(info),
+  ].filter(Boolean);
+}
+
+// phoneDialog pairs a phone from the sidebar: the QR code at once, or first
+// the address your phone can reach.
+async function phoneDialog() {
+  let p;
+  try { p = phoneData = await api("GET", "/api/v1/phone"); } catch (e) { flash(e.message, true); return; }
+  phoneLabel();
+  const body = h("div", { class: "phone-dlg" });
+  const n = (p.devices || []).length;
+  const manage = h("button", { class: "linkish", type: "button", onclick: () => { closeModal(); openSettings("phone"); } }, n ? "Manage " + (n === 1 ? "your phone" : "your " + n + " phones") : "Phone settings");
+  const show = async (info) => {
+    try {
+      const x = await api("POST", "/api/v1/phone/pair", {});
+      body.replaceChildren(...pairView(x, info), manage);
+    } catch (e) { body.replaceChildren(h("p", { class: "bad-tx" }, e.message), manage); }
+  };
+  if (p.listening) await show(p);
+  else {
+    const on = async (addr) => {
+      try { p = phoneData = await api("POST", "/api/v1/phone/enable", { addr }); phoneLabel(); await show(p); }
+      catch (e) { flash(e.message, true); }
+    };
+    const list = (p.suggest || []).map((a) => h("div", { class: "addr-choice" },
+      h("div", { class: "lbl" }, h("code", {}, a.addr), h("span", { class: "meta" }, a.label)),
+      h("button", { class: "btn btn-p", type: "button", onclick: () => on(a.addr) }, "Turn on and pair")));
+    body.replaceChildren(
+      h("p", { class: "meta" }, p.error || (list.length ? "Pick an address of this computer your phone can reach. Only phones you pair get in." : "No Tailscale or Wi-Fi address found. Connect this computer to a network first.")),
+      ...list, manage);
+  }
+  modal("Connect your phone", body, "", null);
+}
+function phoneLabel() {
+  const n = ((phoneData && phoneData.devices) || []).length;
+  $("phone-label").textContent = n === 0 ? "Connect phone" : n === 1 ? "1 phone connected" : n + " phones connected";
+}
+
 function phoneSection(f, row, text, conn) {
   const p = phoneData || { devices: [], suggest: [] };
   // The address is saved in Settings too: reload both so a later Save keeps it.
@@ -2904,28 +3024,11 @@ function phoneSection(f, row, text, conn) {
     renderSettings();
   };
   const pairBox = h("div", { class: "pair-box", id: "pair-box", hidden: true });
-  // When the phone finds the address but the page never loads, a firewall
-  // is the usual cause; Linux desktops often block incoming ports.
-  const firewallHint = (info) => {
-    const port = ((info.addr || "").split(":").pop()) || "7734";
-    if (/^127\./.test(info.addr || "")) return null;
-    return h("span", { class: "meta" }, "Page doesn't load on the phone? Check it is on the same Wi-Fi (or on Tailscale), then ",
-      info.os === "linux"
-        ? ["let the port through the firewall: ", h("code", {}, "sudo ufw allow " + port + "/tcp"), " (Ubuntu) or ", h("code", {}, "sudo firewall-cmd --add-port=" + port + "/tcp"), " (Fedora)."]
-        : ["allow incoming connections for orbyte if macOS asks, or in System Settings › Network › Firewall."]);
-  };
-
   const pair = async () => {
     try {
       const x = await api("POST", "/api/v1/phone/pair", {});
       pairBox.hidden = false;
-      pairBox.replaceChildren(
-        x.qr ? h("img", { class: "pair-qr", src: "data:image/svg+xml;charset=utf-8," + encodeURIComponent(x.qr), alt: "QR code for the pairing link", width: "220", height: "220" }) : null,
-        h("span", { class: "meta" }, "Scan it with the Orbyte app for iPhone or Android, or with the phone's camera to pair in the browser. It works once, for 10 minutes."),
-        h("code", { class: "code pair-link" }, x.url),
-        h("span", { class: "meta" }, "Or open ", h("code", {}, x.url.split("/pair")[0]), " on the phone and enter the code"),
-        h("span", { class: "pair-code mono" }, x.code),
-        firewallHint(p));
+      pairBox.replaceChildren(...pairView(x, p));
       pairBox.scrollIntoView({ block: "nearest", behavior: "smooth" });
     } catch (e) { flash(e.message, true); }
   };
@@ -3171,7 +3274,7 @@ function renderSettings(savedNote) {
     }));
   const look = h("section", { class: "set-sec", "aria-labelledby": "s-look-h" },
     h("header", {}, h("h2", { id: "s-look-h" }, "Appearance"), h("span", { class: "meta" }, "Saved in this window, applied at once.")),
-    h("div", { class: "set-row theme-row" }, h("div", { class: "lbl" }, h("span", {}, "Theme"), h("span", { class: "meta" }, "The moon and sun in the sidebar switch between Orbyte Dark and Light.")), themeSel),
+    h("div", { class: "set-row theme-row" }, h("div", { class: "lbl" }, h("span", {}, "Theme"), h("span", { class: "meta" }, "Orbyte follows your system's light or dark until you pick one.")), themeSel),
     row("s-motion", "Animations", "Cards glide between columns, open into their mission, steps fill as they finish, and a merged PR gets a little confetti. Off when your system asks for less motion.", motionBox, null, true),
     desktopApp() ? row("s-glass", "Translucent window", "The sidebar shows the desktop through macOS's frosted material.", translucent, null, true) : null);
 
@@ -3438,12 +3541,12 @@ function setTheme(id) {
   store.set("orbyte.theme", t.id);
   const app = window.webkit && window.webkit.messageHandlers && window.webkit.messageHandlers.orbyte;
   if (app) { try { app.postMessage({ theme: t.base }); } catch { /* older app */ } }
-  $("theme-light").setAttribute("aria-pressed", String(t.base === "light"));
-  $("theme-dark").setAttribute("aria-pressed", String(t.base === "dark"));
   for (const b of document.querySelectorAll(".theme-tile")) b.setAttribute("aria-pressed", String(b.dataset.tid === t.id));
 }
 $("archived-btn").addEventListener("click", archivedDialog);
 $("settings-btn").addEventListener("click", openSettings);
+$("phone-btn").addEventListener("click", phoneDialog);
+(async () => { try { phoneData = await api("GET", "/api/v1/phone"); phoneLabel(); } catch { /* daemon away */ } })();
 $("nav-missions").addEventListener("click", () => { if (!$("settings").hidden) closeSettings(); else if (openId) closeDrawer(); else { showPage("board"); render(); } });
 $("nav-prs").addEventListener("click", openPRs);
 $("nav-usage").addEventListener("click", openUsage);
@@ -3467,8 +3570,6 @@ function switchTheme(t, ev) {
       { duration: 560, easing: "cubic-bezier(.4, 0, .2, 1)", pseudoElement: "::view-transition-new(root)" });
   }).catch(() => { /* skipped: the theme is already set */ });
 }
-$("theme-light").addEventListener("click", (e) => switchTheme("light", e));
-$("theme-dark").addEventListener("click", (e) => switchTheme("dark", e));
 setTheme(currentTheme());
 document.addEventListener("click", (e) => {
   for (const m of document.querySelectorAll("details.menu[open]")) if (!m.contains(e.target)) m.open = false;
@@ -4017,17 +4118,6 @@ showPage("board");
     b.classList.remove("spin");
   });
 })();
-
-// The pill and the progress card open Settings › Updates.
-for (const id of ["upd-pill", "upd-card"]) {
-  $(id).addEventListener("click", async (e) => {
-    if (e.target.closest("button") && id === "upd-card") return;
-    settingsPage = "updates";
-    await openSettings();
-    const r = $("s-upd-row");
-    if (r) r.scrollIntoView({ behavior: "smooth", block: "start" });
-  });
-}
 
 // The sidebar's "ready to merge" count, kept fresh while the PR page is shut.
 async function prsCount() {

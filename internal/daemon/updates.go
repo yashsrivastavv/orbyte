@@ -2,8 +2,11 @@ package daemon
 
 import (
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"errors"
 	"fmt"
+	"io"
 	"net/http"
 	"os"
 	"os/exec"
@@ -23,9 +26,13 @@ import (
 // minutes (Settings › Updates › Check for updates, ORBYTE_UPDATE_CHECK=0 turns
 // it off). One look is a single small GitHub API request (well under a second); when
 // the API refuses (its hourly limit per network), github.com's release page
-// and the release's SHA256SUMS are read instead. Installing downloads the release file for how Orbyte was installed,
-// checks it against the release's SHA256SUMS, puts it in place while this
-// daemon keeps running, then restarts in place into the new version.
+// and the release's SHA256SUMS are read instead.
+//
+// Updating is two steps, each started by you. Downloading fetches the release
+// file for how Orbyte was installed and checks it against the release's
+// SHA256SUMS; then the app shows what is new and asks to restart. Installing
+// checks the file again, puts it in place while this daemon keeps running,
+// then restarts in place into the new version.
 
 const (
 	updateEvery = time.Hour
@@ -39,10 +46,13 @@ type updates struct {
 	latest    *update.Release
 	checkedAt time.Time
 	checkErr  string
-	state     string // "", "downloading", "verifying", "installing", "restarting", "failed"
+	state     string // "", "downloading", "verifying", "ready", "installing", "restarting", "failed"
 	message   string
 	done      int64  // bytes downloaded so far
 	total     int64  // size of the download, or -1 when unknown
+	file      string // the downloaded and checked release file
+	fileFor   string // its version
+	fileSum   string // its SHA-256, checked again before it is installed
 	last      string // how the previous install went, read at start
 	lastAt    time.Time
 	lastOK    bool
@@ -63,6 +73,8 @@ type UpdateView struct {
 	Why        string    `json:"why,omitempty"` // why it cannot install here
 	State      string    `json:"state,omitempty"`
 	Message    string    `json:"message,omitempty"`
+	// Ready: the latest version is downloaded and waits for the restart.
+	Ready bool `json:"ready,omitempty"`
 	// Download progress while State is "downloading".
 	Done       int64  `json:"done,omitempty"`
 	Total      int64  `json:"total,omitempty"`
@@ -149,6 +161,9 @@ func (s *Server) checkUpdate(ctx context.Context) {
 	}
 	s.upd.checkErr = ""
 	s.upd.latest = &r
+	if s.upd.state == "ready" && s.upd.fileFor != r.Version {
+		s.upd.state, s.upd.message = "", "" // a newer one came out meanwhile
+	}
 }
 
 func (s *Server) updateView() UpdateView {
@@ -166,6 +181,13 @@ func (s *Server) updateView() UpdateView {
 	if r := s.upd.latest; r != nil {
 		v.Latest, v.Notes, v.URL, v.Published = r.Version, r.Notes, r.URL, r.At
 		v.Available = update.Newer(r.Version, Version)
+		if s.upd.file != "" && s.upd.fileFor == r.Version {
+			_, err := os.Stat(s.upd.file)
+			v.Ready = err == nil
+		}
+		if v.State == "ready" && !v.Ready {
+			v.State, v.Message = "", "" // the file was cleaned away: download it again
+		}
 	}
 	switch m {
 	case update.MethodSource:
@@ -201,7 +223,8 @@ func (s *Server) updateRoutes(mux *http.ServeMux) {
 		}
 		writeJSON(w, 200, s.updateView())
 	})
-	mux.HandleFunc("POST /api/v1/update/install", func(w http.ResponseWriter, r *http.Request) {
+	// begin claims the update for one request at a time.
+	begin := func(w http.ResponseWriter, r *http.Request, run func(context.Context, update.Release)) {
 		var req struct{}
 		_ = decode(r, &req)
 		v := s.updateView()
@@ -214,17 +237,41 @@ func (s *Server) updateRoutes(mux *http.ServeMux) {
 			return
 		}
 		s.upd.mu.Lock()
-		if s.upd.state == "downloading" || s.upd.state == "verifying" || s.upd.state == "installing" || s.upd.state == "restarting" {
+		switch s.upd.state {
+		case "downloading", "verifying", "installing", "restarting":
 			s.upd.mu.Unlock()
 			writeErr(w, errors.New("an update is already being installed"))
 			return
 		}
 		rel := *s.upd.latest
-		s.upd.state, s.upd.message = "downloading", "Downloading Orbyte "+rel.Version+"…"
-		s.upd.done, s.upd.total = 0, -1
+		if v.Ready {
+			s.upd.state, s.upd.message = "installing", "Installing Orbyte "+rel.Version+"…"
+		} else {
+			s.upd.state, s.upd.message = "downloading", "Downloading Orbyte "+rel.Version+"…"
+			s.upd.done, s.upd.total = 0, -1
+		}
 		s.upd.mu.Unlock()
-		go s.installUpdate(context.WithoutCancel(r.Context()), rel)
+		go run(context.WithoutCancel(r.Context()), rel)
 		writeJSON(w, 202, s.updateView())
+	}
+	// Download it and wait: the app then asks to restart.
+	mux.HandleFunc("POST /api/v1/update/download", func(w http.ResponseWriter, r *http.Request) {
+		if v := s.updateView(); v.Ready {
+			s.setUpdateState("ready", "")
+			writeJSON(w, 200, s.updateView())
+			return
+		}
+		begin(w, r, func(ctx context.Context, rel update.Release) {
+			if _, err := s.downloadUpdate(ctx, rel); err != nil {
+				s.setUpdateState("failed", err.Error())
+				return
+			}
+			s.setUpdateState("ready", "")
+		})
+	})
+	// Install it (downloading it first if it is not here yet) and restart.
+	mux.HandleFunc("POST /api/v1/update/install", func(w http.ResponseWriter, r *http.Request) {
+		begin(w, r, s.installUpdate)
 	})
 }
 
@@ -237,15 +284,78 @@ func (s *Server) setUpdateState(state, msg string) {
 	}
 }
 
-// installUpdate downloads the new version and puts it in place while the
-// daemon keeps running, then restarts into it. If any step fails, the current
-// version keeps running and the app shows why.
-func (s *Server) installUpdate(ctx context.Context, rel update.Release) {
+// downloadUpdate returns the release's file for this computer, checked
+// against its SHA256SUMS. One already downloaded is used if it is unchanged.
+func (s *Server) downloadUpdate(ctx context.Context, rel update.Release) (string, error) {
+	s.upd.mu.Lock()
+	have, sum := s.upd.file, s.upd.fileSum
+	if s.upd.fileFor != rel.Version {
+		have = ""
+	}
+	s.upd.mu.Unlock()
+	if have != "" {
+		if got, err := fileSum(have); err == nil && got == sum {
+			return have, nil
+		}
+	}
+	// Earlier downloads are of no more use.
+	old, _ := filepath.Glob(filepath.Join(s.updateDir(), "v*"))
+	for _, d := range old {
+		os.RemoveAll(d)
+	}
+	m, _ := update.Detect(s.realExe(), Version)
+	progress := func(done, total int64) {
+		s.upd.mu.Lock()
+		s.upd.done, s.upd.total = done, total
+		if total > 0 && done >= total {
+			s.upd.state, s.upd.message = "verifying", "Checking the download…"
+		} else {
+			s.upd.state, s.upd.message = "downloading", "Downloading Orbyte "+rel.Version+"…"
+		}
+		s.upd.mu.Unlock()
+	}
+	began := time.Now()
+	file, err := update.Checker{API: s.UpdateAPI, Progress: progress}.Download(ctx, rel, update.Asset(m, rel.Version), filepath.Join(s.updateDir(), "v"+rel.Version))
+	if err != nil {
+		return "", err
+	}
+	if sum, err = fileSum(file); err != nil {
+		return "", err
+	}
+	s.Log.Info("update downloaded", "to", rel.Version, "took", time.Since(began).Round(time.Millisecond).String())
+	s.upd.mu.Lock()
+	s.upd.file, s.upd.fileFor, s.upd.fileSum = file, rel.Version, sum
+	s.upd.mu.Unlock()
+	return file, nil
+}
+
+func fileSum(path string) (string, error) {
+	f, err := os.Open(path)
+	if err != nil {
+		return "", err
+	}
+	defer f.Close()
+	h := sha256.New()
+	if _, err := io.Copy(h, f); err != nil {
+		return "", err
+	}
+	return hex.EncodeToString(h.Sum(nil)), nil
+}
+
+func (s *Server) realExe() string {
 	exe := s.exe()
 	if real, err := filepath.EvalSymlinks(exe); err == nil {
-		exe = real
+		return real
 	}
-	m, target := update.Detect(exe, Version)
+	return exe
+}
+
+// installUpdate puts the new version in place while the daemon keeps running
+// (downloading it first if needed), then restarts into it. If any step
+// fails, the current version keeps running and the app shows why; the
+// download stays, so trying again is quick.
+func (s *Server) installUpdate(ctx context.Context, rel update.Release) {
+	m, target := update.Detect(s.realExe(), Version)
 	// How long each step took goes to the log, so a slow update can be told
 	// apart: download, install (and the password dialog), restart.
 	began, stepAt := time.Now(), time.Now()
@@ -254,16 +364,7 @@ func (s *Server) installUpdate(ctx context.Context, rel update.Release) {
 		stepAt = time.Now()
 	}
 	dir := filepath.Join(s.updateDir(), "v"+rel.Version)
-	defer os.RemoveAll(dir)
-	progress := func(done, total int64) {
-		s.upd.mu.Lock()
-		s.upd.done, s.upd.total = done, total
-		if total > 0 && done >= total {
-			s.upd.state, s.upd.message = "verifying", "Checking the download…"
-		}
-		s.upd.mu.Unlock()
-	}
-	file, err := update.Checker{API: s.UpdateAPI, Progress: progress}.Download(ctx, rel, update.Asset(m, rel.Version), dir)
+	file, err := s.downloadUpdate(ctx, rel)
 	if err != nil {
 		s.setUpdateState("failed", err.Error())
 		return
