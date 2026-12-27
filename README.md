@@ -81,11 +81,12 @@ an agent that is waiting for you.
 | Tickets | Jira Cloud: import, plan, two-way sync with one Orbyte card per ticket |
 | Pipeline | Core plans → you approve → Dev → your sign-off → QA and Review → PR → you merge |
 | Feedback loop | CI failures, review comments and merge conflicts routed back to the Dev agent |
+| After the merge | The Dev agent and its QA and Review are stopped (turn it off in Settings) |
 | Existing PRs | Link a PR or MR in the task and the agent continues it instead of opening a new one |
 | Permissions | Answer Claude Code's prompts from the board or phone; "Allow always" carries to every new agent on the repo |
 | Apps | macOS app, Linux app (.deb), Windows app (agents in WSL), browser board, iPhone and Android apps |
 | Phone access | On your Wi-Fi or [Tailscale](https://tailscale.com) network; no hosted relay yet |
-| Not yet | Native Windows without WSL, other agents (Gemini CLI, OpenCode, Cursor), cloud agents, scheduled tasks |
+| Not yet | Native Windows without WSL, Cursor agents, cloud agents, scheduled tasks |
 
 ## Install
 
@@ -136,12 +137,15 @@ Orbyte runs on your computer. It has no account, no server of its own and no ana
   listener is off until you turn it on, then binds only to the address you pick (never `0.0.0.0`)
   and accepts only paired devices.
 - **Orbyte talks to** your code host's API and `origin` (GitHub or GitLab), Jira if you connect it,
-  GitHub Releases to check for updates (turn off with `ORBYTE_UPDATE_CHECK=0`), and an
-  [ntfy](https://ntfy.sh) topic if you set one up for phone notifications. Nothing else.
-- **Tokens stay in your shell**, `gh` or `glab`. Settings never writes one to disk.
+  GitHub Releases to check for updates (turn off with `ORBYTE_UPDATE_CHECK=0`), npm's registry for
+  the newest Claude Code and Codex versions, and an [ntfy](https://ntfy.sh) topic if you set one up
+  for phone notifications. Nothing else.
+- **Tokens** can stay in your shell, `gh` or `glab`. One you paste in Settings goes to your system keychain; only
+  when the computer has none (common in WSL) is it kept unencrypted in `~/.orbyte/secrets.json`, which only your user can read.
+  Tokens are never in `settings.json` or the logs.
 - **Updates are verified** against the release's `SHA256SUMS` before they replace anything.
-- **The agents themselves** are Claude Code and Codex: they send your code and prompts to Anthropic
-  or OpenAI under your own account and your organisation's settings, as they do without Orbyte.
+- **The agents themselves** send your code and prompts to their own provider (Anthropic for Claude Code,
+  OpenAI for Codex, and so on) under your own account and your organisation's settings, as they do without Orbyte.
 
 To report a security problem, see [SECURITY.md](SECURITY.md).
 
@@ -166,8 +170,6 @@ To report a security problem, see [SECURITY.md](SECURITY.md).
 | Next | Why |
 | --- | --- |
 | Reach your crew away from home without Tailscale | The phone app should work anywhere |
-| Gemini CLI and OpenCode agents | More agents, same pipeline |
-| Wrap up an agent when its PR merges | Fewer finished agents to tidy by hand |
 | Linux AppImage, native Windows terminals without WSL | More machines |
 | Scheduled and webhook-started tasks | "Every night, fix flaky tests" |
 

@@ -51,7 +51,8 @@ explains how the pieces fit.
 - Facts are stored, status is derived when read. Only `internal/lifecycle` writes activity.
 - Never delete a worktree with uncommitted changes, and never type into an agent that is waiting for
   the user.
-- No secrets on disk: tokens come from the environment, `gh` or `glab`.
+- Never put a token in settings, logs or a command line. Tokens come from the environment, `gh`, `glab`, or
+  `internal/secrets` (the system keychain, else a file only the user can read).
 - Messages people read (errors, the board, notifications) say what happened and what to do, in
   plain words.
 

@@ -19,8 +19,9 @@ Open **Settings** at the bottom of the sidebar to change, without touching your 
 
 The daemon saves these in `~/.orbyte/settings.json` (readable only by you), so the board, the CLI, Core
 and the Mac app all use the same values. An environment variable from the table below always wins:
-Settings shows such a value as set in your shell instead of letting you edit it. Tokens are never saved
-there; they stay in your shell, `gh` or `glab`, and Settings only shows whether each service is connected.
+Settings shows such a value as set in your shell instead of letting you edit it. Tokens are the
+exception: they are never saved there. One you add in Settings goes to your system keychain and wins over your shell's
+(see [Pull requests](pull-requests.md#pull-requests-merge-requests-and-ci)).
 Agent limits, models, automatic review and repository defaults apply at once; Jira and code host
 addresses and Start Core apply when Orbyte restarts (Settings has a Restart button).
 

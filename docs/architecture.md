@@ -25,7 +25,9 @@ How Orbyte is put together, for contributors. Back to the [README](../README.md)
 - **Your code is never at risk.** Each agent has its own git worktree and branch. A worktree with
   uncommitted changes is never deleted, and nothing is ever typed into an agent that is waiting
   for you.
-- **No secrets on disk.** Tokens come from your shell, `gh` or `glab`; `settings.json` never holds one.
+- **Tokens stay out of settings and logs.** They come from your shell, `gh` or `glab`, or from Settings, which keeps
+  them in the system keychain (`internal/secrets`). Only without a keychain do they go in `~/.orbyte/secrets.json`,
+  readable only by you.
 
 ## Packages
 
