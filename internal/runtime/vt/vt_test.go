@@ -45,6 +45,7 @@ func TestScreen(t *testing.T) {
 		{"wide", "漢字\x1b[1;2Hx", " x字"},
 		{"osc title", "\x1b]0;hi\x07ok\x1b]8;;https://x\x1b\\link", "oklink"},
 		{"line drawing", "\x1b(0lqk\x1b(B", "┌─┐"},
+		{"tab", "a\tb", "a       b"},
 		{"combining", "e\u0301x", "e\u0301x"},
 	} {
 		if got := screen(10, 4, c.in); got != c.want {
@@ -93,7 +94,8 @@ func TestResizeKeepsText(t *testing.T) {
 }
 
 // random is a run of the things full-screen programs send.
-// (Wide characters are tested on their own: drawing over half of one is where
+// (Not tabs: tmux 3.6 keeps them in what it captures, older ones write spaces.
+// Wide characters are tested on their own: drawing over half of one is where
 // terminals differ.)
 func random(r *rand.Rand, n int) string {
 	var b strings.Builder
@@ -130,7 +132,7 @@ func random(r *rand.Rand, n int) string {
 		case 10, 11, 12, 13:
 			b.WriteString("\r\n")
 		case 14:
-			b.WriteString([]string{"\t", "\r", "\n"}[r.Intn(3)])
+			b.WriteString([]string{"\r", "\n"}[r.Intn(2)])
 		default:
 			b.WriteString(words[r.Intn(len(words))])
 		}
