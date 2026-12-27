@@ -13,7 +13,7 @@ func env(m map[string]string) func(string) (string, bool) {
 
 func TestShellWinsOverFile(t *testing.T) {
 	if runtime.GOOS == "windows" {
-		t.Skip("%s")
+		t.Skip("the repository paths in it are Unix ones")
 	}
 	path := filepath.Join(t.TempDir(), "settings.json")
 	st, err := Open(path)

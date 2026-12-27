@@ -23,7 +23,7 @@ import (
 // "Open in VS Code" runs the editor on the agent's own folder, and nothing else.
 func TestOpenInEditor(t *testing.T) {
 	if runtime.GOOS == "windows" {
-		t.Skip("%s")
+		t.Skip("it runs shell scripts")
 	}
 	if runtime.GOOS == "darwin" {
 		t.Skip("macOS opens the real app bundle")

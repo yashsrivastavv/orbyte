@@ -11,7 +11,7 @@ import (
 
 func TestAllowedRulesTravelBetweenFolders(t *testing.T) {
 	if runtime.GOOS == "windows" {
-		t.Skip("%s")
+		t.Skip("the paths in it are Unix ones")
 	}
 	a, b := t.TempDir(), t.TempDir()
 	// What Claude Code writes on "Allow always" in agent a's folder.

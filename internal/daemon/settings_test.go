@@ -20,7 +20,7 @@ import (
 
 func TestSettingsAPI(t *testing.T) {
 	if runtime.GOOS == "windows" {
-		t.Skip("%s")
+		t.Skip("the repository paths in it are Unix ones")
 	}
 	dir := t.TempDir()
 	st, _ := store.OpenFile(filepath.Join(dir, "s.json"))

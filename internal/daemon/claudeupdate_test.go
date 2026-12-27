@@ -30,7 +30,7 @@ func TestNewerVersion(t *testing.T) {
 // `claude update` and shows the new version.
 func TestClaudeCodeUpdate(t *testing.T) {
 	if runtime.GOOS == "windows" {
-		t.Skip("%s")
+		t.Skip("it runs shell scripts")
 	}
 	dir := t.TempDir()
 	ver := filepath.Join(dir, "ver")
@@ -86,7 +86,7 @@ esac
 
 func TestCodexUpdateCommand(t *testing.T) {
 	if runtime.GOOS == "windows" {
-		t.Skip("%s")
+		t.Skip("it runs shell scripts")
 	}
 	dir := t.TempDir()
 	cask := filepath.Join(dir, "Caskroom", "codex", "0.5", "codex")

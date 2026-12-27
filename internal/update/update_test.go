@@ -172,7 +172,7 @@ func TestSwapApp(t *testing.T) {
 
 func TestInstallDebUsesDpkgFirst(t *testing.T) {
 	if runtime.GOOS == "windows" {
-		t.Skip("%s")
+		t.Skip("dpkg is for Linux")
 	}
 	oldMissing := missingRecommends
 	missingRecommends = func(context.Context, string) []string { return nil }
