@@ -1,0 +1,54 @@
+name: winget files
+# Writes the winget files for a published release, checks them with winget,
+# and installs and uninstalls Orbyte with them on Windows. Sends nothing:
+# scripts/winget.sh vX.Y.Z --submit opens the pull request, from your account.
+on:
+  push:
+    branches: [main]
+    paths: [scripts/winget.sh, .github/workflows/winget.yml]
+  workflow_dispatch:
+    inputs:
+      version:
+        description: "A published release, such as v1.1.4"
+        required: true
+permissions:
+  contents: read
+jobs:
+  winget:
+    runs-on: windows-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - name: Write the files
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ inputs.version }}
+        run: |
+          V=${VERSION:-$(gh api "repos/$GITHUB_REPOSITORY/releases/latest" -q .tag_name)}
+          scripts/winget.sh "$V"
+          cat dist/winget/manifests/y/yashsrivastavv/Orbyte/*/*.yaml
+      - name: Validate, install, uninstall
+        shell: pwsh
+        run: |
+          $m = (Get-ChildItem -Directory dist\winget\manifests\y\yashsrivastavv\Orbyte)[0].FullName
+          "winget $(winget --version)"
+          winget validate --manifest $m
+          if ($LASTEXITCODE) { throw "winget does not accept the files: $LASTEXITCODE" }
+          winget settings --enable LocalManifestFiles
+          $p = Start-Process winget -ArgumentList "install --manifest `"$m`" --silent --accept-package-agreements --accept-source-agreements --disable-interactivity" -PassThru -NoNewWindow
+          if (!$p.WaitForExit(240000)) { throw "the install did not finish" }
+          if ($p.ExitCode) { throw "install failed: $($p.ExitCode)" }
+          $dir = "$env:LOCALAPPDATA\Programs\Orbyte"
+          & "$dir\bin\orbyte.exe" version
+          winget list --id yashsrivastavv.Orbyte --accept-source-agreements --disable-interactivity
+          winget list --name Orbyte --accept-source-agreements --disable-interactivity
+          Start-Process "$dir\Uninstall.exe" -ArgumentList "/S _?=$dir" -Wait
+          if (Test-Path "$dir\bin") { throw "files were left behind" }
+          "Installed and uninstalled"
+          exit 0
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: winget
+          path: dist/winget
