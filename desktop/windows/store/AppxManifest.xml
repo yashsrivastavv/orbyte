@@ -36,14 +36,11 @@
         <uap3:Extension Category="windows.appExecutionAlias" Executable="Orbyte.exe" EntryPoint="Windows.FullTrustApplication">
           <uap3:AppExecutionAlias><desktop:ExecutionAlias Alias="OrbyteApp.exe"/></uap3:AppExecutionAlias>
         </uap3:Extension>
-      </Extensions>
-    </Application>
-    <Application Id="OrbyteCLI" Executable="bin\orbyte.exe" EntryPoint="Windows.FullTrustApplication" desktop4:Subsystem="console" desktop4:SupportsMultipleInstances="true">
-      <uap:VisualElements DisplayName="Orbyte command line" Description="The orbyte command" AppListEntry="none"
-        BackgroundColor="transparent" Square150x150Logo="Assets\Square150x150Logo.png" Square44x44Logo="Assets\Square44x44Logo.png"/>
-      <Extensions>
+        <!-- The orbyte command. Not an app of its own: a second one, hidden
+             with AppListEntry="none", is a "headless app" to the Store,
+             which refuses it. -->
         <uap3:Extension Category="windows.appExecutionAlias" Executable="bin\orbyte.exe" EntryPoint="Windows.FullTrustApplication">
-          <uap3:AppExecutionAlias><desktop:ExecutionAlias Alias="orbyte.exe"/></uap3:AppExecutionAlias>
+          <uap3:AppExecutionAlias desktop4:Subsystem="console"><desktop:ExecutionAlias Alias="orbyte.exe"/></uap3:AppExecutionAlias>
         </uap3:Extension>
       </Extensions>
     </Application>

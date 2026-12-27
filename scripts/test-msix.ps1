@@ -10,7 +10,10 @@ $p | Format-List Name, Version, PackageFamilyName, Status
 if (!$p) { throw "not installed" }
 $aliases = "$env:LOCALAPPDATA\Microsoft\WindowsApps"
 foreach ($a in "orbyte.exe", "OrbyteApp.exe") { if (!(Get-Item "$aliases\$a" -ErrorAction SilentlyContinue)) { throw "no $a alias" } }
-& "$aliases\orbyte.exe" version
+$v = & "$aliases\orbyte.exe" version
+"orbyte version: $v"
+if ("$v" -notmatch "^orbyte ") { throw "the orbyte alias does not run the command line" }
+if (@((Get-AppxPackageManifest $p).Package.Applications.Application).Count -ne 1) { throw "the Store refuses hidden apps: one Application only" }
 New-Item -ItemType Directory -Force "$env:USERPROFILE\.orbyte" | Out-Null
 Set-Content "$env:USERPROFILE\.orbyte\windows-mode" native
 $env:ORBYTE_AGENT_CMD = "cmd.exe /k echo" # a stand-in that shows its task
