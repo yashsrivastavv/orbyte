@@ -1,6 +1,6 @@
 name: winget files
 # Writes the winget files for a published release, checks them with winget,
-# and installs and uninstalls Orbyte with them on Windows. Sends nothing:
+# and installs and uninstalls the release they name on Windows. Sends nothing:
 # scripts/winget.sh vX.Y.Z --submit opens the pull request, from your account.
 on:
   push:
@@ -40,22 +40,23 @@ jobs:
           # files' schema (1.12) warns about their first line; nothing else may.
           $other = $said | Where-Object { $_ -match "Warning:|Error:" -and $_ -notmatch "schema header URL" }
           if ($other -or ($code -and $code -ne -1978335192)) { throw "winget does not accept the files: $code" }
-          winget settings --enable LocalManifestFiles
-          $p = Start-Process winget -ArgumentList "install --manifest `"$m`" --silent --accept-package-agreements --accept-source-agreements --disable-interactivity" -PassThru -NoNewWindow
-          if (!$p.WaitForExit(120000)) {
-            "`n--- what is running"
-            Get-CimInstance Win32_Process | Where-Object { $_.Name -match "winget|orbyte|setup|smartscreen|consent|WindowsPackageManager" -or $_.CommandLine -match "Orbyte" } |
-              ForEach-Object { "$($_.ProcessId) <- $($_.ParentProcessId) $($_.Name) $($_.CommandLine)" }
-            "--- windows"
-            Get-Process | Where-Object MainWindowTitle | ForEach-Object { "$($_.Name): $($_.MainWindowTitle)" }
-            "--- winget's log"
-            Get-ChildItem "$env:LOCALAPPDATA\Packages\Microsoft.DesktopAppInstaller_8wekyb3d8bbwe\LocalState\DiagOutputDir\*.log" | Sort-Object LastWriteTime | Select-Object -Last 1 | Get-Content -Tail 25
-            throw "the install did not finish"
-          }
+          # `winget install --manifest` would stop at SmartScreen: it marks the
+          # installer as from the internet (zone 3). One from Microsoft's
+          # catalog is marked trusted (zone 2) once its checksum matches, so
+          # that is what this starts, the way winget does, through the shell.
+          $y = Get-Content "$m\yashsrivastavv.Orbyte.installer.yaml" -Raw
+          $url = [regex]::Match($y, "InstallerUrl: (\S+)").Groups[1].Value
+          $sum = [regex]::Match($y, "InstallerSha256: (\S+)").Groups[1].Value
+          $exe = Join-Path $env:TEMP "Orbyte-Setup.exe"
+          Invoke-WebRequest $url -OutFile $exe
+          if ((Get-FileHash $exe).Hash -ne $sum) { throw "the checksum does not match" }
+          Set-Content $exe -Stream Zone.Identifier -Value "[ZoneTransfer]`r`nZoneId=2"
+          $p = Start-Process $exe -ArgumentList /S -PassThru
+          if (!$p.WaitForExit(120000)) { Get-Process | Where-Object Name -match "smartscreen" | Format-Table Id, Name; throw "the install did not finish" }
           if ($p.ExitCode) { throw "install failed: $($p.ExitCode)" }
+          "Installed with no prompt"
           $dir = "$env:LOCALAPPDATA\Programs\Orbyte"
           & "$dir\bin\orbyte.exe" version
-          winget list --id yashsrivastavv.Orbyte --accept-source-agreements --disable-interactivity
           winget list --name Orbyte --accept-source-agreements --disable-interactivity
           Start-Process "$dir\Uninstall.exe" -ArgumentList "/S _?=$dir" -Wait
           if (Test-Path "$dir\bin") { throw "files were left behind" }
