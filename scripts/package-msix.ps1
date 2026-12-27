@@ -15,6 +15,6 @@ $n = $x.resources.SelectSingleNode("packaging")
 if ($n) { $x.resources.RemoveChild($n) | Out-Null; $x.Save($cfg) }
 & "$bin\makepri.exe" new /pr $layout /cf $cfg /mn "$layout\AppxManifest.xml" /of "$layout\resources.pri" /o | Out-Null
 if ($LASTEXITCODE) { throw "makepri failed" }
-& "$bin\makeappx.exe" pack /d $layout /p dist\Orbyte.msix /o | Select-Object -Last 3
-if ($LASTEXITCODE) { throw "makeappx failed" }
+$said = & "$bin\makeappx.exe" pack /d $layout /p dist\Orbyte.msix /o
+if ($LASTEXITCODE) { $said; throw "makeappx failed" }
 Get-Item dist\Orbyte.msix

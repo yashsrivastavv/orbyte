@@ -16,6 +16,7 @@ var (
 	comctl32 = syscall.NewLazyDLL("comctl32.dll")
 
 	pTaskDialog         = comctl32.NewProc("TaskDialogIndirect")
+	pShellWindow        = user32.NewProc("GetShellWindow")
 	pProcessImage       = kernel32.NewProc("QueryFullProcessImageNameW")
 	pSendMessageTimeout = user32.NewProc("SendMessageTimeoutW")
 
@@ -174,7 +175,7 @@ func startsWithWindows() bool {
 	return syscall.RegQueryValueEx(k, u16(runKeyName), nil, nil, nil, nil) == nil
 }
 
-func setStartsWithWindows(on bool, exe string) error {
+func setStartsWithWindows(on bool, command string) error {
 	k, err := openRun(syscall.KEY_WRITE)
 	if err != nil {
 		return err
@@ -186,7 +187,7 @@ func setStartsWithWindows(on bool, exe string) error {
 		}
 		return nil
 	}
-	v, err := syscall.UTF16FromString(`"` + exe + `" --background`)
+	v, err := syscall.UTF16FromString(command)
 	if err != nil {
 		return err
 	}

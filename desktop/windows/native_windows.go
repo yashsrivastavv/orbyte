@@ -206,13 +206,49 @@ func (a *app) packaged() bool {
 	return strings.Contains(strings.ToLower(a.exe), `\windowsapps\`)
 }
 
-// startExe is the path Windows starts at sign-in. The Store's copy lives in a
-// folder named after its version, so there it is the fixed alias.
-func (a *app) startExe() string {
-	if a.packaged() {
-		return filepath.Join(os.Getenv("LOCALAPPDATA"), "Microsoft", "WindowsApps", "OrbyteApp.exe")
+// startCommand is what Windows runs at sign-in. The Store's copy lives in a
+// folder named after its version, so there it is the app's fixed name, which
+// cannot carry --background: see justSignedIn.
+func (a *app) startCommand() string {
+	if id := storeAppID(a.exe); id != "" {
+		return `explorer.exe shell:AppsFolder\` + id
 	}
-	return a.exe
+	return `"` + a.exe + `" --background`
+}
+
+// storeAppID is the app's name to Windows, from the folder the Store puts it
+// in: ...\WindowsApps\<name>_<version>_<cpu>__<publisher>\Orbyte.exe.
+func storeAppID(exe string) string {
+	dir := filepath.Dir(exe)
+	if !strings.EqualFold(filepath.Base(filepath.Dir(dir)), "WindowsApps") {
+		return ""
+	}
+	name, rest, ok := strings.Cut(filepath.Base(dir), "_")
+	i := strings.LastIndex(rest, "__")
+	if !ok || i < 0 {
+		return ""
+	}
+	return name + "_" + rest[i+2:] + "!Orbyte"
+}
+
+// justSignedIn reports whether the desktop came up in the last two minutes.
+// The Store's copy then starts as its icon only, when it starts with Windows.
+// Opening it by hand in that time still shows the window: that is a second
+// start.
+func justSignedIn() bool {
+	w, _, _ := pShellWindow.Call()
+	var pid uint32
+	pWindowThreadPID.Call(w, uintptr(unsafe.Pointer(&pid)))
+	h, err := syscall.OpenProcess(0x1000, false, pid) // PROCESS_QUERY_LIMITED_INFORMATION
+	if err != nil {
+		return false
+	}
+	defer syscall.CloseHandle(h)
+	var created, exit, kernel, user syscall.Filetime
+	if syscall.GetProcessTimes(h, &created, &exit, &kernel, &user) != nil {
+		return false
+	}
+	return time.Since(time.Unix(0, created.Nanoseconds())) < 2*time.Minute
 }
 
 // addToPath lets you type `orbyte` in a terminal. The Store's copy has that

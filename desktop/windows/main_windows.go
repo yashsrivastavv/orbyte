@@ -74,6 +74,9 @@ func main() {
 		background = background || s == "--background"
 	}
 	a.exe, _ = os.Executable()
+	if a.packaged() && startsWithWindows() && justSignedIn() {
+		background = true
+	}
 	if len(os.Args) == 2 && os.Args[1] == "--uninstall" {
 		a.uninstall()
 		return
@@ -290,7 +293,7 @@ func (a *app) menu() {
 	case c == cmdOpen, c == cmdStart:
 		go a.show("")
 	case c == cmdLogin:
-		if err := setStartsWithWindows(login&mfChecked == 0, a.startExe()); err != nil {
+		if err := setStartsWithWindows(login&mfChecked == 0, a.startCommand()); err != nil {
 			go msgBox("That could not be changed: "+err.Error(), mbOK|mbError)
 		}
 	case c == cmdMode:

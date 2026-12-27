@@ -9,15 +9,23 @@ $p = Get-AppxPackage orbyte.Orbyte
 $p | Format-List Name, Version, PackageFamilyName, Status
 if (!$p) { throw "not installed" }
 $aliases = "$env:LOCALAPPDATA\Microsoft\WindowsApps"
-foreach ($a in "orbyte.exe", "OrbyteApp.exe") { if (!(Get-Item "$aliases\$a" -ErrorAction SilentlyContinue)) { throw "no $a alias" } }
+if (!(Get-Item "$aliases\orbyte.exe" -ErrorAction SilentlyContinue)) { throw "no orbyte alias" }
 $v = & "$aliases\orbyte.exe" version
 "orbyte version: $v"
 if ("$v" -notmatch "^orbyte ") { throw "the orbyte alias does not run the command line" }
 if (@((Get-AppxPackageManifest $p).Package.Applications.Application).Count -ne 1) { throw "the Store refuses hidden apps: one Application only" }
 New-Item -ItemType Directory -Force "$env:USERPROFILE\.orbyte" | Out-Null
 Set-Content "$env:USERPROFILE\.orbyte\windows-mode" native
-$env:ORBYTE_AGENT_CMD = "cmd.exe /k echo" # a stand-in that shows its task
-Start-Process "$aliases\OrbyteApp.exe" -ArgumentList --background
+# Started as the Start menu does it, so what the test needs goes in the user's
+# own environment: a stand-in agent that shows its task, and a program named
+# claude, or the app would ask for Claude Code.
+$stub = Join-Path $env:TEMP "stub"
+New-Item -ItemType Directory -Force $stub | Out-Null
+Copy-Item "$env:SystemRoot\System32\where.exe" "$stub\claude.exe"
+[Environment]::SetEnvironmentVariable("ORBYTE_AGENT_CMD", "cmd.exe /k echo", "User")
+[Environment]::SetEnvironmentVariable("ORBYTE_CORE", "0", "User")
+[Environment]::SetEnvironmentVariable("Path", "$([Environment]::GetEnvironmentVariable('Path', 'User'));$stub", "User")
+Start-Process "shell:AppsFolder\$($p.PackageFamilyName)!Orbyte"
 $ok = $false
 foreach ($i in 1..40) { Start-Sleep 1; try { $t = Invoke-RestMethod http://127.0.0.1:7733/api/v1/tray -TimeoutSec 3; $ok = $true; break } catch {} }
 if (!$ok) { Get-Content "$env:USERPROFILE\.orbyte\app-daemon.log" -Tail 20 -ErrorAction SilentlyContinue; Get-Process | Where-Object MainWindowTitle | Format-Table Name, MainWindowTitle; throw "the daemon did not start from the package" }

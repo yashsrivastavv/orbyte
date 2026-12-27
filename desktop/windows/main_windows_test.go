@@ -114,3 +114,12 @@ func TestBoardWindow(t *testing.T) {
 	}
 	t.Fatal("Edge's window was not found")
 }
+
+func TestStoreAppID(t *testing.T) {
+	if got := storeAppID(`C:\Program Files\WindowsApps\orbyte.Orbyte_1.1.4.0_x64__67xd7yktx726w\Orbyte.exe`); got != "orbyte.Orbyte_67xd7yktx726w!Orbyte" {
+		t.Error(got)
+	}
+	if got := storeAppID(`C:\Users\a\AppData\Local\Programs\Orbyte\Orbyte.exe`); got != "" {
+		t.Error(got)
+	}
+}
