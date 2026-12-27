@@ -1,0 +1,20 @@
+name: Native Windows (branch)
+on:
+  push:
+    branches: [native-windows]
+permissions:
+  contents: read
+jobs:
+  go:
+    runs-on: windows-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+          cache: false
+      - run: go vet ./...
+      - run: go test -v ./internal/runtime/ptyhost ./internal/sys
+      - if: always()
+        run: go test ./...

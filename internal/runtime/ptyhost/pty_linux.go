@@ -73,7 +73,15 @@ func start(argv []string, dir string, cols, rows int) (terminal, error) {
 }
 
 func (p *unixPTY) Resize(cols, rows int) error {
-	return ioctl(p.Fd(), syscall.TIOCSWINSZ, unsafe.Pointer(&winsize{rows: uint16(rows), cols: uint16(cols)}))
+	c, err := p.SyscallConn()
+	if err != nil {
+		return err
+	}
+	var e error
+	err = c.Control(func(fd uintptr) {
+		e = ioctl(fd, syscall.TIOCSWINSZ, unsafe.Pointer(&winsize{rows: uint16(rows), cols: uint16(cols)}))
+	})
+	return errors.Join(err, e)
 }
 
 func (p *unixPTY) PID() int { return p.cmd.Process.Pid }
