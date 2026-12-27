@@ -233,7 +233,7 @@ jobs:
           if (!$ok) { throw "Windows cannot reach the daemon in WSL" }
           $t | ConvertTo-Json
           $w = $null
-          foreach ($i in 1..15) { Start-Sleep 2; $w = Get-Process msedge -ErrorAction SilentlyContinue | Where-Object MainWindowTitle -eq "Orbyte"; if ($w) { break } }
+          foreach ($i in 1..15) { Start-Sleep 2; $w = Get-Process Orbyte -ErrorAction SilentlyContinue | Where-Object MainWindowTitle -eq "Orbyte"; if ($w) { break } }
           if (!$w) { throw "the board's window did not open" }
           Start-Sleep 90
           Invoke-RestMethod http://127.0.0.1:7733/api/v1/tray -TimeoutSec 5 | Out-Null
