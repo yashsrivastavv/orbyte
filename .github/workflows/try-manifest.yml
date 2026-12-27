@@ -1,0 +1,52 @@
+name: Try
+on: { push: { branches: [try-manifest] } }
+permissions: { contents: read }
+jobs:
+  files:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with: { go-version-file: go.mod, cache: false }
+      - run: sudo apt-get update && sudo apt-get install -y imagemagick binutils-mingw-w64-x86-64 nsis
+      - run: scripts/package-windows.sh v1.1.9
+      - uses: actions/upload-artifact@v4
+        with: { name: f, path: dist }
+  unit:
+    runs-on: windows-latest
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with: { go-version-file: go.mod, cache: false }
+      - run: go test -v ./desktop/windows
+  look:
+    needs: files
+    runs-on: windows-latest
+    timeout-minutes: 12
+    steps:
+      - uses: actions/download-artifact@v4
+        with: { name: f, path: dist }
+      - shell: pwsh
+        run: |
+          New-Item -Path HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\AppModelUnlock -Force | Out-Null
+          New-ItemProperty -Path HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\AppModelUnlock -Name AllowDevelopmentWithoutDevLicense -Value 1 -PropertyType DWORD -Force | Out-Null
+          Add-AppxPackage -Register (Resolve-Path dist\msix\AppxManifest.xml).Path
+          $p = Get-AppxPackage orbyte.Orbyte
+          New-Item -ItemType Directory -Force "$env:USERPROFILE\.orbyte" | Out-Null
+          Set-Content "$env:USERPROFILE\.orbyte\windows-mode" native
+          $stub = "$env:TEMP\stub"; New-Item -ItemType Directory -Force $stub | Out-Null
+          Copy-Item "$env:SystemRoot\System32\where.exe" "$stub\claude.exe"
+          [Environment]::SetEnvironmentVariable("Path", "$([Environment]::GetEnvironmentVariable('Path','User'));$stub", "User")
+          Start-Process "shell:AppsFolder\$($p.PackageFamilyName)!Orbyte"
+          Start-Sleep 25
+          Get-Process | Where-Object MainWindowTitle | ForEach-Object { "WIN $($_.Name): $($_.MainWindowTitle)" }
+          Get-CimInstance Win32_Process -Filter "Name='msedge.exe'" | Select-Object -First 1 | ForEach-Object { "CMD $($_.CommandLine)" }
+          "WV2 " + (Get-ItemProperty "HKLM:\SOFTWARE\WOW6432Node\Microsoft\EdgeUpdate\Clients\{F3017226-FE2A-4295-8BDF-00C3A9A7E4C5}" -ErrorAction SilentlyContinue | ConvertTo-Json -Compress)
+          Add-Type -AssemblyName System.Windows.Forms, System.Drawing
+          $b = [System.Windows.Forms.Screen]::PrimaryScreen.Bounds
+          $i = New-Object System.Drawing.Bitmap $b.Width, $b.Height
+          [System.Drawing.Graphics]::FromImage($i).CopyFromScreen(0, 0, 0, 0, $i.Size)
+          $i.Save("$pwd\a.jpg", [System.Drawing.Imaging.ImageFormat]::Jpeg)
+          $s = [Convert]::ToBase64String([IO.File]::ReadAllBytes("$pwd\a.jpg"))
+          for ($k = 0; $k -lt $s.Length; $k += 4000) { "IMG " + $s.Substring($k, [Math]::Min(4000, $s.Length - $k)) }
