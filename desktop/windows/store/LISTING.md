@@ -21,6 +21,22 @@ Each upload needs a higher version than the one before.
 > You need Git for Windows and Claude Code, installed and signed in; agents use your own account with them. Agents run
 > on Windows itself (beta) or inside WSL. Orbyte is free and open source, with no account and no analytics.
 
+**Product features** (one per box, up to 20 of 200 characters)
+
+- Start from a sentence or a Jira ticket. Core plans the work, and nothing begins until you approve the plan.
+- Separate Dev, QA and Review agents, so the one that writes the code is not the one that checks it.
+- You sign off on the changes before QA and Review, and you merge the pull request yourself.
+- Every agent works in its own Git worktree, so agents don't get in each other's way or touch your open branch.
+- Answer agents' questions and permission requests in one place, with buttons instead of terminal prompts.
+- Failed CI, review comments and merge conflicts go back to the Dev agent to fix.
+- Works with GitHub, GitHub Enterprise, GitLab.com and self-hosted GitLab.
+- Two-way sync with Jira Cloud, with one card per ticket.
+- Runs Claude Code, plus Codex, Gemini CLI, OpenCode, Copilot CLI and others for Dev, QA and Review.
+- Follow your crew and answer it from your phone, on your Wi-Fi or Tailscale network.
+- See who needs you from the notification area, with a notification when an agent is waiting.
+- Runs on your computer: no Orbyte account and no analytics. Agents use your own AI accounts.
+- Free and open source.
+
 **Why it needs runFullTrust**
 
 > Orbyte is a desktop developer tool. It starts command-line programs the user has installed (Git, Claude Code) in
