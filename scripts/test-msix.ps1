@@ -13,9 +13,28 @@ foreach ($a in "orbyte.exe", "OrbyteApp.exe") { if (!(Get-Item "$aliases\$a" -Er
 & "$aliases\orbyte.exe" version
 New-Item -ItemType Directory -Force "$env:USERPROFILE\.orbyte" | Out-Null
 Set-Content "$env:USERPROFILE\.orbyte\windows-mode" native
-Start-Process "shell:AppsFolder\$($p.PackageFamilyName)!Orbyte"
+$env:ORBYTE_AGENT_CMD = "cmd.exe /k echo" # a stand-in that shows its task
+Start-Process "$aliases\OrbyteApp.exe" -ArgumentList --background
 $ok = $false
 foreach ($i in 1..40) { Start-Sleep 1; try { $t = Invoke-RestMethod http://127.0.0.1:7733/api/v1/tray -TimeoutSec 3; $ok = $true; break } catch {} }
 if (!$ok) { Get-Content "$env:USERPROFILE\.orbyte\app-daemon.log" -Tail 20 -ErrorAction SilentlyContinue; Get-Process | Where-Object MainWindowTitle | Format-Table Name, MainWindowTitle; throw "the daemon did not start from the package" }
 $t | ConvertTo-Json
+Get-Process orbyte | Format-List Path
+
+# An agent started by the packaged daemon, in its own terminal and worktree.
+$repo = Join-Path $env:TEMP "msix-repo"
+git init -q -b main $repo
+git -C $repo -c user.email=a@b -c user.name=a commit -q --allow-empty -m init
+$body = @{ repo = $repo; prompt = "hello-from-the-store" } | ConvertTo-Json
+$s = Invoke-RestMethod http://127.0.0.1:7733/api/v1/sessions -Method Post -ContentType application/json -Body $body
+$seen = $false
+foreach ($i in 1..20) {
+  Start-Sleep 1
+  $screen = (Invoke-RestMethod "http://127.0.0.1:7733/api/v1/sessions/$($s.id)/screen").screen
+  if ($screen -match "hello-from-the-store") { $seen = $true; break }
+}
+if (!$seen) { $screen; Get-Content "$env:USERPROFILE\.orbyte\app-daemon.log" -Tail 10; throw "the agent did not start" }
+"An agent runs from the package"
+Invoke-RestMethod "http://127.0.0.1:7733/api/v1/sessions/$($s.id)/kill" -Method Post -ContentType application/json -Body "{}" | Out-Null
+Invoke-RestMethod http://127.0.0.1:7733/api/v1/shutdown -Method Post -ContentType application/json -Body "{}" | Out-Null
 Remove-AppxPackage $p.PackageFullName

@@ -9,8 +9,12 @@ if (!$bin) { throw "the Windows SDK is not installed" }
 $layout = (Resolve-Path dist\msix).Path
 $cfg = Join-Path $env:TEMP "orbyte-pri.xml"
 & "$bin\makepri.exe" createconfig /cf $cfg /dq en-US /o | Out-Null
+# One package holds every icon size: no separate resource packages.
+$x = [xml](Get-Content $cfg)
+$n = $x.resources.SelectSingleNode("packaging")
+if ($n) { $x.resources.RemoveChild($n) | Out-Null; $x.Save($cfg) }
 & "$bin\makepri.exe" new /pr $layout /cf $cfg /mn "$layout\AppxManifest.xml" /of "$layout\resources.pri" /o | Out-Null
 if ($LASTEXITCODE) { throw "makepri failed" }
-& "$bin\makeappx.exe" pack /d $layout /p dist\Orbyte.msix /o
+& "$bin\makeappx.exe" pack /d $layout /p dist\Orbyte.msix /o | Select-Object -Last 3
 if ($LASTEXITCODE) { throw "makeappx failed" }
 Get-Item dist\Orbyte.msix
