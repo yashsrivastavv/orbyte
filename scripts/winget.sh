@@ -103,4 +103,4 @@ for f in "$OUT"/*.yaml; do
 done
 gh pr create --repo "$UP" --base master --head "$ME:$BRANCH" --title "$TITLE" --body "Orbyte $V, from its GitHub release.
 
-The manifests pass \`winget validate\`, and installing and uninstalling with them was tested on Windows in CI: $REPO/actions/workflows/winget.yml"
+The manifests pass \`winget validate\` (winget 1.11 only notes that it predates schema 1.12), and installing and uninstalling with them was tested on Windows in CI: $REPO/actions/workflows/winget.yml"

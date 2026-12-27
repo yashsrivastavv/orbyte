@@ -33,8 +33,13 @@ jobs:
         run: |
           $m = (Get-ChildItem -Directory dist\winget\manifests\y\yashsrivastavv\Orbyte)[0].FullName
           "winget $(winget --version)"
-          winget validate --manifest $m
-          if ($LASTEXITCODE) { throw "winget does not accept the files: $LASTEXITCODE" }
+          $said = winget validate --manifest $m
+          $code = $LASTEXITCODE
+          $said
+          # -1978335192 is "valid, with warnings". A winget older than the
+          # files' schema (1.12) warns about their first line; nothing else may.
+          $other = $said | Where-Object { $_ -match "Warning:|Error:" -and $_ -notmatch "schema header URL" }
+          if ($other -or ($code -and $code -ne -1978335192)) { throw "winget does not accept the files: $code" }
           winget settings --enable LocalManifestFiles
           $p = Start-Process winget -ArgumentList "install --manifest `"$m`" --silent --accept-package-agreements --accept-source-agreements --disable-interactivity" -PassThru -NoNewWindow
           if (!$p.WaitForExit(240000)) { throw "the install did not finish" }
