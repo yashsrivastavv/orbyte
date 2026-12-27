@@ -141,28 +141,52 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
         refreshTray()
     }
 
-    // The planet and its ring, drawn as a template so macOS colours it for
-    // light and dark menu bars.
+    // Orbyte's mark in its own colours, from the shapes in assets/logo.svg
+    // (512 x 512, y down). The ring and moons are a little heavier than in
+    // the logo, or they vanish at this size.
     static func statusIcon() -> NSImage {
-        let image = NSImage(size: NSSize(width: 20, height: 18), flipped: false) { rect in
-            NSColor.black.set()
-            let center = NSPoint(x: rect.midX, y: rect.midY)
-            let planet = NSBezierPath(ovalIn: NSRect(x: center.x - 4.6, y: center.y - 4.6, width: 9.2, height: 9.2))
-            planet.fill()
-            let ring = NSBezierPath(ovalIn: NSRect(x: -9.2, y: -3.1, width: 18.4, height: 6.2))
-            var turn = AffineTransform(translationByX: center.x, byY: center.y)
-            turn.rotate(byDegrees: 24)
-            ring.transform(using: turn)
-            // A gap between ring and planet, so both read at this size.
-            NSGraphicsContext.current?.compositingOperation = .clear
-            ring.lineWidth = 3.2
-            ring.stroke()
-            NSGraphicsContext.current?.compositingOperation = .sourceOver
-            ring.lineWidth = 1.5
-            ring.stroke()
+        func color(_ rgb: Int, _ alpha: CGFloat = 1) -> NSColor {
+            NSColor(srgbRed: CGFloat(rgb >> 16 & 255) / 255, green: CGFloat(rgb >> 8 & 255) / 255,
+                    blue: CGFloat(rgb & 255) / 255, alpha: alpha)
+        }
+        let size = NSSize(width: 22, height: 18)
+        let scale = size.width / 392
+        func place(_ x: CGFloat, _ y: CGFloat) -> NSPoint {
+            NSPoint(x: size.width / 2 + (x - 262) * scale, y: size.height / 2 + (y - 260) * scale)
+        }
+        // Part of the ring, from the right end round the front (0 to 1 is all of it).
+        func ring(_ part: CGFloat) -> NSBezierPath {
+            let path = NSBezierPath()
+            let tilt = -25 * CGFloat.pi / 180
+            for i in 0...64 {
+                let t = 2 * CGFloat.pi * part * CGFloat(i) / 64
+                let x = 190 * cos(t), y = 84 * sin(t)
+                let p = place(256 + x * cos(tilt) - y * sin(tilt), 256 + x * sin(tilt) + y * cos(tilt))
+                if i == 0 { path.move(to: p) } else { path.line(to: p) }
+            }
+            path.lineWidth = 21 * scale
+            path.lineCapStyle = .round
+            path.lineJoinStyle = .round
+            return path
+        }
+        func dot(_ x: CGFloat, _ y: CGFloat, _ radius: CGFloat, _ rgb: Int) {
+            let c = place(x, y), r = radius * scale
+            color(rgb).setFill()
+            NSBezierPath(ovalIn: NSRect(x: c.x - r, y: c.y - r, width: 2 * r, height: 2 * r)).fill()
+        }
+        let image = NSImage(size: size, flipped: true) { _ in
+            color(0x8B7CFF, 0.5).setStroke()
+            ring(1).stroke()
+            color(0x8B7CFF).setStroke()
+            ring(0.48).stroke()
+            dot(256, 256, 74, 0x8B7CFF)
+            dot(420, 178, 32, 0x4EA8FF)
+            dot(104, 346, 28, 0xFFB547)
+            dot(230, 355, 21, 0xC9A2FF)
             return true
         }
-        image.isTemplate = true
+        image.isTemplate = false
+        image.accessibilityDescription = "Orbyte"
         return image
     }
 
