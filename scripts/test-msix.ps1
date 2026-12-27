@@ -30,6 +30,9 @@ $ok = $false
 foreach ($i in 1..40) { Start-Sleep 1; try { $t = Invoke-RestMethod http://127.0.0.1:7733/api/v1/tray -TimeoutSec 3; $ok = $true; break } catch {} }
 if (!$ok) { Get-Content "$env:USERPROFILE\.orbyte\app-daemon.log" -Tail 20 -ErrorAction SilentlyContinue; Get-Process | Where-Object MainWindowTitle | Format-Table Name, MainWindowTitle; throw "the daemon did not start from the package" }
 $t | ConvertTo-Json
+$w = $null
+foreach ($i in 1..20) { $w = Get-Process Orbyte -ErrorAction SilentlyContinue | Where-Object MainWindowTitle -eq "Orbyte"; if ($w) { break }; Start-Sleep 1 }
+if (!$w) { throw "Orbyte's own window did not open" }
 Get-Process orbyte | Format-List Path
 
 # An agent started by the packaged daemon, in its own terminal and worktree.

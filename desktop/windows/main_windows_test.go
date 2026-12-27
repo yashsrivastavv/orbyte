@@ -41,6 +41,8 @@ func TestTrayIcon(t *testing.T) {
 	pDestroyWindow.Call(uintptr(a.wnd))
 }
 
+var pPeekMessage = user32.NewProc("PeekMessageW")
+
 func TestStartWithWindows(t *testing.T) {
 	was := startsWithWindows()
 	if was {
@@ -113,6 +115,98 @@ func TestBoardWindow(t *testing.T) {
 		time.Sleep(500 * time.Millisecond)
 	}
 	t.Fatal("Edge's window was not found")
+}
+
+// Orbyte's own window loads the board, keeps other pages out, and says so
+// itself when the daemon is away.
+func TestOwnWindow(t *testing.T) {
+	if webviewDLL() == "" {
+		t.Skip("no WebView2")
+	}
+	runtime.LockOSThread()
+	defer runtime.UnlockOSThread()
+	t.Setenv("LOCALAPPDATA", t.TempDir())
+	asked := make(chan string, 4)
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/said" {
+			asked <- r.URL.RawQuery
+			return
+		}
+		w.Header().Set("Content-Type", "text/html")
+		w.Write([]byte(`<title>Orbyte</title><script>
+			const app = window.webkit && window.webkit.messageHandlers.orbyte;
+			app.postMessage({ theme: "light" });
+			fetch("/said?" + (app ? "bridge" : "none") + location.hash.replace("#", "+"));</script>`))
+	}))
+	old := base
+	base = srv.URL
+	defer func() { base = old }()
+	var loads []bool
+	a.board = board{agent: "m-1", onLoad: func(ok bool) { loads = append(loads, ok) }}
+	if err := a.showBoard(); err != nil {
+		t.Fatal(err)
+	}
+	pump := func(what string, done func() bool) {
+		t.Helper()
+		for end := time.Now().Add(30 * time.Second); !done(); {
+			var m message
+			for {
+				r, _, _ := pPeekMessage.Call(uintptr(unsafe.Pointer(&m)), 0, 0, 0, 1)
+				if r == 0 {
+					break
+				}
+				pTranslateMessage.Call(uintptr(unsafe.Pointer(&m)))
+				pDispatchMessage.Call(uintptr(unsafe.Pointer(&m)))
+			}
+			if time.Now().After(end) {
+				t.Fatalf("timed out: %s (loads %v)", what, loads)
+			}
+			time.Sleep(10 * time.Millisecond)
+		}
+	}
+	pump("the board", func() bool { return len(loads) > 0 })
+	if !loads[0] || a.noWebview.Load() {
+		t.Fatalf("the board did not load: %v %v", loads, a.noWebview.Load())
+	}
+	if got := <-asked; got != "bridge+agent=m-1" {
+		t.Errorf("the page saw %q", got)
+	}
+	if got := a.board.view.text(48); got != "Orbyte" {
+		t.Errorf("title %q", got)
+	}
+	// Closing hides it, and it comes back.
+	pump("closed", func() bool {
+		pPostMessage.Call(a.board.wnd, wmClose, 0, 0)
+		r, _, _ := pIsWindowVisible.Call(a.board.wnd)
+		return r == 0
+	})
+	if err := a.showBoard(); err != nil {
+		t.Error(err)
+	}
+	if r, _, _ := pIsWindowVisible.Call(a.board.wnd); r == 0 {
+		t.Error("it did not come back")
+	}
+	// The daemon goes away.
+	srv.CloseClientConnections()
+	srv.Close()
+	n := len(loads)
+	a.loadBoard()
+	pump("our own page", func() bool { return len(loads) >= n+2 })
+	if a.board.loaded || isBoard(a.board.view.text(4)) {
+		t.Errorf("still at %q", a.board.view.text(4))
+	}
+	pDestroyWindow.Call(a.board.wnd)
+	if a.board.wnd != 0 {
+		t.Error("the window is still known")
+	}
+}
+
+func TestLinks(t *testing.T) {
+	for u, want := range map[string]bool{base + "/": true, base: true, base + "/#agent=m-1": true, base + "0/": false, "https://github.com/": false, "file:///c:/": false} {
+		if isBoard(u) != want {
+			t.Errorf("isBoard(%q) = %v", u, !want)
+		}
+	}
 }
 
 func TestStoreAppID(t *testing.T) {

@@ -1,6 +1,6 @@
 // Orbyte for Windows: an icon in the notification area that runs the Orbyte
-// daemon, in WSL or (beta) on Windows itself, and opens the board in a window
-// of its own, drawn by Microsoft Edge.
+// daemon, in WSL or (beta) on Windows itself, and shows the board in a window
+// of its own (webview_windows.go).
 //
 // Closing the window leaves the agents working and the icon in place. For WSL
 // the app also holds one hidden wsl.exe open: without it Windows shuts WSL down, and
@@ -19,6 +19,7 @@ import (
 	"runtime"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"syscall"
 	"time"
 	"unsafe"
@@ -31,12 +32,14 @@ import (
 var Version = "dev"
 
 const (
-	base        = "http://127.0.0.1:7733"
 	downloadURL = "https://github.com/yashsrivastavv/orbyte/releases/latest"
 	guideURL    = "https://learn.microsoft.com/windows/wsl/install"
 	noWindow    = 0x08000000 // CREATE_NO_WINDOW
 	newConsole  = 0x00000010 // CREATE_NEW_CONSOLE
 )
+
+// base is where the daemon answers. The tests change it.
+var base = "http://127.0.0.1:7733"
 
 type trayItem struct{ ID, Name, Text string }
 
@@ -62,7 +65,12 @@ type app struct {
 	seen            map[string]string
 	balloon         string // the agent the last notification was about
 	primed          bool   // the first look is done
+	quitting        bool   // you chose Quit
 	nudged          bool   // an older daemon was asked to restart
+	board           board  // Orbyte's window; only the message loop's thread touches it
+	boardReady      uintptr
+	noWebview       atomic.Bool // WebView2 does not work here: use a browser
+	want            string      // the agent the window was asked to open
 }
 
 var a = &app{httpc: &http.Client{Timeout: 3 * time.Second}, seen: map[string]string{}}
@@ -81,6 +89,7 @@ func main() {
 		a.uninstall()
 		return
 	}
+	background = background && !windowWasOpen()
 	if _, _, err := pCreateMutex.Call(0, 0, uintptr(unsafe.Pointer(u16("OrbyteDesktop")))); err == errAlreadyExists {
 		showRunning(background)
 		return
@@ -105,6 +114,25 @@ func main() {
 		pTranslateMessage.Call(uintptr(unsafe.Pointer(&m)))
 		pDispatchMessage.Call(uintptr(unsafe.Pointer(&m)))
 	}
+}
+
+// An update replaces this program while its window may be open: the new one
+// then opens the window again, instead of starting as its icon only.
+func reopenFile() string { return filepath.Join(windowData(), "reopen") }
+
+func (a *app) noteOpenWindow() {
+	if a.board.wnd == 0 || a.quitting {
+		return
+	}
+	if r, _, _ := pIsWindowVisible.Call(a.board.wnd); r != 0 {
+		_ = os.WriteFile(reopenFile(), nil, 0o600)
+	}
+}
+
+func windowWasOpen() bool {
+	fi, err := os.Stat(reopenFile())
+	_ = os.Remove(reopenFile())
+	return err == nil && time.Since(fi.ModTime()) < 2*time.Minute
 }
 
 // showRunning asks the Orbyte that already runs to show its window.
@@ -162,6 +190,24 @@ func wndProc(w syscall.Handle, msg uint32, wp, lp uintptr) uintptr {
 	case wmShow:
 		go a.show("")
 		return 0
+	case wmBoard:
+		a.mu.Lock()
+		if a.want != "" {
+			a.board.agent, a.want = a.want, ""
+		}
+		a.mu.Unlock()
+		if a.showBoard() != nil {
+			agent := a.board.agent
+			a.board.agent = ""
+			a.noWebview.Store(true)
+			go a.openInBrowser(agent)
+		}
+		return 0
+	case wmReload:
+		if a.board.view != nil {
+			a.loadBoard()
+		}
+		return 0
 	case wmRedraw:
 		a.notify(nimModify, nil)
 		return 0
@@ -169,6 +215,10 @@ func wndProc(w syscall.Handle, msg uint32, wp, lp uintptr) uintptr {
 		pDestroyWindow.Call(uintptr(w))
 		return 0
 	case wmDestroy:
+		a.noteOpenWindow()
+		if a.board.wnd != 0 {
+			pDestroyWindow.Call(a.board.wnd)
+		}
 		a.notify(nimDelete, nil)
 		a.release()
 		pPostQuit.Call(0)
@@ -327,6 +377,7 @@ func (a *app) quit() {
 	if w := boardWindow(); w != 0 {
 		pPostMessage.Call(w, wmClose, 0, 0)
 	}
+	a.quitting = true
 	pPostMessage.Call(uintptr(a.wnd), wmQuit, 0, 0)
 }
 
@@ -585,7 +636,24 @@ func (a *app) show(agent string) {
 	a.openBoard(agent)
 }
 
+// openBoard shows Orbyte's window, with an agent open in it. It may be called
+// from any goroutine: the window belongs to the message loop.
 func (a *app) openBoard(agent string) {
+	if a.noWebview.Load() {
+		a.openInBrowser(agent)
+		return
+	}
+	a.mu.Lock()
+	if agent != "" {
+		a.want = agent
+	}
+	a.mu.Unlock()
+	pPostMessage.Call(uintptr(a.wnd), wmBoard, 0, 0)
+}
+
+// openInBrowser shows the board in Edge's or Chrome's app mode, or in a
+// browser tab, on a PC without WebView2.
+func (a *app) openInBrowser(agent string) {
 	if w := boardWindow(); w != 0 {
 		if r, _, _ := pIsIconic.Call(w); r != 0 {
 			pShowWindow.Call(w, 9) // SW_RESTORE
@@ -618,7 +686,7 @@ func edge(bin, url, profile string) *exec.Cmd {
 	return exec.Command(bin, "--app="+url, "--user-data-dir="+profile, "--window-size=1440,900", "--no-first-run", "--no-default-browser-check")
 }
 
-// boardWindow is Orbyte's open window, or 0. An app window's title is only
+// boardWindow is the board's open window in Edge or Chrome, or 0. An app window's title is only
 // the page's; a browser tab's also names the browser.
 func boardWindow() uintptr {
 	var w uintptr
