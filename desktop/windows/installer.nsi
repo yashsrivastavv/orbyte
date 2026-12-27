@@ -30,6 +30,7 @@ VIAddVersionKey "LegalCopyright" "Yash Srivastava"
   ${If} $0 <> 0
     SendMessage $0 0x8004 0 0 /TIMEOUT=5000
     Sleep 1000
+    StrCpy $1 "was-open"
   ${EndIf}
 !macroend
 
@@ -37,6 +38,16 @@ Section
   !insertmacro CloseOrbyte
   SetOutPath "$INSTDIR"
   File "/oname=Orbyte.exe" "${EXE}"
+  ; orbyte.exe may be running: the daemon, and one for each agent. A running
+  ; program can be renamed but not replaced, so it moves aside; agents keep
+  ; the one they started with.
+  SetOutPath "$INSTDIR\bin"
+  Delete "$INSTDIR\bin\old-*.exe"
+  System::Call 'kernel32::GetTickCount()i.r2'
+  Rename "$INSTDIR\bin\orbyte.exe" "$INSTDIR\bin\old-$2.exe"
+  ClearErrors
+  File "/oname=orbyte.exe" "${CLI}"
+  SetOutPath "$INSTDIR"
   WriteUninstaller "$INSTDIR\Uninstall.exe"
   CreateShortcut "$SMPROGRAMS\Orbyte.lnk" "$INSTDIR\Orbyte.exe"
   WriteRegStr HKCU "${KEY}" "DisplayName" "Orbyte"
@@ -48,11 +59,20 @@ Section
   WriteRegStr HKCU "${KEY}" "QuietUninstallString" '"$INSTDIR\Uninstall.exe" /S'
   WriteRegDWORD HKCU "${KEY}" "NoModify" 1
   WriteRegDWORD HKCU "${KEY}" "NoRepair" 1
+  ; An update from inside the app is silent: put the icon back.
+  ${If} ${Silent}
+  ${AndIf} $1 == "was-open"
+    Exec '"$INSTDIR\Orbyte.exe" --background'
+  ${EndIf}
 SectionEnd
 
-; Leaves the daemon and your agents' work in WSL alone.
+; Leaves your data, your repositories and everything in WSL alone.
 Section "Uninstall"
   !insertmacro CloseOrbyte
+  ExecWait '"$INSTDIR\Orbyte.exe" --uninstall'
+  Sleep 500
+  Delete "$INSTDIR\bin\*.exe"
+  RMDir "$INSTDIR\bin"
   Delete "$INSTDIR\Orbyte.exe"
   Delete "$INSTDIR\Uninstall.exe"
   RMDir "$INSTDIR"

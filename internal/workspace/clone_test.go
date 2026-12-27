@@ -12,12 +12,12 @@ import (
 func TestCloneTarget(t *testing.T) {
 	root := "/data/repos"
 	for raw, want := range map[string][2]string{
-		"https://github.com/acme/api":                  {"https://github.com/acme/api", "/data/repos/github.com/acme/api"},
-		"https://github.com/acme/api.git":              {"https://github.com/acme/api.git", "/data/repos/github.com/acme/api"},
-		"git@github.com:acme/api.git":                  {"git@github.com:acme/api.git", "/data/repos/github.com/acme/api"},
+		"https://github.com/acme/api":                 {"https://github.com/acme/api", "/data/repos/github.com/acme/api"},
+		"https://github.com/acme/api.git":             {"https://github.com/acme/api.git", "/data/repos/github.com/acme/api"},
+		"git@github.com:acme/api.git":                 {"git@github.com:acme/api.git", "/data/repos/github.com/acme/api"},
 		"http://gitlab.example.net/comm/services.git": {"http://gitlab.example.net/comm/services.git", "/data/repos/gitlab.example.net/comm/services"},
-		"GitLab.example.com/group/sub/proj":            {"https://GitLab.example.com/group/sub/proj.git", "/data/repos/gitlab.example.com/group/sub/proj"},
-		"ssh://git@gitlab.example.com:2222/g/p.git":    {"ssh://git@gitlab.example.com:2222/g/p.git", "/data/repos/gitlab.example.com/g/p"},
+		"GitLab.example.com/group/sub/proj":           {"https://GitLab.example.com/group/sub/proj.git", "/data/repos/gitlab.example.com/group/sub/proj"},
+		"ssh://git@gitlab.example.com:2222/g/p.git":   {"ssh://git@gitlab.example.com:2222/g/p.git", "/data/repos/gitlab.example.com/g/p"},
 	} {
 		url, dir, err := CloneTarget(raw, root, "")
 		if err != nil || url != want[0] || filepath.ToSlash(dir) != want[1] {

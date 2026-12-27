@@ -13,6 +13,11 @@ var (
 	shell32  = syscall.NewLazyDLL("shell32.dll")
 	kernel32 = syscall.NewLazyDLL("kernel32.dll")
 	advapi32 = syscall.NewLazyDLL("advapi32.dll")
+	comctl32 = syscall.NewLazyDLL("comctl32.dll")
+
+	pTaskDialog         = comctl32.NewProc("TaskDialogIndirect")
+	pProcessImage       = kernel32.NewProc("QueryFullProcessImageNameW")
+	pSendMessageTimeout = user32.NewProc("SendMessageTimeoutW")
 
 	pRegisterClass     = user32.NewProc("RegisterClassExW")
 	pCreateWindow      = user32.NewProc("CreateWindowExW")

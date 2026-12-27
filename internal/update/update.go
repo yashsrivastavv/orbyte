@@ -248,7 +248,6 @@ func Detect(exe, version string) (Method, string) {
 		if _, err := os.Stat(filepath.Join(dir, "Uninstall.exe")); err == nil {
 			return MethodSetup, dir
 		}
-		return MethodSource, ""
 	}
 	return MethodBinary, exe
 }

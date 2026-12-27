@@ -2,6 +2,7 @@ package daemon
 
 import (
 	"net/http"
+	"runtime"
 	"time"
 
 	"github.com/yashsrivastavv/orbyte/internal/domain"
@@ -11,6 +12,7 @@ import (
 // the crew at a glance, without the size of the full session list.
 type TrayView struct {
 	Version string     `json:"version"`
+	OS      string     `json:"os"`      // where the agents run: linux inside WSL
 	Running int        `json:"running"` // agents, Core not counted
 	Working int        `json:"working"` // of those (and Core), working right now
 	Needs   []TrayItem `json:"needs"`   // what waits on you, newest question last
@@ -59,7 +61,7 @@ func (s *Server) trayRoutes(mux *http.ServeMux) {
 }
 
 func trayView(all []domain.Session) TrayView {
-	v := TrayView{Version: Version, Needs: []TrayItem{}}
+	v := TrayView{Version: Version, OS: runtime.GOOS, Needs: []TrayItem{}}
 	for _, x := range all {
 		if x.Terminated || x.Archived {
 			continue

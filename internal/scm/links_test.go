@@ -22,7 +22,7 @@ https://github.com/acme/api/pull/12/files and http://git.local:8443/a/b/c/-/merg
 	if l := PRLinks("https://github.com/acme/pull/1 and https://github.com/acme/api/issues/4"); len(l) != 0 {
 		t.Fatalf("not PR links: %+v", l)
 	}
-	if !SameRepo(Repo{"GitLab.infoedge.com", "CommunicationSystem/communication-services"}, got[0].Repo) {
+	if !SameRepo(Repo{"GitLab.example.net", "CommunicationSystem/communication-services"}, got[0].Repo) {
 		t.Fatal("SameRepo is case-sensitive")
 	}
 }

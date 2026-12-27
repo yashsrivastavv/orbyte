@@ -23,3 +23,5 @@ func terminals(cfg config.Config, bin string) session.Runtime {
 	}
 	return tmux.New()
 }
+
+func fileExists(p string) bool { _, err := os.Lstat(p); return err == nil }

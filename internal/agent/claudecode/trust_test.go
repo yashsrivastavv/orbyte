@@ -90,7 +90,8 @@ func TestTrustFolder(t *testing.T) {
 		t.Fatal(err)
 	}
 	out, _ = os.ReadFile(cfg)
-	if !strings.Contains(string(out), `"`+other+`": {`) {
+	raw, _ = json.Marshal(other)
+	if !strings.Contains(string(out), string(raw)+`: {`) {
 		t.Fatalf("new folder not trusted:\n%s", out)
 	}
 

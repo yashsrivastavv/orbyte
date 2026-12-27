@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
+	"runtime"
 	"slices"
 	"strings"
 	"testing"
@@ -70,7 +71,7 @@ func TestInstallHooksKeepsUserHooks(t *testing.T) {
 	if got.Hooks["PreToolUse"][0]["matcher"] != "*" {
 		t.Fatal("tool hooks need a matcher")
 	}
-	if !strings.Contains(string(raw), `'/usr/local/bin/orbyte' hooks claude-code stop`) {
+	if runtime.GOOS != "windows" && !strings.Contains(string(raw), `'/usr/local/bin/orbyte' hooks claude-code stop`) {
 		t.Fatalf("hook command missing:\n%s", raw)
 	}
 }

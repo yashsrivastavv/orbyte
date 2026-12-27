@@ -1054,6 +1054,13 @@ func runStart(cfg config.Config) error {
 	if resolved, err := filepath.EvalSymlinks(bin); err == nil {
 		bin = resolved
 	}
+	if runtime.GOOS == "windows" && strings.Contains(strings.ToLower(bin), `\windowsapps\`) {
+		// The Microsoft Store's copy: its folder changes with each version,
+		// this alias stays, and agents keep the path in their hooks.
+		if alias := filepath.Join(os.Getenv("LOCALAPPDATA"), "Microsoft", "WindowsApps", "orbyte.exe"); fileExists(alias) {
+			bin = alias
+		}
+	}
 	// Agents call orbyte by name; make that this binary even when it is not
 	// on the user's PATH (inside Orbyte.app, for example).
 	os.Setenv("PATH", filepath.Dir(bin)+string(os.PathListSeparator)+os.Getenv("PATH"))
