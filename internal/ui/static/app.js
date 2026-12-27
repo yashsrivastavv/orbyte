@@ -3231,7 +3231,7 @@ function renderSettings(savedNote) {
   const ntfyOn = !!v.effective["notify.ntfy"];
   const notes = h("section", { class: "set-sec", "aria-labelledby": "s-notify-h" },
     h("header", {}, h("h2", { id: "s-notify-h" }, "Notifications"), h("span", { class: "meta" }, "When an agent needs you, a plan needs review, a PR is ready to merge, or an agent stops.")),
-    row("s-notify-desktop", "Desktop notifications", IS_MAC ? "In macOS Notification Center. Not sent while the Orbyte window is in front." : "Through notify-send. Not sent while the Orbyte window is in front.", toggle("s-notify-desktop", f.notify.desktop ?? v.effective["notify.desktop"], (x) => { f.notify.desktop = x; }), "notify.desktop", true),
+    row("s-notify-desktop", "Desktop notifications", IS_MAC ? "In macOS Notification Center. Not sent while the Orbyte window is in front." : window.orbyteTitleBar ? "From Orbyte's icon next to the clock. Not sent while the Orbyte window is in front." : "Through notify-send. Not sent while the Orbyte window is in front.", toggle("s-notify-desktop", f.notify.desktop ?? v.effective["notify.desktop"], (x) => { f.notify.desktop = x; }), "notify.desktop", true),
     conn(ntfyOn ? true : null, ntfyOn ? "Instant phone alerts on (ntfy)" : "Instant phone alerts: not set up (optional)",
       [ntfyOn ? ["Each alert is pushed to your phone the moment it happens, through the ntfy topic in ", h("code", {}, "ORBYTE_NTFY_URL"), "."]
         : [((phoneData && (phoneData.devices || []).length) ? "Your paired phone's Orbyte app checks in on its own, but iOS only lets it do that every 15 minutes or more in the background. " : "")
@@ -3248,7 +3248,7 @@ function renderSettings(savedNote) {
   translucent.checked = store.get("orbyte.translucent", "on") !== "off";
   translucent.addEventListener("change", () => {
     store.set("orbyte.translucent", translucent.checked ? "on" : "off");
-    document.documentElement.classList.toggle("glass", translucent.checked && desktopApp());
+    document.documentElement.classList.toggle("glass", translucent.checked && desktopApp() && !window.orbyteTitleBar);
   });
   const motionBox = h("input", { id: "s-motion", type: "checkbox" });
   motionBox.checked = store.get("orbyte.motion", "on") !== "off";
@@ -3276,7 +3276,7 @@ function renderSettings(savedNote) {
     h("header", {}, h("h2", { id: "s-look-h" }, "Appearance"), h("span", { class: "meta" }, "Saved in this window, applied at once.")),
     h("div", { class: "set-row theme-row" }, h("div", { class: "lbl" }, h("span", {}, "Theme"), h("span", { class: "meta" }, "Orbyte follows your system's light or dark until you pick one.")), themeSel),
     row("s-motion", "Animations", "Cards glide between columns, open into their mission, steps fill as they finish, and a merged PR gets a little confetti. Off when your system asks for less motion.", motionBox, null, true),
-    desktopApp() ? row("s-glass", "Translucent window", "The sidebar shows the desktop through macOS's frosted material.", translucent, null, true) : null);
+    desktopApp() && !window.orbyteTitleBar ? row("s-glass", "Translucent window", "The sidebar shows the desktop through macOS's frosted material.", translucent, null, true) : null);
 
   const status = h("span", { class: "meta" }, savedNote || "All changes saved");
   const saveBtn = h("button", { class: "btn btn-p", type: "button", disabled: true }, "Save changes");

@@ -184,6 +184,13 @@ starts the daemon through your login shell when it is not running, so tokens exp
 or `~/.zshrc` apply; the log goes to `~/.orbyte/app-daemon.log`. `orbyte install-app --remove` takes
 it out of the menu.
 
+### Windows app
+
+Get it from the [Microsoft Store](https://apps.microsoft.com/detail/9NZPL45KZB77) or run Orbyte-Setup.exe; see
+[Install](install.md#windows). The board has a window of its own that remembers its size and place, and links open in
+your browser. Closing the window leaves Orbyte next to the clock. If Orbyte's daemon stops answering, the window says so
+and reconnects by itself.
+
 **Restart** in Settings restarts the daemon in place on every platform: same binary and environment,
 settings read again, agents untouched.
 

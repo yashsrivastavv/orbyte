@@ -22,6 +22,7 @@
 
 <p align="center">
   <a href="https://github.com/yashsrivastavv/orbyte/releases/latest"><img alt="latest release" src="https://img.shields.io/github/v/release/yashsrivastavv/orbyte?color=C9A2FF"></a>
+  <a href="https://apps.microsoft.com/detail/9NZPL45KZB77"><img alt="Get it from the Microsoft Store" src="https://img.shields.io/badge/Microsoft%20Store-Get%20Orbyte-0078D4"></a>
   <a href="LICENSE"><img alt="license" src="https://img.shields.io/badge/license-Apache--2.0-8B7CFF"></a>
   <img alt="platforms" src="https://img.shields.io/badge/platform-macOS%20%7C%20Linux%20%7C%20Windows-3DDC97">
   <img alt="agents" src="https://img.shields.io/badge/agents-Claude%20Code%20%7C%20Codex-FFB547">
@@ -84,14 +85,14 @@ an agent that is waiting for you.
 | After the merge | The Dev agent and its QA and Review are stopped (turn it off in Settings) |
 | Existing PRs | Link a PR or MR in the task and the agent continues it instead of opening a new one |
 | Permissions | Answer Claude Code's prompts from the board or phone; "Allow always" carries to every new agent on the repo |
-| Apps | macOS app, Linux app (.deb), Windows app (agents in WSL, or natively in beta), browser board, iPhone and Android apps |
+| Apps | macOS app, Linux app (.deb), Windows app ([Microsoft Store](https://apps.microsoft.com/detail/9NZPL45KZB77); agents in WSL, or natively in beta), browser board, iPhone and Android apps |
 | Phone access | On your Wi-Fi or [Tailscale](https://tailscale.com) network; no hosted relay yet |
 | Not yet | Cursor agents, cloud agents, scheduled tasks |
 
 ## Install
 
-You need git, tmux, and [Claude Code](https://docs.claude.com/en/docs/claude-code) signed in
-(`claude` on your PATH). For pull requests, `gh` or `glab`.
+You need git, tmux (not on native Windows), and [Claude Code](https://docs.claude.com/en/docs/claude-code)
+signed in (`claude` on your PATH). For pull requests, `gh` or `glab`.
 
 **macOS or Linux, one line:**
 
@@ -104,7 +105,14 @@ app in Applications on a Mac, the `.deb` on Debian and Ubuntu, or the binary in 
 Or download [Orbyte.dmg](https://github.com/yashsrivastavv/orbyte/releases/latest/download/Orbyte.dmg),
 [orbyte_amd64.deb](https://github.com/yashsrivastavv/orbyte/releases/latest/download/orbyte_amd64.deb)
 or [orbyte_arm64.deb](https://github.com/yashsrivastavv/orbyte/releases/latest/download/orbyte_arm64.deb)
-yourself. Orbyte updates itself from inside the app. Details, building from source and the macOS
+yourself.
+
+**Windows 10 or 11:** [get Orbyte from the Microsoft Store](https://apps.microsoft.com/detail/9NZPL45KZB77). Your agents run
+in WSL, or on Windows itself (beta), which needs [Git for Windows](https://git-scm.com/downloads/win).
+There is also [Orbyte-Setup.exe](https://github.com/yashsrivastavv/orbyte/releases/latest/download/Orbyte-Setup.exe),
+which is not code-signed yet, so Windows warns before running it.
+
+Orbyte updates itself from inside the app; the Store updates its own copy. Details, building from source and the macOS
 first-open warning: [docs/install.md](docs/install.md).
 
 ## Quick start

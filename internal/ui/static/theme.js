@@ -18,7 +18,9 @@
   if (app) {
     let glass = "on";
     try { glass = localStorage.getItem("orbyte.translucent") || "on"; } catch (e) { /* storage unavailable */ }
-    root.classList.add("desktop");
+    // The Windows app has an ordinary title bar: no room to leave for
+    // window buttons, and nothing behind the page to see through to.
+    if (window.orbyteTitleBar) glass = "off"; else root.classList.add("desktop");
     if (glass !== "off") root.classList.add("glass");
     try { app.postMessage({ theme: t }); } catch (e) { /* older app */ }
     // The web view's own menu (Reload, Back) does not belong in an app;

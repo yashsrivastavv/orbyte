@@ -294,8 +294,11 @@ func (a *app) startWebview(dll string) error {
 // so the collector has no say in it.
 func ptr(p uintptr) unsafe.Pointer { return *(*unsafe.Pointer)(unsafe.Pointer(&p)) }
 
-// bridge gives the page the same way to talk to the app as on a Mac.
-const bridge = `window.webkit = { messageHandlers: { orbyte: { postMessage: (m) => window.chrome.webview.postMessage(m) } } };`
+// bridge gives the page the same way to talk to the app as on a Mac, and says
+// that this window has a title bar of its own, so the page leaves no room for one
+// (an older page, from an Orbyte in WSL not updated yet, is told afterwards).
+const bridge = `window.orbyteTitleBar = true; window.webkit = { messageHandlers: { orbyte: { postMessage: (m) => window.chrome.webview.postMessage(m) } } };
+addEventListener("DOMContentLoaded", () => document.documentElement.classList.remove("desktop", "glass"));`
 
 func (a *app) setUpView() {
 	b := &a.board

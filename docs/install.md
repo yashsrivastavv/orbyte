@@ -25,7 +25,8 @@ Or download a file yourself:
 | **macOS** 12+ (Apple silicon and Intel) | [Orbyte.dmg](https://github.com/yashsrivastavv/orbyte/releases/latest/download/Orbyte.dmg) | Open it, drag Orbyte to Applications. `brew install tmux` if you do not have it. |
 | **Debian / Ubuntu** (x86-64) | [orbyte_amd64.deb](https://github.com/yashsrivastavv/orbyte/releases/latest/download/orbyte_amd64.deb) | `sudo apt install ./orbyte_amd64.deb` (installs tmux and git too) |
 | **Debian / Ubuntu** (ARM64) | [orbyte_arm64.deb](https://github.com/yashsrivastavv/orbyte/releases/latest/download/orbyte_arm64.deb) | `sudo apt install ./orbyte_arm64.deb` |
-| **Windows** 10 and 11 | [Orbyte-Setup.exe](https://github.com/yashsrivastavv/orbyte/releases/latest/download/Orbyte-Setup.exe) | Run it, then see [Windows](#windows) |
+| **Windows** 10 and 11 | [Microsoft Store](https://apps.microsoft.com/detail/9NZPL45KZB77) (recommended) | Click **Install**, then see [Windows](#windows) |
+| **Windows**, without the Store | [Orbyte-Setup.exe](https://github.com/yashsrivastavv/orbyte/releases/latest/download/Orbyte-Setup.exe) | Run it, then see [Windows](#windows) |
 | Other Linux | [Releases](https://github.com/yashsrivastavv/orbyte/releases/latest) | Unpack `orbyte_*_linux_*.tar.gz`, put `orbyte` on your PATH, run `orbyte install-app` |
 
 **macOS, first open after a browser download:** the app is not notarized yet (that needs a paid
@@ -40,8 +41,10 @@ Command Line Tool…**.
 
 ### Windows
 
-Run **Orbyte-Setup.exe** (no administrator needed). It is not code-signed yet, so SmartScreen may stop it:
-**More info**, then **Run anyway**. Then open Orbyte and choose where your agents run. You can switch later from the
+[Get Orbyte from the Microsoft Store](https://apps.microsoft.com/detail/9NZPL45KZB77): Microsoft signs that copy, so there is no warning, and the
+Store keeps it up to date (a new version can arrive there a few days after it is on GitHub). Without the Store, run
+**Orbyte-Setup.exe** (no administrator needed). That one is not code-signed yet, so SmartScreen may stop it:
+**More info**, then **Run anyway**. Use one or the other, not both. Then open Orbyte and choose where your agents run. You can switch later from the
 icon next to the clock (**Run agents on Windows, not in WSL**); each is a separate Orbyte with its own agents, history and settings.
 
 **In WSL (recommended).** [WSL](https://learn.microsoft.com/windows/wsl/install) is Linux inside Windows.
@@ -63,6 +66,10 @@ opens an agent's terminal, and Ctrl-b then d leaves it.
 
 Uninstalling in Settings › Apps stops agents that run on Windows and keeps your data (`.orbyte` in your user folder) and
 repositories. The orbyte in WSL is left alone.
+
+The board opens in Orbyte's own window, drawn by WebView2, which Windows 11 and up-to-date Windows 10 include. If it is
+missing, the board opens in Edge or Chrome instead; [install WebView2](https://developer.microsoft.com/microsoft-edge/webview2/)
+and restart Orbyte to get the window back.
 
 **Updates:** Orbyte checks GitHub for a new release when it starts, every hour and when you open Settings (turn it off in
 Settings › Updates, or `ORBYTE_UPDATE_CHECK=0`). When one is out, the sidebar shows **Update available**;
