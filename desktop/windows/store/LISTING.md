@@ -12,14 +12,16 @@ Each upload needs a higher version than the one before.
 
 **Short description:** A local crew of coding agents that takes a ticket to a tested pull request, with your approval at each step.
 
-**Description**
+**Description** (the Store requires the other software Orbyte needs in the first two lines; policy 10.2.4.1)
 
+> Requires Git for Windows and Claude Code (with a Claude account), installed separately.
+>
 > Orbyte runs a small crew of coding agents on your own computer. A Dev agent makes the change, QA tests it and Review
 > reads it, each in its own Git worktree, and you approve the work before it moves on. Start from a Jira ticket or a
 > sentence, answer the agents' questions in one place, and merge the pull request yourself.
 >
-> You need Git for Windows and Claude Code, installed and signed in; agents use your own account with them. Agents run
-> on Windows itself (beta) or inside WSL. Orbyte is free and open source, with no account and no analytics.
+> Agents use your own accounts. They run on Windows itself (beta) or inside WSL, where Git and Claude Code are installed
+> in WSL instead. Orbyte is free and open source, with no account of its own and no analytics.
 
 **Product features** (one per box, up to 20 of 200 characters)
 
