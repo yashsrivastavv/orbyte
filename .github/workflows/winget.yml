@@ -42,7 +42,16 @@ jobs:
           if ($other -or ($code -and $code -ne -1978335192)) { throw "winget does not accept the files: $code" }
           winget settings --enable LocalManifestFiles
           $p = Start-Process winget -ArgumentList "install --manifest `"$m`" --silent --accept-package-agreements --accept-source-agreements --disable-interactivity" -PassThru -NoNewWindow
-          if (!$p.WaitForExit(240000)) { throw "the install did not finish" }
+          if (!$p.WaitForExit(120000)) {
+            "`n--- what is running"
+            Get-CimInstance Win32_Process | Where-Object { $_.Name -match "winget|orbyte|setup|smartscreen|consent|WindowsPackageManager" -or $_.CommandLine -match "Orbyte" } |
+              ForEach-Object { "$($_.ProcessId) <- $($_.ParentProcessId) $($_.Name) $($_.CommandLine)" }
+            "--- windows"
+            Get-Process | Where-Object MainWindowTitle | ForEach-Object { "$($_.Name): $($_.MainWindowTitle)" }
+            "--- winget's log"
+            Get-ChildItem "$env:LOCALAPPDATA\Packages\Microsoft.DesktopAppInstaller_8wekyb3d8bbwe\LocalState\DiagOutputDir\*.log" | Sort-Object LastWriteTime | Select-Object -Last 1 | Get-Content -Tail 25
+            throw "the install did not finish"
+          }
           if ($p.ExitCode) { throw "install failed: $($p.ExitCode)" }
           $dir = "$env:LOCALAPPDATA\Programs\Orbyte"
           & "$dir\bin\orbyte.exe" version
