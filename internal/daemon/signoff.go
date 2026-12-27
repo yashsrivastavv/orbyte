@@ -144,6 +144,10 @@ func (s *Server) answerSignOff(ctx context.Context, ref string, req SignOffReque
 	}
 	head, so := x.SignOff.Head, x.SignOff
 	x, err = s.Sessions.Store.Update(ctx, x.ID, func(cur *domain.Session) error {
+		if cur.SignOff == nil {
+			// A second click that arrived with the first: one answer counts.
+			return fmt.Errorf("%w (%s)", errNoSignOff, cur.Name)
+		}
 		cur.SignOff, cur.ApprovedHead, cur.ReviewedHead = nil, head, head
 		what := "Approved by you"
 		if len(roles) > 0 {

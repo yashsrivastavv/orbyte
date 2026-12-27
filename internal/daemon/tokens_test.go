@@ -9,6 +9,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 
@@ -59,7 +60,7 @@ func TestSaveTokenChecksItFirst(t *testing.T) {
 	if v, _ := sec.Get(context.Background(), "gitlab"); v != "glpat-good" {
 		t.Fatalf("saved %q", v)
 	}
-	if fi, _ := os.Stat(file); fi.Mode().Perm() != 0o600 {
+	if fi, _ := os.Stat(file); fi.Mode().Perm() != 0o600 && runtime.GOOS != "windows" {
 		t.Fatalf("mode %v", fi.Mode())
 	}
 	// The token never comes back out.

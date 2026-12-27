@@ -41,6 +41,11 @@ func TrustFolder(config, dir string) error {
 	if real, err := filepath.EvalSymlinks(dir); err == nil && real != dir {
 		dirs = append(dirs, real) // Claude may key it either way (macOS /private/...)
 	}
+	if filepath.Separator != '/' {
+		for _, d := range dirs {
+			dirs = append(dirs, filepath.ToSlash(d)) // on Windows it keys folders as C:/...
+		}
+	}
 	// Claude Code rewrites this file itself; if it changes between our read
 	// and our write, read again rather than overwrite its change.
 	for attempt := 0; attempt < 5; attempt++ {

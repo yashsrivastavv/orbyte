@@ -23,7 +23,7 @@ func TestGuardRemotesUndoesAMarketplaceRewrite(t *testing.T) {
 	claude := filepath.Join(dir, "claude")
 	os.MkdirAll(filepath.Join(claude, "plugins"), 0o755)
 	os.WriteFile(filepath.Join(claude, "plugins", "known_marketplaces.json"), []byte(`{
-	  "kepler": {"source": {"source": "git", "url": "http://gitlab.infoedge.com/dev-tools-extensions/ai-skills-rules-agents/kepler.git"}},
+	  "kepler": {"source": {"source": "git", "url": "http://gitlab.example.net/dev-tools-extensions/ai-skills-rules-agents/kepler.git"}},
 	  "claude-plugins-official": {"source": {"source": "github", "repo": "anthropics/claude-plugins-official"}}}`), 0o644)
 	t.Setenv("CLAUDE_CONFIG_DIR", claude)
 
@@ -37,8 +37,8 @@ func TestGuardRemotesUndoesAMarketplaceRewrite(t *testing.T) {
 	}
 	os.MkdirAll(repo, 0o755)
 	git("init", "-q")
-	good := "http://gitlab.infoedge.com/communicationsystem/communication-services.git"
-	kepler := "http://gitlab.infoedge.com/dev-tools-extensions/ai-skills-rules-agents/kepler.git"
+	good := "http://gitlab.example.net/communicationsystem/communication-services.git"
+	kepler := "http://gitlab.example.net/dev-tools-extensions/ai-skills-rules-agents/kepler.git"
 	git("remote", "add", "origin", kepler)
 	git("config", "--add", "remote.origin.fetch", "+refs/heads/master:refs/remotes/origin/master")
 
@@ -61,7 +61,7 @@ func TestGuardRemotesUndoesAMarketplaceRewrite(t *testing.T) {
 	}
 
 	// Your own change to another repository's URL is not undone.
-	mine := "http://gitlab.infoedge.com/communicationsystem/communication-services-v2.git"
+	mine := "http://gitlab.example.net/communicationsystem/communication-services-v2.git"
 	git("remote", "set-url", "origin", mine)
 	m.GuardRemotes(ctx)
 	if got := git("remote", "get-url", "origin"); got != mine {

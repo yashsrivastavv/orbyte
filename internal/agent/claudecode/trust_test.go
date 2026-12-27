@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 )
@@ -22,6 +23,8 @@ func TestTrustFolder(t *testing.T) {
 		t.Fatal("must not create Claude's config")
 	}
 
+	raw, _ := json.Marshal(wt)
+	key := string(raw) // a Windows path has backslashes to escape
 	orig := `{
   "numStartups": 42,
   "projects": {
@@ -29,7 +32,7 @@ func TestTrustFolder(t *testing.T) {
       "allowedTools": [],
       "hasTrustDialogAccepted": false
     },
-    "` + wt + `": {
+    ` + key + `: {
       "allowedTools": ["Bash(ls)"],
       "lastCost": 1.5
     }
@@ -66,10 +69,10 @@ func TestTrustFolder(t *testing.T) {
 	// Keys stay in their order.
 	s := string(out)
 	if !(strings.Index(s, `"numStartups"`) < strings.Index(s, `"projects"`) && strings.Index(s, `"projects"`) < strings.Index(s, `"userID"`) &&
-		strings.Index(s, `"/elsewhere"`) < strings.Index(s, `"`+wt+`"`)) {
+		strings.Index(s, `"/elsewhere"`) < strings.Index(s, key)) {
 		t.Fatalf("order changed:\n%s", s)
 	}
-	if fi, _ := os.Stat(cfg); fi.Mode().Perm() != 0o600 {
+	if fi, _ := os.Stat(cfg); fi.Mode().Perm() != 0o600 && runtime.GOOS != "windows" {
 		t.Fatalf("mode %v", fi.Mode())
 	}
 
@@ -87,7 +90,8 @@ func TestTrustFolder(t *testing.T) {
 		t.Fatal(err)
 	}
 	out, _ = os.ReadFile(cfg)
-	if !strings.Contains(string(out), `"`+other+`": {`) {
+	raw, _ = json.Marshal(other)
+	if !strings.Contains(string(out), string(raw)+`: {`) {
 		t.Fatalf("new folder not trusted:\n%s", out)
 	}
 

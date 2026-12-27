@@ -9,6 +9,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 	"time"
@@ -28,6 +29,9 @@ func TestNewerVersion(t *testing.T) {
 // The card shows the installed and newest versions, and Update runs
 // `claude update` and shows the new version.
 func TestClaudeCodeUpdate(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("it runs shell scripts")
+	}
 	dir := t.TempDir()
 	ver := filepath.Join(dir, "ver")
 	os.WriteFile(ver, []byte("2.1.340"), 0o644)
@@ -81,6 +85,9 @@ esac
 }
 
 func TestCodexUpdateCommand(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("it runs shell scripts")
+	}
 	dir := t.TempDir()
 	cask := filepath.Join(dir, "Caskroom", "codex", "0.5", "codex")
 	os.MkdirAll(filepath.Dir(cask), 0o755)

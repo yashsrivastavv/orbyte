@@ -1,9 +1,9 @@
 // Orbyte for Windows: an icon in the notification area that runs the Orbyte
-// daemon inside WSL (its agents need tmux, which Windows does not have) and
-// opens the board in a window of its own, drawn by Microsoft Edge.
+// daemon, in WSL or (beta) on Windows itself, and opens the board in a window
+// of its own, drawn by Microsoft Edge.
 //
-// Closing the window leaves the agents working and the icon in place. The app
-// also holds one hidden wsl.exe open: without it Windows shuts WSL down, and
+// Closing the window leaves the agents working and the icon in place. For WSL
+// the app also holds one hidden wsl.exe open: without it Windows shuts WSL down, and
 // the agents with it, soon after the last Linux window closes.
 package main
 
@@ -56,11 +56,13 @@ type app struct {
 	state           trayState
 	up              bool
 	starting        string // what is being done, "" when nothing
+	mode            string // modeWSL or modeNative
 	distro          string
 	hold            *exec.Cmd // the hidden wsl.exe that keeps WSL running
 	seen            map[string]string
 	balloon         string // the agent the last notification was about
 	primed          bool   // the first look is done
+	nudged          bool   // an older daemon was asked to restart
 }
 
 var a = &app{httpc: &http.Client{Timeout: 3 * time.Second}, seen: map[string]string{}}
@@ -72,6 +74,10 @@ func main() {
 		background = background || s == "--background"
 	}
 	a.exe, _ = os.Executable()
+	if len(os.Args) == 2 && os.Args[1] == "--uninstall" {
+		a.uninstall()
+		return
+	}
 	if _, _, err := pCreateMutex.Call(0, 0, uintptr(unsafe.Pointer(u16("OrbyteDesktop")))); err == errAlreadyExists {
 		showRunning(background)
 		return
@@ -226,6 +232,7 @@ const (
 	cmdStart
 	cmdLogin
 	cmdUpdate
+	cmdMode
 	cmdQuit
 	cmdAgent = 100
 )
@@ -233,6 +240,7 @@ const (
 func (a *app) menu() {
 	a.mu.Lock()
 	line, needs, up, starting, version := a.line(), a.state.Needs, a.up, a.starting != "", a.state.Version
+	mode := a.mode
 	a.mu.Unlock()
 	if len(needs) > 8 {
 		needs = needs[:8]
@@ -259,7 +267,15 @@ func (a *app) menu() {
 		login |= mfChecked
 	}
 	add(cmdLogin, "Start with Windows", login)
-	if Version != "dev" && update.Newer(version, Version) {
+	native := uintptr(mfString)
+	if mode == modeNative {
+		native |= mfChecked
+	}
+	if starting {
+		native |= mfGrayed
+	}
+	add(cmdMode, "Run agents on Windows, not in WSL (beta)", native)
+	if !a.packaged() && Version != "dev" && update.Newer(version, Version) {
 		add(cmdUpdate, "Update the Windows app to "+strings.TrimPrefix(version, "v")+"…", mfString)
 	}
 	add(0, "", mfSep)
@@ -274,9 +290,15 @@ func (a *app) menu() {
 	case c == cmdOpen, c == cmdStart:
 		go a.show("")
 	case c == cmdLogin:
-		if err := setStartsWithWindows(login&mfChecked == 0, a.exe); err != nil {
+		if err := setStartsWithWindows(login&mfChecked == 0, a.startExe()); err != nil {
 			go msgBox("That could not be changed: "+err.Error(), mbOK|mbError)
 		}
+	case c == cmdMode:
+		to := modeNative
+		if mode == modeNative {
+			to = modeWSL
+		}
+		go a.switchMode(to)
 	case c == cmdUpdate:
 		shellOpen("open", downloadURL, "")
 	case c == cmdQuit:
@@ -288,9 +310,9 @@ func (a *app) menu() {
 
 func (a *app) quit() {
 	a.mu.Lock()
-	n, up := a.state.Running, a.up
+	n, up, mode := a.state.Running, a.up, a.mode
 	a.mu.Unlock()
-	if up && n > 0 {
+	if up && n > 0 && mode != modeNative { // on Windows itself they just go on
 		what := fmt.Sprintf("%d agents are", n)
 		if n == 1 {
 			what = "1 agent is"
@@ -356,6 +378,15 @@ func (a *app) connect(ask bool) bool {
 var errDeclined = errors.New("not installed")
 
 func (a *app) start(ask bool) error {
+	a.mu.Lock()
+	if a.mode == "" {
+		a.mode = savedMode()
+	}
+	mode := a.mode
+	a.mu.Unlock()
+	if mode == modeNative {
+		return a.startNative(ask)
+	}
 	running := a.healthy()
 	out, err := wslCommand("--list", "--quiet").Output()
 	distros := wsl.Distros(out)
@@ -368,6 +399,14 @@ func (a *app) start(ask bool) error {
 		}
 		if !ask {
 			return errDeclined
+		}
+		if mode == "" {
+			switch a.firstChoice("WSL is not set up on this PC yet.") {
+			case modeNative:
+				return a.chooseNative()
+			case "":
+				return errDeclined
+			}
 		}
 		if msgBox("Orbyte runs your agents in WSL, Linux inside Windows, and WSL is not set up on this PC.\n\nSet it up now? Windows asks for permission and installs Ubuntu. Restart the PC afterwards, open Ubuntu once to choose a username, then open Orbyte again.", mbYesNo|mbQuestion) != idYes {
 			return errDeclined
@@ -393,6 +432,18 @@ func (a *app) start(ask bool) error {
 		if !ask {
 			return errDeclined
 		}
+		if mode == "" {
+			switch a.firstChoice("WSL is ready on this PC (" + d + ").") {
+			case modeNative:
+				a.release()
+				a.mu.Lock()
+				a.distro = ""
+				a.mu.Unlock()
+				return a.chooseNative()
+			case "":
+				return errDeclined
+			}
+		}
 		if msgBox("Orbyte is not in "+d+" yet. Install it there now?\n\nA window shows the progress. It may ask for your Linux password, to install tmux.", mbYesNo|mbQuestion) != idYes {
 			return errDeclined
 		}
@@ -417,6 +468,18 @@ func (a *app) start(ask bool) error {
 	}
 	log, _ := wslCommand(wsl.Bash(d, wsl.Log)...).Output()
 	return errors.New("Orbyte started in " + d + " but Windows cannot reach it at " + base + ".\n\nIts log ends with:\n" + strings.TrimSpace(wsl.Text(log)))
+}
+
+// chooseNative remembers the choice and starts on Windows.
+func (a *app) chooseNative() error {
+	if err := saveMode(modeNative); err != nil {
+		return err
+	}
+	a.mu.Lock()
+	a.mode = modeNative
+	a.mu.Unlock()
+	a.addToPath()
+	return a.startNative(true)
 }
 
 // keepAwake holds one hidden Linux process, so WSL keeps running.
@@ -468,17 +531,22 @@ func (a *app) watch() {
 			a.up = false
 			a.state = trayState{}
 		}
+		stale := ok && a.mode == modeNative && Version != "dev" && !a.nudged && update.Newer(Version, s.Version)
+		a.nudged = a.nudged || stale
 		fresh := a.fresh(s, ok)
-		distro := a.distro
+		distro, mode := a.distro, a.mode
 		a.mu.Unlock()
 		a.redraw()
+		if stale {
+			a.post("/api/v1/restart") // this app was updated: the daemon runs the new version too
+		}
 		if fresh != nil {
 			a.notify(nimModify, fresh)
 		}
 		if ok && !held && distro != "" {
 			a.keepAwake(distro)
 		}
-		if was && !ok && misses == 3 && !held && !busy {
+		if was && !ok && misses == 3 && !held && !busy && mode != modeNative {
 			a.connect(false)
 		}
 	}

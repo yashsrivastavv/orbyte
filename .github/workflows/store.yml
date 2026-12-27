@@ -1,0 +1,48 @@
+name: Store package
+# Builds Orbyte.msix for the Microsoft Store: on every release tag, or by hand
+# with a version. Nothing is published: download the "Orbyte-msix" artifact
+# from the finished run and upload it in Partner Center (see
+# desktop/windows/store/LISTING.md). The Store signs it.
+on:
+  push:
+    tags: ["v*"]
+  workflow_dispatch:
+    inputs:
+      version:
+        description: "Version, such as v1.2.0 (higher than the last one uploaded)"
+        required: true
+permissions:
+  contents: read
+env:
+  VERSION: ${{ github.event_name == 'push' && github.ref_name || inputs.version }}
+jobs:
+  files:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+          cache: false
+      - run: sudo apt-get update && sudo apt-get install -y imagemagick binutils-mingw-w64-x86-64 nsis
+      - run: scripts/package-windows.sh "$VERSION"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: store-files
+          path: dist/msix
+          retention-days: 1
+  msix:
+    needs: files
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: store-files
+          path: dist/msix
+      - shell: pwsh
+        run: ./scripts/package-msix.ps1
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Orbyte-msix
+          path: dist/Orbyte.msix

@@ -51,7 +51,7 @@ jobs:
           out mac "$go|^desktop/macos/|^assets/dmg/|^assets/icon-macos\.png$|^scripts/(package-macos|install)\.sh$|$ci"
           out ios "^ios/|$ci"
           out android "$go|^android/|^scripts/(android-screens|fake-agent)\.sh$|$ci"
-          out windows "^desktop/windows/|^internal/(wsl|update)/|^assets/logo\.png$|^scripts/package-windows\.sh$|$ci"
+          out windows "^desktop/windows/|\.go$|^go\.mod$|^assets/logo\.png$|^scripts/(package-(windows|msix)|test-(windows-app|msix))\.(sh|ps1)$|$ci"
           cat "$GITHUB_OUTPUT"
 
   test:
@@ -151,6 +151,7 @@ jobs:
           path: |
             dist/Orbyte-Setup.exe
             dist/orbyte
+            dist/msix
 
   windows-app:
     needs: windows-installer
@@ -162,8 +163,10 @@ jobs:
         with:
           go-version-file: go.mod
           cache: false
-      - run: go vet ./desktop/windows ./internal/wsl
-      - run: go test -v ./desktop/windows
+      - run: go vet ./...
+      - run: go test -v ./desktop/windows ./internal/runtime/ptyhost ./internal/sys
+      - run: go test -v -run EndToEnd ./cmd/orbyte
+      - run: go test ./...
       - uses: actions/download-artifact@v4
         with:
           name: windows-installer
@@ -187,6 +190,14 @@ jobs:
           Start-Sleep 2
           if (Get-Process Orbyte -ErrorAction SilentlyContinue) { throw "still running after uninstalling" }
           if (Test-Path "$dir\Orbyte.exe") { throw "still installed" }
+      - name: Run agents on Windows itself, update, uninstall
+        shell: pwsh
+        run: ./scripts/test-windows-app.ps1
+      - name: Microsoft Store package
+        shell: pwsh
+        run: |
+          ./scripts/package-msix.ps1
+          ./scripts/test-msix.ps1
 
   windows-wsl:
     # The whole thing: the app starts the daemon inside WSL, Windows reaches

@@ -9,10 +9,10 @@ import (
 	"path/filepath"
 	"runtime"
 	"strings"
-	"syscall"
 	"time"
 
 	"github.com/yashsrivastavv/orbyte/internal/domain"
+	"github.com/yashsrivastavv/orbyte/internal/sys"
 	"github.com/yashsrivastavv/orbyte/internal/wsl"
 )
 
@@ -29,6 +29,8 @@ type editor struct {
 	// LinuxGlobs are launchers outside PATH (JetBrains Toolbox apps,
 	// unpacked tarballs), ~ for the home folder; the newest match wins.
 	LinuxGlobs []string
+	// WinGlobs are the programs on Windows, with %NAME% for folders.
+	WinGlobs []string
 }
 
 // The menu shows them in this order, the last one used first.
@@ -36,8 +38,10 @@ var editors = []editor{
 	{ID: "files", Label: fileManagerLabel()},
 	{ID: "terminal", Label: "Terminal"},
 	{ID: "vscode", Label: "VS Code", CLIs: []string{"code", "code-insiders", "codium"},
-		MacApps: []string{"Visual Studio Code", "Visual Studio Code - Insiders", "VSCodium"}},
-	{ID: "cursor", Label: "Cursor", CLIs: []string{"cursor"}, MacApps: []string{"Cursor"}},
+		MacApps:  []string{"Visual Studio Code", "Visual Studio Code - Insiders", "VSCodium"},
+		WinGlobs: []string{`%LOCALAPPDATA%\Programs\Microsoft VS Code\Code.exe`, `%ProgramFiles%\Microsoft VS Code\Code.exe`}},
+	{ID: "cursor", Label: "Cursor", CLIs: []string{"cursor"}, MacApps: []string{"Cursor"},
+		WinGlobs: []string{`%LOCALAPPDATA%\Programs\cursor\Cursor.exe`}},
 	{ID: "intellij", Label: "IntelliJ IDEA", CLIs: []string{"idea", "intellij-idea-ultimate", "intellij-idea-community", "idea.sh"},
 		MacApps: []string{"IntelliJ IDEA", "IntelliJ IDEA Ultimate", "IntelliJ IDEA CE", "IntelliJ IDEA Community Edition"},
 		// Toolbox 2 makes no shell scripts unless asked; JetBrains' tarball
@@ -46,10 +50,14 @@ var editors = []editor{
 			"~/.local/share/JetBrains/Toolbox/apps/IDEA-*/*/*/bin/idea.sh", "~/.local/share/JetBrains/Toolbox/apps/idea*/bin/idea.sh",
 			"/opt/idea*/bin/idea", "/opt/idea*/bin/idea.sh", "/opt/intellij*/bin/idea.sh", "/opt/jetbrains/idea*/bin/idea.sh",
 			"/usr/local/idea*/bin/idea.sh", "/usr/share/idea*/bin/idea.sh", "~/idea*/bin/idea.sh", "~/Applications/idea*/bin/idea.sh",
-			"~/.local/share/flatpak/exports/bin/com.jetbrains.IntelliJ-IDEA-*", "/var/lib/flatpak/exports/bin/com.jetbrains.IntelliJ-IDEA-*"}},
-	{ID: "antigravity", Label: "Antigravity", CLIs: []string{"antigravity"}, MacApps: []string{"Antigravity"}},
-	{ID: "windsurf", Label: "Windsurf", CLIs: []string{"windsurf"}, MacApps: []string{"Windsurf"}},
-	{ID: "zed", Label: "Zed", CLIs: []string{"zed", "zeditor"}, MacApps: []string{"Zed"}},
+			"~/.local/share/flatpak/exports/bin/com.jetbrains.IntelliJ-IDEA-*", "/var/lib/flatpak/exports/bin/com.jetbrains.IntelliJ-IDEA-*"},
+		WinGlobs: []string{`%LOCALAPPDATA%\Programs\IntelliJ IDEA*\bin\idea64.exe`, `%ProgramFiles%\JetBrains\IntelliJ IDEA*\bin\idea64.exe`}},
+	{ID: "antigravity", Label: "Antigravity", CLIs: []string{"antigravity"}, MacApps: []string{"Antigravity"},
+		WinGlobs: []string{`%LOCALAPPDATA%\Programs\Antigravity\Antigravity.exe`}},
+	{ID: "windsurf", Label: "Windsurf", CLIs: []string{"windsurf"}, MacApps: []string{"Windsurf"},
+		WinGlobs: []string{`%LOCALAPPDATA%\Programs\Windsurf\Windsurf.exe`}},
+	{ID: "zed", Label: "Zed", CLIs: []string{"zed", "zeditor"}, MacApps: []string{"Zed"},
+		WinGlobs: []string{`%LOCALAPPDATA%\Programs\Zed\Zed.exe`}},
 }
 
 // linuxTerminals are terminal emulators and how each is told its starting
@@ -73,8 +81,11 @@ var linuxTerminals = []struct {
 }
 
 func fileManagerLabel() string {
-	if runtime.GOOS == "darwin" {
+	switch runtime.GOOS {
+	case "darwin":
 		return "Finder"
+	case "windows":
+		return "File Explorer"
 	}
 	return "Files"
 }
@@ -103,9 +114,25 @@ func findCLI(names []string) string {
 	for _, d := range extraBinDirs() {
 		for _, n := range names {
 			p := filepath.Join(d, n)
-			if fi, err := os.Stat(p); err == nil && !fi.IsDir() && fi.Mode()&0o111 != 0 {
+			if fi, err := os.Stat(p); err == nil && !fi.IsDir() && (fi.Mode()&0o111 != 0 || runtime.GOOS == "windows") {
 				return p
 			}
+		}
+	}
+	return ""
+}
+
+// findWindowsApp is the newest program that matches, or "".
+func findWindowsApp(globs []string) string {
+	if runtime.GOOS != "windows" {
+		return ""
+	}
+	for _, g := range globs {
+		for _, v := range []string{"LOCALAPPDATA", "ProgramFiles"} {
+			g = strings.ReplaceAll(g, "%"+v+"%", os.Getenv(v))
+		}
+		if m, _ := filepath.Glob(g); len(m) > 0 {
+			return m[len(m)-1]
 		}
 	}
 	return ""
@@ -136,6 +163,12 @@ func (e editor) command(dir string) *exec.Cmd {
 			}
 			return exec.Command("open", "-a", "Terminal", dir)
 		}
+		if runtime.GOOS == "windows" {
+			if p := findCLI([]string{"wt.exe"}); p != "" {
+				return exec.Command(p, "-d", strings.ReplaceAll(dir, ";", `\;`))
+			}
+			return exec.Command("conhost.exe", "powershell.exe") // starts in cmd.Dir
+		}
 		if wsl.Inside() {
 			// Windows Terminal, in the same Linux system. It splits its
 			// arguments at semicolons.
@@ -154,6 +187,8 @@ func (e editor) command(dir string) *exec.Cmd {
 		switch runtime.GOOS {
 		case "darwin":
 			return exec.Command("open", dir)
+		case "windows":
+			return exec.Command("explorer.exe", dir)
 		case "linux":
 			if wsl.Inside() {
 				if p := findCLI([]string{"explorer.exe"}); p != "" {
@@ -169,6 +204,9 @@ func (e editor) command(dir string) *exec.Cmd {
 	if app := findMacApp(e.MacApps); app != "" {
 		// open -a works with or without the editor's shell command installed.
 		return exec.Command("open", "-na", app, "--args", dir)
+	}
+	if p := findWindowsApp(e.WinGlobs); p != "" {
+		return exec.Command(p, dir)
 	}
 	if p := findCLI(e.CLIs); p != "" {
 		return exec.Command(p, dir)
@@ -337,7 +375,7 @@ func (s *Server) editorRoutes(mux *http.ServeMux) {
 			return
 		}
 		cmd.Dir = sess.Worktree
-		cmd.SysProcAttr = &syscall.SysProcAttr{Setsid: true} // keeps running if Orbyte restarts
+		cmd.SysProcAttr = sys.Detached() // keeps running if Orbyte restarts
 		if err := cmd.Start(); err != nil {
 			writeErr(w, errors.New("could not open "+e.Label+": "+err.Error()))
 			return

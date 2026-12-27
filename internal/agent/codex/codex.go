@@ -16,11 +16,13 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"runtime"
 	"strings"
 	"time"
 
 	"github.com/yashsrivastavv/orbyte/internal/agent/claudecode"
 	"github.com/yashsrivastavv/orbyte/internal/domain"
+	"github.com/yashsrivastavv/orbyte/internal/sys"
 )
 
 // Home is Codex's own folder: $CODEX_HOME, else ~/.codex. Its sessions/
@@ -76,6 +78,9 @@ func (a Adapter) HookArgs() []string {
 		return nil
 	}
 	quoted := "'" + strings.ReplaceAll(a.OrbyteBin, "'", `'"'"'`) + "'"
+	if runtime.GOOS == "windows" {
+		quoted = filepath.FromSlash(sys.ShellPath(a.OrbyteBin)) // one word for cmd and PowerShell
+	}
 	var out []string
 	for _, h := range hookEvents {
 		cmd := quoted + " hooks codex " + h.Name

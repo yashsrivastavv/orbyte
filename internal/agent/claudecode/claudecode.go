@@ -9,6 +9,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"runtime"
 	"slices"
 	"strings"
 
@@ -148,8 +149,20 @@ var hookEvents = []struct {
 const HookCommandMarker = " hooks claude-code "
 
 type hookCmd struct {
-	Type    string `json:"type"`
-	Command string `json:"command"`
+	Type    string   `json:"type"`
+	Command string   `json:"command"`
+	Args    []string `json:"args,omitempty"`
+}
+
+// hookFor is the hook that reports event. On Windows it has no shell line:
+// Claude Code may run those in Git Bash or in PowerShell, which quote paths
+// differently, so it starts the program itself, with its arguments apart.
+func hookFor(goos, orbyteBin, event string) hookCmd {
+	if goos == "windows" {
+		return hookCmd{Type: "command", Command: orbyteBin, Args: append(strings.Fields(HookCommandMarker), event)}
+	}
+	quoted := "'" + strings.ReplaceAll(orbyteBin, "'", `'"'"'`) + "'"
+	return hookCmd{Type: "command", Command: quoted + HookCommandMarker + event}
 }
 
 // InstallHooks merges Orbyte's hooks into <worktree>/.claude/settings.local.json.
@@ -171,7 +184,6 @@ func InstallHooks(worktree, orbyteBin string) error {
 	if hooks == nil {
 		hooks = map[string]any{}
 	}
-	quotedBin := "'" + strings.ReplaceAll(orbyteBin, "'", `'"'"'`) + "'"
 	for _, h := range hookEvents {
 		var kept []any
 		if list, ok := hooks[h.Event].([]any); ok {
@@ -181,7 +193,7 @@ func InstallHooks(worktree, orbyteBin string) error {
 				}
 			}
 		}
-		entry := map[string]any{"hooks": []hookCmd{{Type: "command", Command: quotedBin + HookCommandMarker + h.Name}}}
+		entry := map[string]any{"hooks": []hookCmd{hookFor(runtime.GOOS, orbyteBin, h.Name)}}
 		if h.Matcher {
 			entry["matcher"] = "*"
 		}
@@ -207,6 +219,9 @@ func ownsEntry(entry any) bool {
 	for _, h := range list {
 		if hm, ok := h.(map[string]any); ok {
 			if c, _ := hm["command"].(string); strings.Contains(c, HookCommandMarker) {
+				return true
+			}
+			if a, _ := hm["args"].([]any); len(a) == 3 && a[0] == "hooks" && a[1] == "claude-code" {
 				return true
 			}
 		}

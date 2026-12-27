@@ -40,20 +40,29 @@ Command Line Tool…**.
 
 ### Windows
 
-Orbyte's agents run in tmux, which Windows does not have, so on Windows they run in
-[WSL](https://learn.microsoft.com/windows/wsl/install), Linux inside Windows. The app takes care of most of it:
+Run **Orbyte-Setup.exe** (no administrator needed). It is not code-signed yet, so SmartScreen may stop it:
+**More info**, then **Run anyway**. Then open Orbyte and choose where your agents run. You can switch later from the
+icon next to the clock (**Run agents on Windows, not in WSL**); each is a separate Orbyte with its own agents, history and settings.
 
-1. Run **Orbyte-Setup.exe** (no administrator needed). It is not code-signed yet, so SmartScreen may stop it:
-   **More info**, then **Run anyway**.
-2. Open Orbyte. If WSL is missing it offers to set it up (Windows asks for permission; restart afterwards and open
-   Ubuntu once to choose a username). If Orbyte is not in WSL yet it offers to install it there.
-3. Install [Claude Code](https://docs.claude.com/en/docs/claude-code) **inside WSL** and sign in there. A Claude Code
+**In WSL (recommended).** [WSL](https://learn.microsoft.com/windows/wsl/install) is Linux inside Windows.
+
+1. If WSL is missing the app offers to set it up (Windows asks for permission; restart afterwards and open Ubuntu once
+   to choose a username). If Orbyte is not in WSL yet it offers to install it there.
+2. Install [Claude Code](https://docs.claude.com/en/docs/claude-code) **inside WSL** and sign in there. A Claude Code
    installed in Windows itself is not used.
 
 Keep your repositories in WSL's own disk (`~/code`, not `/mnt/c/...`): git is much slower across the two.
-Orbyte uses your default WSL system; set `ORBYTE_WSL_DISTRO` in Windows to choose another. The board opens in a
-window drawn by Microsoft Edge. The orbyte in WSL updates itself as on Linux; when the Windows app has a newer
-version too, its tray menu says so. Uninstalling the app in Settings › Apps leaves the orbyte in WSL and its data alone.
+Orbyte uses your default WSL system; set `ORBYTE_WSL_DISTRO` in Windows to choose another. The orbyte in WSL updates
+itself as on Linux; when the Windows app has a newer version too, its tray menu says so.
+
+**On Windows (beta).** No WSL and no tmux: each agent gets a Windows terminal of its own. Needs Windows 10 version 1809 or
+newer, [Git for Windows](https://git-scm.com/downloads/win), and Claude Code installed in Windows and signed in.
+It is new, so expect rough edges and please [report them](https://github.com/yashsrivastavv/orbyte/issues). Agents keep
+running when you quit or update Orbyte. `orbyte` works in terminals you open after choosing this; `orbyte attach <name>`
+opens an agent's terminal, and Ctrl-b then d leaves it.
+
+Uninstalling in Settings › Apps stops agents that run on Windows and keeps your data (`.orbyte` in your user folder) and
+repositories. The orbyte in WSL is left alone.
 
 **Updates:** Orbyte checks GitHub for a new release when it starts, every hour and when you open Settings (turn it off in
 Settings › Updates, or `ORBYTE_UPDATE_CHECK=0`). When one is out, the sidebar shows **Update available**;

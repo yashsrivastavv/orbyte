@@ -35,16 +35,16 @@ import (
 	"github.com/yashsrivastavv/orbyte/internal/notify"
 	"github.com/yashsrivastavv/orbyte/internal/observe"
 	"github.com/yashsrivastavv/orbyte/internal/planner"
-	"github.com/yashsrivastavv/orbyte/internal/runtime/tmux"
+	"github.com/yashsrivastavv/orbyte/internal/runtime/ptyhost"
 	"github.com/yashsrivastavv/orbyte/internal/scm"
 	"github.com/yashsrivastavv/orbyte/internal/scm/github"
 	"github.com/yashsrivastavv/orbyte/internal/scm/gitlab"
 	"github.com/yashsrivastavv/orbyte/internal/session"
 	"github.com/yashsrivastavv/orbyte/internal/settings"
 	"github.com/yashsrivastavv/orbyte/internal/store"
+	"github.com/yashsrivastavv/orbyte/internal/sys"
 	"github.com/yashsrivastavv/orbyte/internal/tracker/jira"
 	"github.com/yashsrivastavv/orbyte/internal/ui"
-	"github.com/yashsrivastavv/orbyte/internal/update"
 	"github.com/yashsrivastavv/orbyte/internal/workspace"
 )
 
@@ -118,6 +118,12 @@ func run(args []string) error {
 		fmt.Print(usage)
 		return nil
 	}
+	if len(args) == 2 && args[0] == "pty-host" { // an agent's terminal; started by the daemon
+		return ptyhost.Run(args[1], os.Stdin, os.Stdout)
+	}
+	if len(args) == 2 && args[0] == "pty-attach" { // what orbyte attach runs
+		return ptyhost.Attach(args[1])
+	}
 	cfg, err := config.Load()
 	if err != nil {
 		return err
@@ -159,6 +165,9 @@ func run(args []string) error {
 		opener := "xdg-open"
 		if runtime.GOOS == "darwin" {
 			opener = "open"
+		}
+		if runtime.GOOS == "windows" {
+			opener = "explorer.exe"
 		}
 		if err := exec.Command(opener, url).Start(); err != nil {
 			fmt.Println("Open", url, "in your browser")
@@ -1019,14 +1028,17 @@ func runStart(cfg config.Config) error {
 	defer logFile.Close()
 	log := slog.New(slog.NewTextHandler(io.MultiWriter(os.Stderr, logFile), nil))
 
-	if _, err := exec.LookPath("tmux"); err != nil {
+	if _, err := exec.LookPath("tmux"); err != nil && !ownTerminals() {
 		return errors.New("tmux is not installed (macOS: brew install tmux; Linux: apt install tmux)")
+	}
+	if _, err := exec.LookPath("git"); err != nil && runtime.GOOS == "windows" {
+		return errors.New("Git is not installed: get Git for Windows from https://git-scm.com/downloads/win, then open Orbyte again")
 	}
 	agent := claudecode.New()
 	if exe, err := os.Executable(); err == nil && agent.RolePrompt {
 		// Each agent's status line saves the plan's usage limits (and runs
 		// your own status line too).
-		agent.StatusLine = update.ShellQuote(exe) + " statusline"
+		agent.StatusLine = sys.ShellPath(exe) + " statusline"
 	}
 	if _, err := exec.LookPath(agent.Command[0]); err != nil {
 		log.Warn("agent command not found on PATH; spawns will fail until it is installed", "command", agent.Command[0])
@@ -1041,6 +1053,13 @@ func runStart(cfg config.Config) error {
 	}
 	if resolved, err := filepath.EvalSymlinks(bin); err == nil {
 		bin = resolved
+	}
+	if runtime.GOOS == "windows" && strings.Contains(strings.ToLower(bin), `\windowsapps\`) {
+		// The Microsoft Store's copy: its folder changes with each version,
+		// this alias stays, and agents keep the path in their hooks.
+		if alias := filepath.Join(os.Getenv("LOCALAPPDATA"), "Microsoft", "WindowsApps", "orbyte.exe"); fileExists(alias) {
+			bin = alias
+		}
 	}
 	// Agents call orbyte by name; make that this binary even when it is not
 	// on the user's PATH (inside Orbyte.app, for example).
@@ -1069,7 +1088,7 @@ func runStart(cfg config.Config) error {
 	} else {
 		log.Info("gitlab disabled", "reason", err.Error())
 	}
-	rt := tmux.New()
+	rt := terminals(cfg, bin)
 	srv := &daemon.Server{
 		Log: log,
 		Sessions: session.Manager{
@@ -1181,43 +1200,7 @@ func runStart(cfg config.Config) error {
 	if err != nil {
 		return err
 	}
-	return syscall.Exec(exe, os.Args, env)
-}
-
-// shellEnv is the environment your interactive login shell sets up (what
-// ~/.profile and ~/.bashrc or ~/.zshrc export), starting from base.
-func shellEnv(base []string) ([]string, error) {
-	shell := os.Getenv("SHELL")
-	if shell == "" {
-		shell = "/bin/sh"
-	}
-	const mark = "\x00ORBYTE-ENV\x00"
-	ctx, cancel := context.WithTimeout(context.Background(), 8*time.Second)
-	defer cancel()
-	cmd := exec.CommandContext(ctx, shell, "-lic", `printf '\0ORBYTE-ENV\0'; env -0`)
-	cmd.Env = base
-	cmd.Stdin = nil
-	cmd.SysProcAttr = &syscall.SysProcAttr{Setsid: true} // no terminal: an interactive shell must not take one
-	out, err := cmd.Output()
-	if err != nil && len(out) == 0 {
-		return nil, err
-	}
-	i := strings.LastIndex(string(out), mark)
-	if i < 0 {
-		return nil, errors.New("no environment in the shell's output")
-	}
-	var env []string
-	for _, kv := range strings.Split(string(out[i+len(mark):]), "\x00") {
-		if k, _, ok := strings.Cut(kv, "="); ok && k != "" && k != "_" && k != "SHLVL" && k != "PWD" && k != "OLDPWD" {
-			env = append(env, kv)
-		}
-	}
-	for _, kv := range env {
-		if strings.HasPrefix(kv, "PATH=") {
-			return env, nil
-		}
-	}
-	return nil, errors.New("the shell's environment has no PATH")
+	return sys.Restart(exe, os.Args, env)
 }
 
 func firstNonEmpty(a, b string) string {
@@ -1253,11 +1236,18 @@ func runSetup(cfg config.Config, args []string) error {
 	}
 	fmt.Println("Orbyte setup")
 	ok := true
+	gitHint := "install Xcode command line tools: xcode-select --install"
+	if runtime.GOOS == "windows" {
+		gitHint = "install Git for Windows: https://git-scm.com/downloads/win"
+	}
 	for _, t := range []struct{ bin, hint string }{
-		{"git", "install Xcode command line tools: xcode-select --install"},
+		{"git", gitHint},
 		{"tmux", "brew install tmux"},
 		{"claude", "install Claude Code: https://docs.claude.com/en/docs/claude-code"},
 	} {
+		if t.bin == "tmux" && ownTerminals() {
+			continue
+		}
 		if p, err := exec.LookPath(t.bin); err == nil {
 			fmt.Printf("  ok      %-7s %s\n", t.bin, p)
 		} else {
@@ -1398,7 +1388,7 @@ func runStatusLine(cfg config.Config, in io.Reader, out io.Writer) error {
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
-	sh := exec.CommandContext(ctx, "sh", "-c", cmd)
+	sh := exec.CommandContext(ctx, "sh", "-c", cmd) // on Windows: Git Bash's, when it is on PATH
 	sh.Stdin = bytes.NewReader(raw)
 	sh.Stdout = out
 	sh.Stderr = io.Discard

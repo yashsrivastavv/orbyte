@@ -13,6 +13,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 )
@@ -170,6 +171,9 @@ func TestSwapApp(t *testing.T) {
 }
 
 func TestInstallDebUsesDpkgFirst(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("dpkg is for Linux")
+	}
 	oldMissing := missingRecommends
 	missingRecommends = func(context.Context, string) []string { return nil }
 	defer func() { missingRecommends = oldMissing }()

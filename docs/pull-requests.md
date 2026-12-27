@@ -79,7 +79,7 @@ where that host's tokens are made and managed; then choose **Add token**, paste 
   `gh auth login` is picked up without any token.
 
 Orbyte signs in with the token before saving it, so a wrong or expired one is caught straight
-away. It keeps the token in your system keychain: macOS Keychain, or your login keyring on Linux
+away. It keeps the token in your system keychain: macOS Keychain, Windows Credential Manager, or your login keyring on Linux
 (through `secret-tool`, which the Linux package installs as `libsecret-tools`). Only when there
 is no keyring does it go into `~/.orbyte/secrets.json`,
 which only you can read. Tokens are never written to Orbyte's settings and never shown again;

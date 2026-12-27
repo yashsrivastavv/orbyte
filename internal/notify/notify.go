@@ -65,6 +65,9 @@ func (n *Notifier) exec(name string, args ...string) error {
 	if n.run != nil {
 		return n.run(name, args...)
 	}
+	if name == "tray" {
+		return nil
+	}
 	return exec.Command(name, args...).Run()
 }
 
@@ -83,6 +86,10 @@ func (n *Notifier) desktop(note Note) error {
 			urgency = "critical"
 		}
 		return n.exec("notify-send", "--app-name=Orbyte", "--icon=orbyte", "--urgency="+urgency, note.Title, note.Body)
+	case "windows":
+		// The tray app shows notifications there: it asks the daemon who
+		// needs you.
+		return n.exec("tray")
 	}
 	return nil
 }

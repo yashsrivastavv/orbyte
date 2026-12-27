@@ -64,6 +64,9 @@ func (s *Store) keychain() Keychain {
 	if s.Keychain != nil {
 		return s.Keychain
 	}
+	if runtime.GOOS == "windows" {
+		return windowsKeychain()
+	}
 	if runtime.GOOS == "darwin" {
 		if _, err := exec.LookPath("security"); err == nil {
 			return macKeychain{}

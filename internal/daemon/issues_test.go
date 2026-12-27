@@ -15,7 +15,7 @@ import (
 func TestConnectionIssuesNameMissingGitLab(t *testing.T) {
 	ctx := context.Background()
 	st, _ := store.OpenFile(filepath.Join(t.TempDir(), "s.json"))
-	st.Create(ctx, domain.Session{ID: "a", Name: "Forge", RepoPath: "/x/communication-services", RemoteURL: "git@gitlab.infoedge.com:ccs/communication-services.git"})
+	st.Create(ctx, domain.Session{ID: "a", Name: "Forge", RepoPath: "/x/communication-services", RemoteURL: "git@gitlab.example.net:ccs/communication-services.git"})
 	st.Create(ctx, domain.Session{ID: "b", Name: "Old", RepoPath: "/x/old", RemoteURL: "https://gitlab.com/a/old.git", Terminated: true})
 	s := &Server{Sessions: session.Manager{Store: st}}
 	got := s.connectionIssues(ctx)

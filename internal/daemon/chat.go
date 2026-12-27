@@ -202,7 +202,8 @@ func senders(items []chatlog.Item, x domain.Session) {
 		it := &items[i]
 		if it.Kind == "tool" && x.Worktree != "" {
 			// Files are shown relative to the agent's folder.
-			it.Input = strings.ReplaceAll(it.Input, strings.TrimRight(x.Worktree, "/")+"/", "")
+			sep := string(filepath.Separator)
+			it.Input = strings.ReplaceAll(it.Input, strings.TrimRight(x.Worktree, sep)+sep, "")
 		}
 		if it.Kind != "user" {
 			continue

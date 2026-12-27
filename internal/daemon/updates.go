@@ -192,7 +192,9 @@ func (s *Server) updateView() UpdateView {
 	switch m {
 	case update.MethodSource:
 		v.Why = "This copy was built from source. Update with: git pull && go build -o \"$(which orbyte)\" ./cmd/orbyte"
-	case update.MethodApp, update.MethodDeb, update.MethodBinary:
+	case update.MethodStore:
+		v.Why = "This copy is from the Microsoft Store, which updates it."
+	case update.MethodApp, update.MethodDeb, update.MethodBinary, update.MethodSetup:
 		if v.Available {
 			if _, ok := s.upd.latest.Assets[update.Asset(m, s.upd.latest.Version)]; ok {
 				v.CanInstall = true
@@ -384,6 +386,14 @@ func (s *Server) installUpdate(ctx context.Context, rel update.Release) {
 		s.setUpdateState("installing", "Enter your password in the system dialog to install Orbyte "+rel.Version+" (it may open behind this window).")
 		ictx, cancel := context.WithTimeout(ctx, 10*time.Minute)
 		err = update.InstallDeb(ictx, file)
+		cancel()
+	case update.MethodSetup:
+		// The installer moves the running program aside and puts the new
+		// one in its place; agents keep the one they started with.
+		ictx, cancel := context.WithTimeout(ctx, 5*time.Minute)
+		if err = exec.CommandContext(ictx, file, "/S").Run(); err != nil {
+			err = fmt.Errorf("the installer did not finish: %w", err)
+		}
 		cancel()
 	default:
 		err = errors.New("this copy cannot update itself")
