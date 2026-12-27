@@ -121,20 +121,29 @@ func (r Runtime) Send(ctx context.Context, name, text string) error {
 	if _, err := r.run(ctx, "paste-buffer", "-p", "-d", "-b", buf, "-t", target); err != nil {
 		return err
 	}
+	return PressEnter(ctx, text, r.settle(),
+		func() error { _, err := r.run(ctx, "send-keys", "-t", target, "Enter"); return err },
+		func() (string, error) { return r.Screen(ctx, name) })
+}
+
+// PressEnter submits text that was just pasted, and presses Enter again
+// while the agent's box still holds it. Any terminal can use it: enter
+// presses the key, screenNow reads the visible screen.
+func PressEnter(ctx context.Context, text string, settle time.Duration, enter func() error, screenNow func() (string, error)) error {
 	for attempt := 0; attempt < 3; attempt++ {
-		if err := sleep(ctx, r.settle()); err != nil {
+		if err := sleep(ctx, settle); err != nil {
 			return err
 		}
-		if _, err := r.run(ctx, "send-keys", "-t", target, "Enter"); err != nil {
+		if err := enter(); err != nil {
 			return err
 		}
-		if err := sleep(ctx, r.settle()+200*time.Millisecond); err != nil {
+		if err := sleep(ctx, settle+200*time.Millisecond); err != nil {
 			return err
 		}
 		// Only the visible screen: scrollback can still hold an older frame
 		// with the text in the box. And never press Enter again once a menu
 		// is up: it would pick the highlighted option for the user.
-		screen, err := r.Screen(ctx, name)
+		screen, err := screenNow()
 		if err != nil || MenuOnScreen(screen) || !StillInComposer(screen, text) {
 			return nil
 		}
@@ -149,9 +158,14 @@ var ErrNotTaken = errors.New("the message is still in the agent's box: it did no
 // WaitReady waits, up to d, until the agent's message box is on screen, so
 // a message typed while it is still starting is not lost.
 func (r Runtime) WaitReady(ctx context.Context, name string, d time.Duration) {
+	WaitForBox(ctx, d, func() (string, error) { return r.Screen(ctx, name) })
+}
+
+// WaitForBox is WaitReady for any terminal.
+func WaitForBox(ctx context.Context, d time.Duration, screenNow func() (string, error)) {
 	end := time.Now().Add(d)
 	for time.Now().Before(end) {
-		if screen, err := r.Screen(ctx, name); err == nil {
+		if screen, err := screenNow(); err == nil {
 			if _, ok := Composer(screen); ok {
 				return
 			}
@@ -165,15 +179,20 @@ func (r Runtime) WaitReady(ctx context.Context, name string, d time.Duration) {
 // Keys presses one of a small set of keys, used to answer Claude Code's
 // permission and choice menus from the UI.
 func (r Runtime) Keys(ctx context.Context, name, key string) error {
-	allowed := map[string]bool{"Escape": true, "Enter": true, "Up": true, "Down": true, "Left": true, "Right": true, "Tab": true, "BTab": true, "BSpace": true, "Space": true, "s": true}
-	for d := '1'; d <= '9'; d++ {
-		allowed[string(d)] = true
-	}
-	if !allowed[key] {
+	if !AllowedKey(key) {
 		return fmt.Errorf("key %q is not allowed", key)
 	}
 	_, err := r.run(ctx, "send-keys", "-t", "="+name+":", key)
 	return err
+}
+
+// AllowedKey reports whether Orbyte may press key: only what menus need.
+func AllowedKey(key string) bool {
+	allowed := map[string]bool{"Escape": true, "Enter": true, "Up": true, "Down": true, "Left": true, "Right": true, "Tab": true, "BTab": true, "BSpace": true, "Space": true, "s": true}
+	for d := '1'; d <= '9'; d++ {
+		allowed[string(d)] = true
+	}
+	return allowed[key]
 }
 
 func (r Runtime) settle() time.Duration {

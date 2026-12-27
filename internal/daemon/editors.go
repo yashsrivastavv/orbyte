@@ -9,10 +9,10 @@ import (
 	"path/filepath"
 	"runtime"
 	"strings"
-	"syscall"
 	"time"
 
 	"github.com/yashsrivastavv/orbyte/internal/domain"
+	"github.com/yashsrivastavv/orbyte/internal/sys"
 	"github.com/yashsrivastavv/orbyte/internal/wsl"
 )
 
@@ -337,7 +337,7 @@ func (s *Server) editorRoutes(mux *http.ServeMux) {
 			return
 		}
 		cmd.Dir = sess.Worktree
-		cmd.SysProcAttr = &syscall.SysProcAttr{Setsid: true} // keeps running if Orbyte restarts
+		cmd.SysProcAttr = sys.Detached() // keeps running if Orbyte restarts
 		if err := cmd.Start(); err != nil {
 			writeErr(w, errors.New("could not open "+e.Label+": "+err.Error()))
 			return

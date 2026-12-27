@@ -10,11 +10,11 @@ import (
 	"path/filepath"
 	"runtime"
 	"strings"
-	"syscall"
 	"time"
 
 	"github.com/yashsrivastavv/orbyte/internal/client"
 	"github.com/yashsrivastavv/orbyte/internal/config"
+	"github.com/yashsrivastavv/orbyte/internal/sys"
 	"github.com/yashsrivastavv/orbyte/internal/ui"
 )
 
@@ -56,7 +56,7 @@ func runApp(cfg config.Config, args []string) error {
 	if *browser == "" {
 		if w := windowHelper(); w != "" {
 			cmd := exec.Command(w, url)
-			cmd.SysProcAttr = &syscall.SysProcAttr{Setsid: true}
+			cmd.SysProcAttr = sys.Detached()
 			if err := cmd.Start(); err == nil {
 				// If it fails at once (GTK or WebKit missing), fall back below.
 				done := make(chan error, 1)
@@ -93,7 +93,7 @@ func runApp(cfg config.Config, args []string) error {
 	profile := filepath.Join(cfg.DataDir, "app-window")
 	cmd := exec.Command(bin, "--app="+url, "--class=Orbyte", "--name=Orbyte",
 		"--user-data-dir="+profile, "--window-size=1440,900", "--no-first-run", "--no-default-browser-check")
-	cmd.SysProcAttr = &syscall.SysProcAttr{Setsid: true}
+	cmd.SysProcAttr = sys.Detached()
 	if err := cmd.Start(); err != nil {
 		return fmt.Errorf("open %s: %w", filepath.Base(bin), err)
 	}
@@ -123,7 +123,7 @@ func ensureDaemon(cfg config.Config) error {
 	line := fmt.Sprintf("exec %s start >> %s 2>&1", shellQuote(exe), shellQuote(logPath))
 	cmd := exec.Command(shell, "-lic", line)
 	cmd.Stdin, cmd.Stdout, cmd.Stderr = nil, nil, nil
-	cmd.SysProcAttr = &syscall.SysProcAttr{Setsid: true}
+	cmd.SysProcAttr = sys.Detached()
 	if err := cmd.Start(); err != nil {
 		return fmt.Errorf("start the daemon: %w", err)
 	}

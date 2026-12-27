@@ -51,7 +51,7 @@ jobs:
           out mac "$go|^desktop/macos/|^assets/dmg/|^assets/icon-macos\.png$|^scripts/(package-macos|install)\.sh$|$ci"
           out ios "^ios/|$ci"
           out android "$go|^android/|^scripts/(android-screens|fake-agent)\.sh$|$ci"
-          out windows "^desktop/windows/|^internal/(wsl|update)/|^assets/logo\.png$|^scripts/package-windows\.sh$|$ci"
+          out windows "^desktop/windows/|\.go$|^go\.mod$|^assets/logo\.png$|^scripts/package-windows\.sh$|$ci"
           cat "$GITHUB_OUTPUT"
 
   test:
@@ -162,8 +162,9 @@ jobs:
         with:
           go-version-file: go.mod
           cache: false
-      - run: go vet ./desktop/windows ./internal/wsl
-      - run: go test -v ./desktop/windows
+      - run: go vet ./...
+      - run: go test -v ./desktop/windows ./internal/runtime/ptyhost ./internal/sys
+      - run: go test ./...
       - uses: actions/download-artifact@v4
         with:
           name: windows-installer

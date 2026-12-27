@@ -35,16 +35,16 @@ import (
 	"github.com/yashsrivastavv/orbyte/internal/notify"
 	"github.com/yashsrivastavv/orbyte/internal/observe"
 	"github.com/yashsrivastavv/orbyte/internal/planner"
-	"github.com/yashsrivastavv/orbyte/internal/runtime/tmux"
+	"github.com/yashsrivastavv/orbyte/internal/runtime/ptyhost"
 	"github.com/yashsrivastavv/orbyte/internal/scm"
 	"github.com/yashsrivastavv/orbyte/internal/scm/github"
 	"github.com/yashsrivastavv/orbyte/internal/scm/gitlab"
 	"github.com/yashsrivastavv/orbyte/internal/session"
 	"github.com/yashsrivastavv/orbyte/internal/settings"
 	"github.com/yashsrivastavv/orbyte/internal/store"
+	"github.com/yashsrivastavv/orbyte/internal/sys"
 	"github.com/yashsrivastavv/orbyte/internal/tracker/jira"
 	"github.com/yashsrivastavv/orbyte/internal/ui"
-	"github.com/yashsrivastavv/orbyte/internal/update"
 	"github.com/yashsrivastavv/orbyte/internal/workspace"
 )
 
@@ -117,6 +117,12 @@ func run(args []string) error {
 	if len(args) == 0 || args[0] == "-h" || args[0] == "--help" || args[0] == "help" {
 		fmt.Print(usage)
 		return nil
+	}
+	if len(args) == 2 && args[0] == "pty-host" { // an agent's terminal; started by the daemon
+		return ptyhost.Run(args[1], os.Stdin, os.Stdout)
+	}
+	if len(args) == 2 && args[0] == "pty-attach" { // what orbyte attach runs
+		return ptyhost.Attach(args[1])
 	}
 	cfg, err := config.Load()
 	if err != nil {
@@ -1019,14 +1025,14 @@ func runStart(cfg config.Config) error {
 	defer logFile.Close()
 	log := slog.New(slog.NewTextHandler(io.MultiWriter(os.Stderr, logFile), nil))
 
-	if _, err := exec.LookPath("tmux"); err != nil {
+	if _, err := exec.LookPath("tmux"); err != nil && !ownTerminals() {
 		return errors.New("tmux is not installed (macOS: brew install tmux; Linux: apt install tmux)")
 	}
 	agent := claudecode.New()
 	if exe, err := os.Executable(); err == nil && agent.RolePrompt {
 		// Each agent's status line saves the plan's usage limits (and runs
 		// your own status line too).
-		agent.StatusLine = update.ShellQuote(exe) + " statusline"
+		agent.StatusLine = sys.ShellPath(exe) + " statusline"
 	}
 	if _, err := exec.LookPath(agent.Command[0]); err != nil {
 		log.Warn("agent command not found on PATH; spawns will fail until it is installed", "command", agent.Command[0])
@@ -1069,7 +1075,7 @@ func runStart(cfg config.Config) error {
 	} else {
 		log.Info("gitlab disabled", "reason", err.Error())
 	}
-	rt := tmux.New()
+	rt := terminals(cfg, bin)
 	srv := &daemon.Server{
 		Log: log,
 		Sessions: session.Manager{
@@ -1181,43 +1187,7 @@ func runStart(cfg config.Config) error {
 	if err != nil {
 		return err
 	}
-	return syscall.Exec(exe, os.Args, env)
-}
-
-// shellEnv is the environment your interactive login shell sets up (what
-// ~/.profile and ~/.bashrc or ~/.zshrc export), starting from base.
-func shellEnv(base []string) ([]string, error) {
-	shell := os.Getenv("SHELL")
-	if shell == "" {
-		shell = "/bin/sh"
-	}
-	const mark = "\x00ORBYTE-ENV\x00"
-	ctx, cancel := context.WithTimeout(context.Background(), 8*time.Second)
-	defer cancel()
-	cmd := exec.CommandContext(ctx, shell, "-lic", `printf '\0ORBYTE-ENV\0'; env -0`)
-	cmd.Env = base
-	cmd.Stdin = nil
-	cmd.SysProcAttr = &syscall.SysProcAttr{Setsid: true} // no terminal: an interactive shell must not take one
-	out, err := cmd.Output()
-	if err != nil && len(out) == 0 {
-		return nil, err
-	}
-	i := strings.LastIndex(string(out), mark)
-	if i < 0 {
-		return nil, errors.New("no environment in the shell's output")
-	}
-	var env []string
-	for _, kv := range strings.Split(string(out[i+len(mark):]), "\x00") {
-		if k, _, ok := strings.Cut(kv, "="); ok && k != "" && k != "_" && k != "SHLVL" && k != "PWD" && k != "OLDPWD" {
-			env = append(env, kv)
-		}
-	}
-	for _, kv := range env {
-		if strings.HasPrefix(kv, "PATH=") {
-			return env, nil
-		}
-	}
-	return nil, errors.New("the shell's environment has no PATH")
+	return sys.Restart(exe, os.Args, env)
 }
 
 func firstNonEmpty(a, b string) string {

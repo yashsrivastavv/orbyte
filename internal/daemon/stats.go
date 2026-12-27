@@ -5,11 +5,12 @@ import (
 	"bytes"
 	"context"
 	"net/http"
-	"os/exec"
 	"strconv"
 	"strings"
 	"sync"
 	"time"
+
+	"github.com/yashsrivastavv/orbyte/internal/sys"
 )
 
 // paneLister is a runtime that can say which process runs each agent.
@@ -56,7 +57,7 @@ func (s *Server) readStats(ctx context.Context) Stats {
 	}
 	ctx, cancel := context.WithTimeout(ctx, 5*time.Second)
 	defer cancel()
-	out, err := exec.CommandContext(ctx, "ps", "-A", "-o", "pid=,ppid=,rss=").Output()
+	out, err := sys.Processes(ctx)
 	if err != nil {
 		return Stats{}
 	}
