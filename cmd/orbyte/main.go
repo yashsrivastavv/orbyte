@@ -166,6 +166,9 @@ func run(args []string) error {
 		if runtime.GOOS == "darwin" {
 			opener = "open"
 		}
+		if runtime.GOOS == "windows" {
+			opener = "explorer.exe"
+		}
 		if err := exec.Command(opener, url).Start(); err != nil {
 			fmt.Println("Open", url, "in your browser")
 			return nil
@@ -1028,6 +1031,9 @@ func runStart(cfg config.Config) error {
 	if _, err := exec.LookPath("tmux"); err != nil && !ownTerminals() {
 		return errors.New("tmux is not installed (macOS: brew install tmux; Linux: apt install tmux)")
 	}
+	if _, err := exec.LookPath("git"); err != nil && runtime.GOOS == "windows" {
+		return errors.New("Git is not installed: get Git for Windows from https://git-scm.com/downloads/win, then open Orbyte again")
+	}
 	agent := claudecode.New()
 	if exe, err := os.Executable(); err == nil && agent.RolePrompt {
 		// Each agent's status line saves the plan's usage limits (and runs
@@ -1223,11 +1229,18 @@ func runSetup(cfg config.Config, args []string) error {
 	}
 	fmt.Println("Orbyte setup")
 	ok := true
+	gitHint := "install Xcode command line tools: xcode-select --install"
+	if runtime.GOOS == "windows" {
+		gitHint = "install Git for Windows: https://git-scm.com/downloads/win"
+	}
 	for _, t := range []struct{ bin, hint string }{
-		{"git", "install Xcode command line tools: xcode-select --install"},
+		{"git", gitHint},
 		{"tmux", "brew install tmux"},
 		{"claude", "install Claude Code: https://docs.claude.com/en/docs/claude-code"},
 	} {
+		if t.bin == "tmux" && ownTerminals() {
+			continue
+		}
 		if p, err := exec.LookPath(t.bin); err == nil {
 			fmt.Printf("  ok      %-7s %s\n", t.bin, p)
 		} else {
@@ -1368,7 +1381,7 @@ func runStatusLine(cfg config.Config, in io.Reader, out io.Writer) error {
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
-	sh := exec.CommandContext(ctx, "sh", "-c", cmd)
+	sh := exec.CommandContext(ctx, "sh", "-c", cmd) // on Windows: Git Bash's, when it is on PATH
 	sh.Stdin = bytes.NewReader(raw)
 	sh.Stdout = out
 	sh.Stderr = io.Discard

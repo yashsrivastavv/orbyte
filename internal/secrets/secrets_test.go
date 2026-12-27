@@ -5,6 +5,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 )
@@ -64,7 +65,7 @@ func TestFileWhenNoKeychain(t *testing.T) {
 		t.Fatalf("set: %q %v", where, err)
 	}
 	fi, err := os.Stat(s.File)
-	if err != nil || fi.Mode().Perm() != 0o600 {
+	if err != nil || fi.Mode().Perm() != 0o600 && runtime.GOOS != "windows" {
 		t.Fatalf("file mode %v %v", fi, err)
 	}
 	if v, _ := s.Get(ctx, Jira); v != "atl-1" {

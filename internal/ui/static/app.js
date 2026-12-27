@@ -739,7 +739,7 @@ const PLAN_STATE = {
 
 // The repository folder's name, shown on cards so missions in different
 // repositories are told apart at a glance.
-function repoName(path) { return (path || "").replace(/\/+$/, "").split("/").pop(); }
+function repoName(path) { return (path || "").replace(/[\\/]+$/, "").split(/[\\/]/).pop(); }
 
 function planCard(p) {
   const [label, tone] = PLAN_STATE[p.status] || [p.status, ""];

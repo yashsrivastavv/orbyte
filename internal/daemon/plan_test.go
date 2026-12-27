@@ -333,7 +333,7 @@ func TestCloneRepositoryFromItsAddress(t *testing.T) {
 	// https://example.test/acme/api.git is served from a local repository.
 	src := gitRepo(t)
 	gitcfg := filepath.Join(t.TempDir(), "gitconfig")
-	os.WriteFile(gitcfg, []byte("[url \""+src+"\"]\n\tinsteadOf = https://example.test/acme/api.git\n"), 0o600)
+	os.WriteFile(gitcfg, []byte("[url \""+filepath.ToSlash(src)+"\"]\n\tinsteadOf = https://example.test/acme/api.git\n"), 0o600)
 	t.Setenv("GIT_CONFIG_GLOBAL", gitcfg)
 
 	st, _ := store.OpenFile(filepath.Join(data, "s.json"))

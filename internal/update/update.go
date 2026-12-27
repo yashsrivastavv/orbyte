@@ -52,6 +52,8 @@ const (
 	MethodApp    Method = "app"    // macOS: inside Orbyte.app
 	MethodDeb    Method = "deb"    // Linux: the .deb package
 	MethodBinary Method = "binary" // a binary from a release archive
+	MethodSetup  Method = "setup"  // Windows: Orbyte-Setup.exe, run silently
+	MethodStore  Method = "store"  // Microsoft Store, which updates it
 	MethodSource Method = "source" // built from source: not updated here
 )
 
@@ -237,6 +239,17 @@ func Detect(exe, version string) (Method, string) {
 			return MethodDeb, exe
 		}
 	}
+	if runtime.GOOS == "windows" {
+		if strings.Contains(strings.ToLower(exe), `\windowsapps\`) {
+			return MethodStore, ""
+		}
+		// <folder>\bin\orbyte.exe, as Orbyte-Setup.exe installs it.
+		dir := filepath.Dir(filepath.Dir(exe))
+		if _, err := os.Stat(filepath.Join(dir, "Uninstall.exe")); err == nil {
+			return MethodSetup, dir
+		}
+		return MethodSource, ""
+	}
 	return MethodBinary, exe
 }
 
@@ -247,6 +260,8 @@ func Asset(m Method, version string) string {
 		return "Orbyte.dmg"
 	case MethodDeb:
 		return "orbyte_" + runtime.GOARCH + ".deb"
+	case MethodSetup:
+		return "Orbyte-Setup.exe"
 	case MethodBinary:
 		return fmt.Sprintf("orbyte_%s_%s_%s.tar.gz", version, runtime.GOOS, runtime.GOARCH)
 	}

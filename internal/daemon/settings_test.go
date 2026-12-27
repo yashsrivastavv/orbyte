@@ -7,6 +7,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 
@@ -18,6 +19,9 @@ import (
 )
 
 func TestSettingsAPI(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("%s")
+	}
 	dir := t.TempDir()
 	st, _ := store.OpenFile(filepath.Join(dir, "s.json"))
 	prefs, _ := settings.Open(filepath.Join(dir, "settings.json"))

@@ -29,6 +29,12 @@ func pickFolder(ctx context.Context, title, start string) (string, error) {
 	case "darwin":
 		script := `POSIX path of (choose folder with prompt ` + appleString(title) + ` default location (POSIX file ` + appleString(start) + `))`
 		cmd = exec.CommandContext(ctx, "osascript", "-e", script)
+	case "windows":
+		p, err := windowsChooser(ctx, title, start)
+		if err != nil || p == "" {
+			return "", err
+		}
+		return filepath.Clean(p), nil
 	case "linux":
 		switch {
 		case wsl.Inside() && have("powershell.exe"):
@@ -68,23 +74,29 @@ func pickFolder(ctx context.Context, title, start string) (string, error) {
 // the answer into a Linux path.
 func pickFolderWindows(ctx context.Context, title, start string) (string, error) {
 	win, _ := exec.CommandContext(ctx, "wslpath", "-w", start).Output()
-	quote := func(s string) string { return "'" + strings.ReplaceAll(strings.TrimSpace(s), "'", "''") + "'" }
-	script := "[Console]::OutputEncoding=[Text.Encoding]::UTF8;Add-Type -AssemblyName System.Windows.Forms;" +
-		"$d=New-Object System.Windows.Forms.FolderBrowserDialog;$d.Description=" + quote(title) + ";$d.SelectedPath=" + quote(string(win)) + ";" +
-		"$f=New-Object System.Windows.Forms.Form;$f.TopMost=$true;if($d.ShowDialog($f) -eq 'OK'){[Console]::Write($d.SelectedPath)}"
-	out, err := exec.CommandContext(ctx, "powershell.exe", "-NoProfile", "-STA", "-Command", script).Output()
-	if err != nil {
-		return "", errors.New("Windows' folder chooser did not open: type the path")
-	}
-	picked := strings.TrimSpace(string(out))
-	if picked == "" {
-		return "", nil // cancelled
+	picked, err := windowsChooser(ctx, title, string(win))
+	if err != nil || picked == "" {
+		return "", err
 	}
 	p, err := exec.CommandContext(ctx, "wslpath", "-u", picked).Output()
 	if err != nil {
 		return "", errors.New("WSL cannot see that folder: " + picked)
 	}
 	return filepath.Clean(strings.TrimSpace(string(p))), nil
+}
+
+// windowsChooser is Windows' own folder chooser: a Windows path, or "" when
+// you cancel.
+func windowsChooser(ctx context.Context, title, start string) (string, error) {
+	quote := func(s string) string { return "'" + strings.ReplaceAll(strings.TrimSpace(s), "'", "''") + "'" }
+	script := "[Console]::OutputEncoding=[Text.Encoding]::UTF8;Add-Type -AssemblyName System.Windows.Forms;" +
+		"$d=New-Object System.Windows.Forms.FolderBrowserDialog;$d.Description=" + quote(title) + ";$d.SelectedPath=" + quote(start) + ";" +
+		"$f=New-Object System.Windows.Forms.Form;$f.TopMost=$true;if($d.ShowDialog($f) -eq 'OK'){[Console]::Write($d.SelectedPath)}"
+	out, err := exec.CommandContext(ctx, "powershell.exe", "-NoProfile", "-STA", "-Command", script).Output()
+	if err != nil {
+		return "", errors.New("Windows' folder chooser did not open: type the path")
+	}
+	return strings.TrimSpace(string(out)), nil
 }
 
 func have(bin string) bool { _, err := exec.LookPath(bin); return err == nil }

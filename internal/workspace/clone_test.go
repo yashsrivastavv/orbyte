@@ -15,16 +15,16 @@ func TestCloneTarget(t *testing.T) {
 		"https://github.com/acme/api":                  {"https://github.com/acme/api", "/data/repos/github.com/acme/api"},
 		"https://github.com/acme/api.git":              {"https://github.com/acme/api.git", "/data/repos/github.com/acme/api"},
 		"git@github.com:acme/api.git":                  {"git@github.com:acme/api.git", "/data/repos/github.com/acme/api"},
-		"http://gitlab.infoedge.com/comm/services.git": {"http://gitlab.infoedge.com/comm/services.git", "/data/repos/gitlab.infoedge.com/comm/services"},
+		"http://gitlab.example.net/comm/services.git": {"http://gitlab.example.net/comm/services.git", "/data/repos/gitlab.example.net/comm/services"},
 		"GitLab.example.com/group/sub/proj":            {"https://GitLab.example.com/group/sub/proj.git", "/data/repos/gitlab.example.com/group/sub/proj"},
 		"ssh://git@gitlab.example.com:2222/g/p.git":    {"ssh://git@gitlab.example.com:2222/g/p.git", "/data/repos/gitlab.example.com/g/p"},
 	} {
 		url, dir, err := CloneTarget(raw, root, "")
-		if err != nil || url != want[0] || dir != want[1] {
+		if err != nil || url != want[0] || filepath.ToSlash(dir) != want[1] {
 			t.Errorf("%s: %q %q %v", raw, url, dir, err)
 		}
 	}
-	if url, _, _ := CloneTarget("gitlab.infoedge.com/comm/services", root, "http"); url != "http://gitlab.infoedge.com/comm/services.git" {
+	if url, _, _ := CloneTarget("gitlab.example.net/comm/services", root, "http"); url != "http://gitlab.example.net/comm/services.git" {
 		t.Errorf("scheme not used: %s", url)
 	}
 	for _, bad := range []string{"", "-uhack", "file:///etc", "/home/me/code", "github.com/acme", "https://github.com/../etc/x", "acme/api", "ext::sh -c id"} {

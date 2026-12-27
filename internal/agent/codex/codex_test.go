@@ -71,7 +71,7 @@ func TestTrustFolder(t *testing.T) {
 	}
 	raw, _ := os.ReadFile(cfg)
 	s := string(raw)
-	if !strings.HasPrefix(s, "model = \"gpt\"\n[tui]\nx = 1\n") || strings.Count(s, "[projects.\""+wt+"\"]") != 1 || !strings.Contains(s, "trust_level = \"trusted\"") {
+	if !strings.HasPrefix(s, "model = \"gpt\"\n[tui]\nx = 1\n") || strings.Count(s, "[projects."+tomlString(wt)+"]") != 1 || !strings.Contains(s, "trust_level = \"trusted\"") {
 		t.Fatalf("config:\n%s", s)
 	}
 	if err := TrustFolder(filepath.Join(home, "missing"), wt); err != nil {

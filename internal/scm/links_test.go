@@ -3,11 +3,11 @@ package scm
 import "testing"
 
 func TestPRLinks(t *testing.T) {
-	text := `make the changes on https://gitlab.infoedge.com/communicationsystem/communication-services/-/merge_requests/482, and see
+	text := `make the changes on https://gitlab.example.net/communicationsystem/communication-services/-/merge_requests/482, and see
 https://github.com/acme/api/pull/12/files and http://git.local:8443/a/b/c/-/merge_requests/3.`
 	got := PRLinks(text)
 	want := []PRLink{
-		{Repo{"gitlab.infoedge.com", "communicationsystem/communication-services"}, 482, ""},
+		{Repo{"gitlab.example.net", "communicationsystem/communication-services"}, 482, ""},
 		{Repo{"github.com", "acme/api"}, 12, ""},
 		{Repo{"git.local", "a/b/c"}, 3, ""},
 	}

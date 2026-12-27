@@ -52,6 +52,9 @@ func runApp(cfg config.Config, args []string) error {
 	if runtime.GOOS == "darwin" {
 		return exec.Command("open", url).Start()
 	}
+	if runtime.GOOS == "windows" {
+		return exec.Command("rundll32.exe", "url.dll,FileProtocolHandler", url).Start()
+	}
 	// The .deb's own window (GTK + WebKitGTK), unless a browser was asked for.
 	if *browser == "" {
 		if w := windowHelper(); w != "" {
@@ -122,7 +125,15 @@ func ensureDaemon(cfg config.Config) error {
 	// -i loads ~/.zshrc or ~/.bashrc, where people export their tokens.
 	line := fmt.Sprintf("exec %s start >> %s 2>&1", shellQuote(exe), shellQuote(logPath))
 	cmd := exec.Command(shell, "-lic", line)
-	cmd.Stdin, cmd.Stdout, cmd.Stderr = nil, nil, nil
+	if runtime.GOOS == "windows" {
+		log, err := os.OpenFile(logPath, os.O_CREATE|os.O_APPEND|os.O_WRONLY, 0o600)
+		if err != nil {
+			return err
+		}
+		defer log.Close()
+		cmd = exec.Command(exe, "start")
+		cmd.Stdout, cmd.Stderr = log, log
+	}
 	cmd.SysProcAttr = sys.Detached()
 	if err := cmd.Start(); err != nil {
 		return fmt.Errorf("start the daemon: %w", err)
