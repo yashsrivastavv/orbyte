@@ -162,7 +162,7 @@ jobs:
           | Your computer | Download |
           | --- | --- |
           | Mac (Apple silicon or Intel) | **Orbyte.dmg** |
-          | Windows 10 or 11 (runs its agents in WSL) | **Orbyte-Setup.exe** |
+          | Windows 10 or 11 | **Orbyte-Setup.exe** |
           | Ubuntu / Debian on a normal PC or laptop (Intel or AMD) | **orbyte_amd64.deb** |
           | Ubuntu / Debian on ARM (Raspberry Pi, ARM servers) | **orbyte_arm64.deb** |
           | Any other Linux | **orbyte_…_linux_amd64.tar.gz** (or `_arm64`) |
@@ -182,9 +182,9 @@ jobs:
           Terminal, choose Orbyte › Install Command Line Tool… in the app.
 
           **Windows** (10 or 11): run **Orbyte-Setup.exe**. It is not code-signed yet, so SmartScreen may
-          stop it: click **More info**, then **Run anyway**. Orbyte runs its agents in WSL, Linux inside
-          Windows, and offers to set up WSL and install itself there. Claude Code must be installed and
-          signed in inside WSL.
+          stop it: click **More info**, then **Run anyway**. Then choose where your
+          agents run: in WSL (Linux inside Windows, recommended; the app offers to set it up), or on Windows
+          itself (beta), which needs Git for Windows. Claude Code must be installed and signed in there.
 
           **Debian / Ubuntu**: download **orbyte_amd64.deb** (or **orbyte_arm64.deb**), then
           `sudo apt install ./orbyte_amd64.deb`. Open Orbyte from the app menu, or run `orbyte app`.

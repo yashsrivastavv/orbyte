@@ -48,7 +48,9 @@ How Orbyte is put together, for contributors. Back to the [README](../README.md)
 | `internal/store`, `settings`, `config` | Durable facts, your settings, data folder and address |
 | `internal/ui/static` | The desktop board (plain HTML, CSS and JavaScript, compiled into the binary) |
 | `desktop/macos`, `desktop/linux` | The native windows around the board, and their menu bar or tray icon |
-| `desktop/windows`, `internal/wsl` | The Windows app: a tray icon that runs the daemon inside WSL and opens the board in Edge |
+| `desktop/windows`, `internal/wsl` | The Windows app: a tray icon that runs the daemon, inside WSL or on Windows itself, and opens the board in Edge |
+| `internal/runtime/ptyhost`, `vt` | Agents' terminals without tmux, on native Windows: one small host process per agent (ConPTY) that outlives the daemon, and the screen it keeps. `ORBYTE_RUNTIME=host` runs it on Linux, for testing |
+| `internal/sys` | What each operating system does its own way: background programs, restarting, memory use |
 | `ios/`, `android/` | The phone apps |
 
 ## An agent's life
