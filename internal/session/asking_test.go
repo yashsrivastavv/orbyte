@@ -96,3 +96,47 @@ Enter to confirm
 		}
 	}
 }
+
+// Claude Code 2.1.353 and later: no numbers, and "No, exit" is highlighted.
+const trustRepo = `
+────────────────────────────────────────────────────────────────────────────────
+ Trust this repository?
+
+ │ /home/user/code/static7
+ │ Opened from /home/user/.orbyte/worktrees/static7/m-1
+
+ Files here can run code without asking. Learn more
+
+ > No, exit
+   Yes, I trust this repository
+
+ enter to confirm · esc to cancel
+`
+
+func TestUnnumberedTrustQuestion(t *testing.T) {
+	a := OpenMenu(trustRepo)
+	if a == nil {
+		t.Fatal("not found")
+	}
+	if a.Question != "Trust this repository?" || strings.Join(a.Options, "|") != "No, exit|Yes, I trust this repository" || a.Cursor != 1 {
+		t.Fatalf("%+v", a)
+	}
+	if !strings.Contains(a.Body, "/home/user/code/static7") || !strings.Contains(a.Body, "can run code") {
+		t.Errorf("body %q", a.Body)
+	}
+	if !startupQuestion.MatchString(a.Question) || menuCursor(trustRepo) != 0 {
+		t.Error("not a startup question, or its cursor is lost")
+	}
+	if key, label, err := MenuKey(a, "allow"); err != nil || key != "2" || label != "Yes, I trust this repository" {
+		t.Errorf("allow is %q %q %v", key, label, err)
+	}
+	// Lists that are not a yes or no question, and prose, stay alone.
+	for _, s := range []string{
+		"Resume a session\n\n > Fix the login\n   Add refunds\n\n enter to select · esc to cancel\n",
+		"● Yes, that works.\n  No, it does not.\n────────────────\n> \n────────────────\n  ? for shortcuts\n",
+	} {
+		if OpenMenu(s) != nil {
+			t.Errorf("a menu in %q", s)
+		}
+	}
+}

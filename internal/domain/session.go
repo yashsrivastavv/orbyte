@@ -173,7 +173,10 @@ type Session struct {
 	BaseCommit string `json:"baseCommit,omitempty"`
 	// SignOff: the Dev finished and its changes wait for your approval
 	// before QA or Review. ApprovedHead is the last commit you approved.
-	SignOff      *SignOff `json:"signOff,omitempty"`
+	SignOff *SignOff `json:"signOff,omitempty"`
+	// PastSignOff is the sign-off an agent went back to work on before you
+	// answered: a review you have open can still be finished.
+	PastSignOff  *SignOff `json:"pastSignOff,omitempty"`
 	ApprovedHead string   `json:"approvedHead,omitempty"`
 	// PR is the pull/merge request opened from this session's branch.
 	PR *PullRequest `json:"pr,omitempty"`

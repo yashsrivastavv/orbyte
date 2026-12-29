@@ -241,7 +241,117 @@ var menuCursor = regexp.MustCompile(`(?m)^[\s│|]*(❯|›|>)[\s\x{00a0}]*[1-9]
 
 // MenuOnScreen reports whether a numbered menu with a highlighted option is
 // showing, such as a permission dialog or a question.
-func MenuOnScreen(screen string) bool { return menuCursor.MatchString(screen) }
+func MenuOnScreen(screen string) bool { return menuCursor.MatchString(NumberMenu(screen)) }
+
+var (
+	listFooter = regexp.MustCompile(`(?i)enter to (confirm|select|continue)`)
+	listCursor = regexp.MustCompile(`^(\s*)(❯|›|>)([\s\x{00a0}]+)(\S.*)$`)
+	numbered   = regexp.MustCompile(`^([1-9]\.\s|\[[ xX✓✔]\]|[☐☑☒◻◼◯◉])`)
+	yesOrNo    = regexp.MustCompile(`(?i)^(yes|no)\b`)
+)
+
+// NumberMenu writes the numbers into a menu that Claude Code draws without
+// them, so it is read like every other menu. Since 2.1.353 "Trust this
+// repository?" is one, with "No, exit" highlighted:
+//
+//	> No, exit
+//	  Yes, I trust this repository
+//
+//	enter to confirm · esc to cancel
+//
+// Only a list with a yes or a no in it counts: other lists, such as
+// /resume's, are not questions to answer with a button. Any other screen
+// comes back as it was.
+func NumberMenu(screen string) string {
+	lines := strings.Split(strings.ReplaceAll(screen, "\r", ""), "\n")
+	foot, below := -1, 0
+	for i := len(lines) - 1; i >= 0 && below < 4; i-- {
+		if listFooter.MatchString(lines[i]) {
+			foot = i
+			break
+		}
+		if strings.TrimSpace(lines[i]) != "" {
+			below++
+		}
+	}
+	if foot < 0 {
+		return screen
+	}
+	// A frame's sides are not part of the options.
+	bare := func(i int) string {
+		return strings.TrimRight(strings.NewReplacer("│", " ", "┃", " ").Replace(lines[i]), " ")
+	}
+	end := foot - 1
+	for end >= 0 && strings.TrimSpace(bare(end)) == "" {
+		end--
+	}
+	start := end
+	for start > 0 && strings.TrimSpace(bare(start-1)) != "" {
+		start--
+	}
+	if end < 0 {
+		return screen
+	}
+	col, cursor := -1, -1
+	for i := start; i <= end; i++ {
+		if m := listCursor.FindStringSubmatch(bare(i)); m != nil {
+			if cursor >= 0 {
+				return screen
+			}
+			cursor, col = i, utf8.RuneCountInString(m[1]+m[2]+m[3])
+		}
+	}
+	if cursor < 0 {
+		return screen
+	}
+	out := append([]string(nil), lines...)
+	n, answer := 0, false
+	for i := start; i <= end; i++ {
+		r := []rune(bare(i))
+		mark := "  "
+		if i == cursor {
+			mark = "❯ "
+		} else if len(r) <= col || strings.TrimSpace(string(r[:col])) != "" {
+			return screen // text that is not in the list's column
+		}
+		text := string(r[col:])
+		if strings.HasPrefix(text, " ") {
+			continue // the rest of a long option
+		}
+		if n++; n > 9 || numbered.MatchString(text) {
+			return screen
+		}
+		answer = answer || yesOrNo.MatchString(text)
+		out[i] = mark + strconv.Itoa(n) + ". " + text
+	}
+	if n < 2 || !answer {
+		return screen
+	}
+	return strings.Join(out, "\n")
+}
+
+// ClearComposer empties the message box on a captured screen: for a grey
+// suggestion of Claude Code's, which reads like something you typed once its
+// colour is gone.
+func ClearComposer(screen string) string {
+	lines := strings.Split(screen, "\n")
+	var rules []int
+	for i, l := range lines {
+		if IsRule(l) {
+			rules = append(rules, i)
+		}
+	}
+	if len(rules) < 2 {
+		return screen
+	}
+	a, b := rules[len(rules)-2], rules[len(rules)-1]
+	// A dialog has rules around it too: only the box starts with its prompt.
+	if first := strings.TrimSpace(strings.Join(lines[a+1:b], "\n")); MenuOnScreen(screen) || !strings.HasPrefix(first, "❯") && !strings.HasPrefix(first, ">") {
+		return screen
+	}
+	out := append(append([]string(nil), lines[:a+1]...), "❯ ")
+	return strings.Join(append(out, lines[b:]...), "\n")
+}
 
 // StillInComposer reports whether text that was just sent is still waiting
 // in the input box.

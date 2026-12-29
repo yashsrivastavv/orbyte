@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/yashsrivastavv/orbyte/internal/domain"
+	"github.com/yashsrivastavv/orbyte/internal/runtime/tmux"
 )
 
 // Menu is the menu the agent shows right now (nil: none), read from its
@@ -45,6 +46,7 @@ func openMenu(screen string, strict bool) *domain.Asking {
 		return a
 	}
 	a := DetectMenu(screen)
+	screen = tmux.NumberMenu(screen)
 	if a == nil {
 		return nil
 	}
@@ -413,7 +415,7 @@ func abs(n int) int {
 
 // menuCursor is the index of the highlighted option (❯ 2. ...), or -1.
 func menuCursor(screen string) int {
-	lines := strings.Split(strings.ReplaceAll(screen, "\r", ""), "\n")
+	lines := strings.Split(strings.ReplaceAll(tmux.NumberMenu(screen), "\r", ""), "\n")
 	idx := -1
 	for _, l := range lines {
 		t := strings.TrimSpace(strings.Trim(strings.TrimSpace(l), boxChars))

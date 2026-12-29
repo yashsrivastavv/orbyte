@@ -455,6 +455,7 @@ function render() {
   celebrateMerges();
   rendered = true;
   if (openId) fillDrawer();
+  signOffMoved();
 }
 
 // Core sits above the crew: it plans the work, assigns it and watches
@@ -608,6 +609,39 @@ function questionCard(s, need) {
   return el;
 }
 
+// crewAsks is what the rest of the crew needs from you, in Core's chat. One
+// question at a time is open; finished work and the other questions are a
+// line each, and beyond two lines they fold, so the conversation keeps its
+// place on the screen.
+let crewOpen = null, crewAll = false, askRows = { sig: "", el: null };
+function crewAsks(core, busy) {
+  const items = [];
+  for (const x of visible()) {
+    const n = x.id !== core.id && x.role !== "core" && !x.terminated ? needsOf(x) : null;
+    if (n && !n.pr) items.push({ x, n });
+  }
+  const questions = items.filter((i) => !i.n.signoff);
+  const open = questions.find((i) => i.x.id === crewOpen) || (busy ? null : questions[0]) || null;
+  const rows = items.filter((i) => i !== open);
+  const out = open ? [questionCard(open.x, open.n)] : [];
+  if (!rows.length) { askRows = { sig: "", el: null }; return out; }
+  const room = open || busy ? 1 : 2, folds = rows.length > room; // with a question open, one line
+  const few = folds && !crewAll ? rows.slice(0, room - 1) : rows;
+  const sig = JSON.stringify([rows.map((i) => [i.x.id, i.x.name, i.n.why, !!i.n.signoff]), few.length, !!open]);
+  if (askRows.sig !== sig) {
+    const row = ({ x, n }) => h("div", { class: "ask-row" }, av(x), h("b", {}, x.name),
+      h("span", { class: "ask-why", title: n.why }, n.signoff ? "finished · " + changeLine(x.signOff) : n.why),
+      h("button", { class: "linkish", type: "button", onclick: () => openDrawer(x.id) }, "Open"),
+      n.signoff ? h("button", { class: "btn small", type: "button", onclick: () => signOffDialog(x.id) }, "Review changes")
+        : h("button", { class: "btn small btn-p", type: "button", onclick: () => { crewOpen = x.id; fillDrawer(); } }, "Answer"));
+    askRows = { sig, el: h("div", { class: "ask-rows" }, ...few.map(row),
+      folds ? h("button", { class: "ask-more", type: "button", "aria-expanded": String(crewAll), onclick: () => { crewAll = !crewAll; fillDrawer(); } },
+        crewAll ? "Show less" : (rows.length - few.length) + (few.length || open ? " more" : "") + " waiting on you: " + rows.slice(few.length).map((i) => i.x.name).join(", ") + " · Show") : null) };
+  }
+  out.push(askRows.el);
+  return out;
+}
+
 function drawQuestion(s, need, q) {
   const mine = s.id === openId;
   const yesNo = !q || (isYesNo(q) && q.options.length <= 4 && !q.write);
@@ -670,15 +704,18 @@ function permissionBtns(s, q = s.menu) {
     // Claude Code writes "don’t" with a curly apostrophe.
     const short = (o) => /don['’]?t ask again|always|allow all|(for|during) (this|the) session|auto-accept|from now on/i.test(o) ? "Allow always"
       : /^(yes|allow|approve|proceed)\b/i.test(o) ? "Allow once" : /^(no|deny|reject)\b/i.test(o) ? "Deny" : optionLabel(o);
-    const labels = q.options.map(short);
+    // Before it starts, "Yes, I trust this repository" is not "Allow once".
+    const labels = q.options.map(s.asking ? optionLabel : short);
+    const main = Math.max(0, s.asking ? q.options.findIndex((o) => /^yes\b/i.test(o)) : 0);
     // Two buttons never say the same thing: those that would show their own words.
     const clipped = (o) => { let t = optionLabel(o).replace(/^yes,\s*(and\s*)?/i, ""); t = t.charAt(0).toUpperCase() + t.slice(1); return t.length > 38 ? t.slice(0, 37) + "…" : t; };
     labels.forEach((l, i) => { if (labels.indexOf(l) !== labels.lastIndexOf(l) && labels.indexOf(l) !== i) labels[i] = clipped(q.options[i]); });
     return q.options.map((o, i) => {
-      const b = answerBtn(s, String(i + 1), labels[i], i === 0 ? "btn-p" : "");
+      const b = answerBtn(s, String(i + 1), labels[i], i === main ? "btn-p" : "");
+      b.dataset.n = String(i + 1);
       b.title = optionLabel(o);
       return b;
-    }).reverse();
+    }).sort((a, b) => a.classList.contains("btn-p") - b.classList.contains("btn-p") || Number(b.dataset.n) - Number(a.dataset.n));
   }
   return [answerBtn(s, "deny", "Deny"), answerBtn(s, "always", "Allow always"), answerBtn(s, "allow", "Allow once", "btn-p")];
 }
@@ -762,9 +799,31 @@ function changeLine(so) {
 
 // A finished Dev's changes: approve them (and choose QA and Review), or send
 // the agent back with notes.
+let signOffShown = null; // the changes an open sign-off dialog is about
+function signOffMoved() {
+  if (!signOffShown) return;
+  const { id, head, el } = signOffShown;
+  if ($("modal").hidden || !el.isConnected) { signOffShown = null; return; }
+  const s = sessions.find((x) => x.id === id);
+  const now = s && s.signOff, past = s && s.pastSignOff;
+  const text = !s || s.terminated ? "This agent has stopped."
+    : now && now.head === head ? ""
+    : now ? s.name + " has newer changes than these."
+    : past && past.head === head ? s.name + " is working again" + (s.status === "ci_failed" ? " (its CI failed)" : "") + ". You can still approve the changes shown here, or ask for others."
+    : "These changes were already answered.";
+  if (el.dataset.text === text) return;
+  el.dataset.text = text;
+  el.hidden = !text;
+  el.replaceChildren(h("span", {}, text), now && now.head !== head ? h("button", { class: "btn small", type: "button", onclick: () => signOffDialog(id) }, "Show the newest") : "");
+  $("m-err").textContent = "";
+  const open = !!s && !s.terminated && ((now && now.head === head) || (!now && past && past.head === head));
+  $("m-ok").disabled = !open;
+}
+
 function signOffDialog(id) {
   const s = sessions.find((x) => x.id === id);
-  if (!s || !s.signOff) return;
+  if (!s) return;
+  if (!s.signOff) { flash(s.name + " is working again. You'll be asked when it is done."); return; }
   const so = s.signOff;
   const checks = new Set(s.checks || ["qa", "review"]);
   const box = (role, label) => {
@@ -781,7 +840,9 @@ function signOffDialog(id) {
       h("span", { class: "so-path" }, h("span", { class: "mono so-file" }, f.path.slice(cut + 1)), cut > 0 ? h("span", { class: "mono so-dir" }, f.path.slice(0, cut)) : null),
       h("span", { class: "so-num" }, f.binary ? "binary" : [h("span", { class: "add" }, "+" + f.added), " ", h("span", { class: "del" }, "−" + f.deleted)]));
   });
+  const moved = h("div", { class: "so-moved", role: "status", hidden: true });
   const body = [
+    moved,
     h("p", { class: "meta" }, (s.mission ? s.mission + " · " : "") + changeLine(so) + (s.pr ? " · " : ""),
       s.pr ? h("a", { href: s.pr.url, target: "_blank", rel: "noopener" }, prLabel(s.pr) + " on " + (s.pr.provider === "gitlab" ? "GitLab" : "GitHub")) : null),
     so.dirty ? h("p", { class: "meta bad-tx" }, "Some of these changes are not committed yet.") : null,
@@ -799,7 +860,7 @@ function signOffDialog(id) {
     field("so-note", "Note", note),
     h("div", { class: "actions" }, h("button", { class: "btn", type: "button", onclick: () => act(async () => {
       if (!note.value.trim()) throw new Error("Write what " + s.name + " should change.");
-      await api("POST", `/api/v1/sessions/${s.id}/signoff`, { action: "changes", note: note.value.trim() });
+      await api("POST", `/api/v1/sessions/${s.id}/signoff`, { action: "changes", head: so.head, note: note.value.trim() });
       closeModal();
     }, "Sent back to " + s.name) }, "Ask for changes")),
   ];
@@ -809,11 +870,12 @@ function signOffDialog(id) {
   };
   $("modal").classList.add("wide");
   modal(s.name + " is done: approve its changes?", body, "Approve", async () => {
-    const res = await api("POST", `/api/v1/sessions/${s.id}/signoff`, { action: "approve", send: [...checks], note: note.value.trim() });
+    const res = await api("POST", `/api/v1/sessions/${s.id}/signoff`, { action: "approve", head: so.head, send: [...checks], note: note.value.trim() });
     closeModal();
     flash(res.plan ? "Approved. Plan " + res.plan + " carries on." : res.started && res.started.length ? "Approved. " + res.started.join(", ") + "." : "Approved.");
   });
   ok();
+  signOffShown = { id, head: so.head, el: moved };
 }
 
 function planDialog(key) {
@@ -1486,16 +1548,17 @@ function fillDrawer() {
   // where you talk, not in each agent's terminal.
   const asks = [];
   if (need && !need.pr) asks.push(questionCard(s, need));
-  if (s.resident) for (const x of visible()) {
-    const n = x.id !== s.id && x.role !== "core" && !x.terminated ? needsOf(x) : null;
-    if (n && !n.pr) asks.push(questionCard(x, n));
-  }
+  if (s.resident) asks.push(...crewAsks(s, asks.length > 0));
   if (need && need.pr) asks.push(h("div", { class: "q-card" }, h("div", { class: "q-top" }, av({ letter: "✓" }, "r-ok"), h("span", {}, need.why), h("span", { class: "grow" }),
     !missionGroup(s).some((x) => x.role === "review" && !x.terminated) ? h("button", { class: "btn", type: "button", onclick: () => handOver(s.id, "review") }, "Start a review") : null,
     h("a", { class: "btn btn-p", href: s.pr.url, target: "_blank", rel: "noopener" }, "Open " + prLabel(s.pr)))));
   nb.hidden = !asks.length;
   // Leave cards that did not change where they are: focus and typing stay.
-  if (asks.length !== nb.children.length || asks.some((c, i) => nb.children[i] !== c)) nb.replaceChildren(...asks);
+  if (asks.length !== nb.children.length || asks.some((c, i) => nb.children[i] !== c)) {
+    const c = $("d-chat"), low = c.scrollHeight - c.scrollTop - c.clientHeight < 60;
+    nb.replaceChildren(...asks);
+    if (low) c.scrollTop = c.scrollHeight; // the newest message stays above the box
+  }
 
   const w = s.watch || {};
   const strip = $("d-watch");
@@ -1504,14 +1567,18 @@ function fillDrawer() {
   strip.textContent = w.problem ? (/No code host login/.test(w.problem) ? "This repository's code host isn't connected, so Orbyte can't open or watch its pull request. Connect it in Settings › Connections." : "Orbyte can't watch this PR: " + w.problem) : w.held || "";
 
   const pipe = $("d-pipe");
+  pipe.classList.toggle("crew-strip", !!s.resident && workers.length > 0);
   if (s.resident) {
-    pipe.replaceChildren(...(workers.length ? workers.map((x) => {
+    // One line however many agents there are: who needs you first, those
+    // that have stopped last.
+    const rank = (x) => (doing(x).you || x.status === "sign_off" ? 0 : x.status === "exited" ? 2 : 1);
+    pipe.replaceChildren(...(workers.length ? workers.slice().sort((a, b) => rank(a) - rank(b)).map((x) => {
       const d = doing(x);
-      return h("li", { class: "step " + (d.you ? "s-attn" : d.bad ? "s-bad" : "s-active") },
-        h("span", { class: "bar" }),
-        h("span", { class: "lbl" }, x.roleLabel + shortAgent(x.agent) + (x.mission ? " · " + x.mission : "")),
-        h("button", { class: "who who-btn", type: "button", onclick: () => openDrawer(x.id) }, av(x), h("span", {}, x.name)),
-        h("span", { class: "sub" }, x.status === "needs_input" && x.attention ? x.attention : d.text));
+      const text = x.status === "sign_off" ? "Sign-off" : d.text;
+      return h("li", { class: "chip" + (rank(x) === 0 ? " you" : d.bad ? " bad" : "") + (x.status === "exited" ? " gone" : "") },
+        h("button", { type: "button", onclick: () => openDrawer(x.id),
+          title: x.name + " · " + x.roleLabel + shortAgent(x.agent) + (x.mission ? " · " + x.mission : "") + "\n" + (x.status === "needs_input" && x.attention ? x.attention : statusLabel(x)) },
+          av(x), h("b", {}, x.name), h("span", {}, text)));
     }) : [h("li", { class: "step s-none" }, h("span", { class: "bar" }), h("span", { class: "lbl" }, "Crew"), h("span", { class: "sub" }, "No workers yet. Ask Core to plan a ticket."))]));
   } else {
     const was = stepStates.get(s.id) || {};
@@ -1555,7 +1622,7 @@ function fillDrawer() {
   if (wasBottom) hist.scrollTop = hist.scrollHeight;
 
   const facts = s.resident
-    ? [["Workers", workers.length + " running"], ["Tokens", usageText(s.usage)]]
+    ? [["Workers", workers.filter((x) => x.status !== "exited").length + " running"], ["Tokens", usageText(s.usage)]]
     : [["Agent", s.name + " (" + s.roleLabel + ")"], ["Runs on", agentLabel(s.agent) + (s.model ? " · " + s.model : "")], ["Branch", s.branch], ["Worktree", s.worktree], ["Repository", s.remoteUrl || s.repoPath], ["Tokens", usageText(s.usage)]];
   if (s.mission) facts.push(["Mission " + s.mission, usageText(missionUsage(s.mission))]);
   if (s.pr) for (const c of (s.pr.checks || []).filter((c) => c.failed)) facts.push(["Failed check", c.name]);
@@ -1578,7 +1645,9 @@ function fillDrawer() {
   const tok = (u.input || 0) + (u.cacheWrite || 0) + (u.cacheRead || 0) + (u.output || 0);
   const back = (s.events || []).filter((e) => (isOrbyte(e.from) && /ci|review|conflict/.test(e.kind)) || (e.kind === "message" && e.from && e.from !== "You" && e.from !== "Orbyte")).length;
   const tiles = [["Tokens", fmtTok(tok)], ["Turns", String(s.turns || 0)]];
-  if (s.resident) tiles.push(["Crew", workers.length + " running"], ["Waiting on you", String(needItems().length)]);
+  // Core's go in the line under its name: the conversation gets the space.
+  $("d-tiles").hidden = !!s.resident;
+  if (s.resident) $("d-meta").append(h("span", {}, fmtTok(tok) + " tokens"), h("span", {}, workers.filter((x) => x.status !== "exited").length + " agents running"));
   else {
     tiles.push([s.pr ? (s.pr.provider === "gitlab" ? "MR " : "PR ") + prLabel(s.pr) : "Pull request", s.pr ? (s.pr.state === "open" ? "CI " + s.pr.ci : s.pr.state) : "Not open"]);
     tiles.push(["Sent back", back + "×"]);
@@ -2153,7 +2222,8 @@ function md(text) {
     const head = l.match(/^#{1,6}\s+(.*)$/);
     const bullet = l.match(/^\s*[-*•]\s+(.*)$/);
     const num = l.match(/^\s*\d+[.)]\s+(.*)$/);
-    if (head) { flushPara(); flushList(); out.push(h("h4", {}, ...inline(head[1]))); }
+    if (/^\s*([-*_])(\s*\1){2,}\s*$/.test(l)) { flushPara(); flushList(); out.push(h("hr", {})); }
+    else if (head) { flushPara(); flushList(); out.push(h("h4", {}, ...inline(head[1]))); }
     else if (bullet || num) {
       flushPara();
       const tag = bullet ? "ul" : "ol";
@@ -2166,15 +2236,32 @@ function md(text) {
   return out;
 }
 
+function bareURL(u) {
+  for (;;) {
+    const c = u[u.length - 1];
+    const open = { ")": "(", "]": "[", "}": "{" }[c];
+    if (/[.,;:!?*…]/.test(c) || (open && u.split(open).length < u.split(c).length)) u = u.slice(0, -1);
+    else return u;
+  }
+}
+
 function inline(t) {
   const parts = [];
-  const re = /`([^`]+)`|\*\*([^*]+)\*\*|\[([^\]]+)\]\((https?:\/\/[^)\s]+)\)/g;
+  const re = /`([^`]+)`|\*\*([^*]+)\*\*|\[([^\]]+)\]\((https?:\/\/[^)\s]+)\)|(https?:\/\/[^\s<>"'`|]+)/g;
+  const link = (href, text) => h("a", { href, target: "_blank", rel: "noopener" }, text);
   let last = 0, m;
   while ((m = re.exec(t))) {
     if (m.index > last) parts.push(t.slice(last, m.index));
-    parts.push(m[1] !== undefined ? h("code", {}, m[1])
-      : m[2] !== undefined ? h("b", {}, m[2])
-      : h("a", { href: m[4], target: "_blank", rel: "noopener" }, m[3]));
+    if (m[5] !== undefined) {
+      // A bare address: the punctuation after it is the sentence's.
+      const u = bareURL(m[5]);
+      parts.push(link(u, u));
+      last = re.lastIndex = m.index + u.length;
+      continue;
+    }
+    parts.push(m[1] !== undefined ? (/^https?:\/\/[^\s<>"']+$/.test(m[1]) ? h("code", {}, link(m[1], m[1])) : h("code", {}, m[1]))
+      : m[2] !== undefined ? h("b", {}, ...inline(m[2]))
+      : link(m[4], m[3]));
     last = re.lastIndex;
   }
   if (last < t.length) parts.push(t.slice(last));
@@ -2202,6 +2289,7 @@ function modal(titleText, body, okText, onSubmit) {
   $("m-body").replaceChildren(...[].concat(body).filter((x) => x != null));
   $("m-ok").textContent = okText;
   $("m-ok").hidden = !onSubmit;
+  $("m-ok").disabled = false;
   $("m-err").textContent = "";
   modalSubmit = onSubmit;
   modalOnClose = null;

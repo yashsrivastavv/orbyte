@@ -146,6 +146,51 @@ func TestSignOffBeforeQAAndReview(t *testing.T) {
 	}
 }
 
+// The agent goes back to work (a CI failure) while you read its changes: the
+// answer still counts for the commit you looked at, and for no other.
+func TestSignOffWhileWorkingAgain(t *testing.T) {
+	t.Setenv("ORBYTE_AGENT_NAME", "")
+	w := newSignOffWorld(t)
+	forge, err := w.c.Spawn(w.ctx, client.SpawnRequest{Repo: gitRepo(t), Prompt: "add rate limits"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	commit(t, forge.Worktree, "limits.go", "package x\n", "Add rate limits")
+	w.turn(forge.ID)
+	x, _ := w.c.Get(w.ctx, string(forge.ID))
+	head := x.SignOff.Head
+	busy := func() {
+		if _, err := w.srv.Sessions.Lifecycle.ApplyHook(w.ctx, forge.ID, domain.ActivityActive, ""); err != nil {
+			t.Fatal(err)
+		}
+	}
+	busy()
+	if x, _ = w.c.Get(w.ctx, string(forge.ID)); x.SignOff != nil || x.PastSignOff == nil {
+		t.Fatalf("back at work: %+v %+v", x.SignOff, x.PastSignOff)
+	}
+	if _, err := w.c.SignOff(w.ctx, string(forge.ID), daemon.SignOffRequest{Action: "approve"}); err == nil {
+		t.Fatal("approved without saying which changes")
+	}
+	res, err := w.c.SignOff(w.ctx, string(forge.ID), daemon.SignOffRequest{Action: "approve", Head: head})
+	if err != nil || res.Session.ApprovedHead != head {
+		t.Fatalf("approve %v %+v", err, res)
+	}
+	w.turn(forge.ID)
+	if x, _ = w.c.Get(w.ctx, string(forge.ID)); x.SignOff != nil {
+		t.Fatal("asked again about approved changes")
+	}
+	// A commit after the one you looked at is not approved with it.
+	commit(t, forge.Worktree, "limits.go", "package x\n\nvar a int\n", "More")
+	w.turn(forge.ID)
+	x, _ = w.c.Get(w.ctx, string(forge.ID))
+	head = x.SignOff.Head
+	busy()
+	commit(t, forge.Worktree, "limits.go", "package x\n\nvar b int\n", "Even more")
+	if _, err := w.c.SignOff(w.ctx, string(forge.ID), daemon.SignOffRequest{Action: "approve", Head: head}); err == nil || !strings.Contains(err.Error(), "newer changes") {
+		t.Fatalf("approved unseen changes: %v", err)
+	}
+}
+
 // In a plan, QA starts only after you approve the Dev's work.
 func TestPlanWaitsForSignOff(t *testing.T) {
 	w := newSignOffWorld(t)

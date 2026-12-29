@@ -22,6 +22,7 @@ import (
 	"github.com/yashsrivastavv/orbyte/internal/observe"
 	"github.com/yashsrivastavv/orbyte/internal/planner"
 	"github.com/yashsrivastavv/orbyte/internal/repos"
+	"github.com/yashsrivastavv/orbyte/internal/runtime/tmux"
 	"github.com/yashsrivastavv/orbyte/internal/session"
 	"github.com/yashsrivastavv/orbyte/internal/store"
 	"github.com/yashsrivastavv/orbyte/internal/usage"
@@ -599,7 +600,12 @@ func (s *Server) Handler() http.Handler {
 			writeErr(w, err)
 			return
 		}
-		writeJSON(w, 200, map[string]any{"screen": text, "suggested": s.Sessions.SuggestedDraft(r.Context(), r.PathValue("ref"))})
+		suggested := s.Sessions.SuggestedDraft(r.Context(), r.PathValue("ref"))
+		if suggested {
+			// Nobody typed it: as plain text, Core took it for your words.
+			text = tmux.ClearComposer(text)
+		}
+		writeJSON(w, 200, map[string]any{"screen": text, "suggested": suggested})
 	})
 	mux.HandleFunc("GET /api/v1/events", s.events)
 	mux.HandleFunc("POST /api/v1/core", func(w http.ResponseWriter, r *http.Request) {

@@ -53,7 +53,7 @@ func (s *Server) signOffs(ctx context.Context, all []domain.Session) {
 			if cur.Activity != domain.ActivityIdle || cur.Terminated {
 				return nil // it moved on while we looked
 			}
-			cur.SignOff = so
+			cur.SignOff, cur.PastSignOff = so, nil
 			cur.ActivityAt = so.At
 			cur.AddEvent("signoff", "", "Finished: "+so.Line(len(ch.Files))+". Waiting for your sign-off before QA or Review")
 			return nil
@@ -91,6 +91,7 @@ func (s *Server) lastWords(x domain.Session) string {
 type SignOffRequest struct {
 	Action string   `json:"action"` // approve | changes
 	Send   []string `json:"send"`   // with approve: qa, review (none: no checks)
+	Head   string   `json:"head"`   // the commit you looked at ("": the one that waits now)
 	Note   string   `json:"note"`   // with changes: what to change; with approve: extra for QA/Review
 }
 
@@ -104,6 +105,37 @@ type SignOffResult struct {
 
 var errNoSignOff = errors.New("nothing is waiting for your sign-off")
 
+// waitingSignOff is the sign-off to answer: the one that waits, or the one
+// you had open when the agent went back to work (a CI failure, a message).
+func waitingSignOff(x domain.Session) *domain.SignOff {
+	if x.SignOff != nil {
+		return x.SignOff
+	}
+	return x.PastSignOff
+}
+
+// signOffOpen says why there is nothing to answer, or that the changes are
+// no longer the ones you looked at.
+func (s *Server) signOffOpen(ctx context.Context, x domain.Session, req SignOffRequest) error {
+	so := waitingSignOff(x)
+	switch {
+	case req.Head == "" && x.SignOff == nil, so == nil:
+		return fmt.Errorf("%w: %s's changes were already answered", errNoSignOff, x.Name)
+	case req.Head == "" || req.Action == "changes":
+		return nil
+	}
+	head := so.Head
+	if x.SignOff == nil && x.Worktree != "" { // at work: it may have committed since
+		if h, err := workspace.HeadCommit(ctx, x.Worktree); err == nil {
+			head = h
+		}
+	}
+	if req.Head != head || req.Head != so.Head {
+		return fmt.Errorf("%w: %s has newer changes than the ones you are looking at. Look at them again when it is done", errNoSignOff, x.Name)
+	}
+	return nil
+}
+
 // answerSignOff approves a finished Dev's changes (and hands them to the
 // checkers you chose, or lets its plan carry on) or sends it back with notes.
 func (s *Server) answerSignOff(ctx context.Context, ref string, req SignOffRequest) (SignOffResult, error) {
@@ -111,8 +143,8 @@ func (s *Server) answerSignOff(ctx context.Context, ref string, req SignOffReque
 	if err != nil {
 		return SignOffResult{}, err
 	}
-	if x.SignOff == nil {
-		return SignOffResult{Session: s.dto(x)}, fmt.Errorf("%w (%s)", errNoSignOff, x.Name)
+	if err := s.signOffOpen(ctx, x, req); err != nil {
+		return SignOffResult{Session: s.dto(x)}, err
 	}
 	switch req.Action {
 	case "changes":
@@ -125,7 +157,7 @@ func (s *Server) answerSignOff(ctx context.Context, ref string, req SignOffReque
 			return SignOffResult{}, err
 		}
 		x, _ = s.Sessions.Store.Update(ctx, x.ID, func(cur *domain.Session) error {
-			cur.SignOff = nil
+			cur.SignOff, cur.PastSignOff = nil, nil
 			return nil
 		})
 		return SignOffResult{Session: s.dto(x)}, nil
@@ -142,13 +174,14 @@ func (s *Server) answerSignOff(ctx context.Context, ref string, req SignOffReque
 			return SignOffResult{}, fmt.Errorf("send to qa or review, not %q", r)
 		}
 	}
-	head, so := x.SignOff.Head, x.SignOff
+	so := waitingSignOff(x)
+	head := so.Head
 	x, err = s.Sessions.Store.Update(ctx, x.ID, func(cur *domain.Session) error {
-		if cur.SignOff == nil {
+		if w := waitingSignOff(*cur); w == nil || w.Head != head {
 			// A second click that arrived with the first: one answer counts.
 			return fmt.Errorf("%w (%s)", errNoSignOff, cur.Name)
 		}
-		cur.SignOff, cur.ApprovedHead, cur.ReviewedHead = nil, head, head
+		cur.SignOff, cur.PastSignOff, cur.ApprovedHead, cur.ReviewedHead = nil, nil, head, head
 		what := "Approved by you"
 		if len(roles) > 0 {
 			var names []string

@@ -22,6 +22,8 @@ const boxChars = "│┃╭╮╰╯─━┌┐└┘├┤┬┴┼║═"
 // the bottom) and the question above it: what a person would answer by
 // pressing a digit. It returns nil when there is none.
 func DetectMenu(screen string) *domain.Asking {
+	plain := screen
+	screen = tmux.NumberMenu(screen)
 	lines := strings.Split(strings.ReplaceAll(screen, "\r", ""), "\n")
 	// The top of a dialog's frame: its title is never above it.
 	top := make([]bool, len(lines))
@@ -121,8 +123,21 @@ func DetectMenu(screen string) *domain.Asking {
 		q = string(r[:200]) + "…"
 	}
 	a := &domain.Asking{Question: q, Options: opts, Cursor: cursor, Notes: optionNotes(lines, start, end), Body: questionBody(screen, start, q)}
+	if a.Body == "" && plain != screen {
+		// This kind says what it is about under its question: the folder.
+		a.Body = underQuestion(lines[:start], a.Question)
+	}
 	finishAsking(a)
 	return a
+}
+
+func underQuestion(lines []string, question string) string {
+	for i := len(lines) - 1; i >= 0; i-- {
+		if strings.Contains(lines[i], question) {
+			return strings.TrimSpace(strings.Join(lines[i+1:], "\n"))
+		}
+	}
+	return ""
 }
 
 // optionNotes is the text under each option: its description, or the rest
@@ -290,7 +305,7 @@ func DetectChecklist(screen string) *domain.Asking {
 
 // startupQuestion is a question Claude Code asks before it runs. It can come
 // after the SessionStart hook, so the agent already looks idle.
-var startupQuestion = regexp.MustCompile(`(?i)mcp server|\.mcp\.json|trust (the files|this folder)`)
+var startupQuestion = regexp.MustCompile(`(?i)mcp server|\.mcp\.json|trust (the files|this|every)\b`)
 
 func anyMenu(screen string) *domain.Asking {
 	if a := DetectChecklist(screen); a != nil {

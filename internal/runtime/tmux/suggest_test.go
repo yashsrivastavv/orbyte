@@ -17,3 +17,16 @@ func TestSuggestedDraft(t *testing.T) {
 		t.Error("a grey suggestion was taken for typed text")
 	}
 }
+
+func TestClearComposer(t *testing.T) {
+	rule := "────────────────────"
+	got := ClearComposer("● Done.\n" + rule + "\n❯ skip the phone identifier\n" + rule + "\n  auto mode on")
+	if want := "● Done.\n" + rule + "\n❯ \n" + rule + "\n  auto mode on"; got != want {
+		t.Errorf("%q", got)
+	}
+	for _, s := range []string{"no box here", rule + "\n Do you want to proceed?\n ❯ 1. Yes\n   2. No\n" + rule} {
+		if ClearComposer(s) != s {
+			t.Errorf("changed %q", s)
+		}
+	}
+}

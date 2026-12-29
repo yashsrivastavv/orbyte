@@ -1099,3 +1099,30 @@ html.glass .side .foot-ico:hover, html.glass .side .foot-ico.on { background: va
 .phone-dlg .pair-qr { align-self: center; }
 .phone-dlg .linkish { align-self: flex-start; font-size: 12.5px; }
 .ub-fill[stroke-dasharray="0 100"] { opacity: 0; }
+
+/* ----- Core's page: the crew on one line ----- */
+.pipeline.crew-strip { display: flex; flex-wrap: nowrap; gap: 6px; overflow-x: auto; scrollbar-width: thin; padding-bottom: 2px; }
+.chip { flex: none; }
+.chip button { display: flex; align-items: center; gap: 7px; height: 32px; box-sizing: border-box; padding: 0 11px 0 6px; border: 1px solid var(--line); border-radius: 999px; background: var(--surf); color: var(--tx); font: inherit; font-size: 12.5px; cursor: pointer; white-space: nowrap; }
+.chip button:hover { background: var(--hl); }
+.chip b { font-weight: 500; }
+.chip span:last-child { color: var(--mu); }
+.chip.you button { border-color: color-mix(in srgb, var(--accf) 45%, var(--line)); }
+.chip.you span:last-child { color: var(--acct); }
+.chip.bad span:last-child { color: var(--bad); }
+.chip.gone { opacity: .65; }
+
+/* What the crew needs from you, a line each over the message box. */
+.ask-rows { flex: none; max-width: 900px; width: 100%; box-sizing: border-box; margin: 0 auto; border: 1px solid color-mix(in srgb, var(--accf) 30%, var(--line)); border-radius: 12px; background: var(--surf); font-size: 13px; }
+.ask-row { display: flex; align-items: center; gap: 8px; min-width: 0; padding: 5px 6px 5px 12px; }
+.ask-row + .ask-row, .ask-more { border-top: 1px solid var(--line); }
+.ask-row b { font-weight: 600; }
+.ask-why { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--mu); }
+.ask-row .linkish { font-size: 12px; }
+.ask-more { display: block; width: 100%; box-sizing: border-box; padding: 6px 12px; border-width: 1px 0 0; background: none; color: var(--mu); font: inherit; font-size: 12px; text-align: left; cursor: pointer; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ask-more:hover { color: var(--tx); }
+.chat .c-body a, .so-summary a { overflow-wrap: anywhere; }
+.chat .c-body hr, .so-summary hr { width: 100%; height: 0; border: 0; border-top: 1px solid var(--line); margin: 4px 0; }
+.so-moved { display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 9px 12px; border: 1px solid color-mix(in srgb, var(--accf) 40%, var(--line)); border-radius: 10px; font-size: 13px; }
+.so-moved[hidden] { display: none; }
+.stats[hidden] { display: none; }

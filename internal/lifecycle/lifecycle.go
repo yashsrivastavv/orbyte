@@ -49,7 +49,7 @@ func (m Manager) ApplyHook(ctx context.Context, id domain.SessionID, a domain.Ac
 		if a == domain.ActivityActive && s.SignOff != nil {
 			// Back at work (you asked for changes, or it carried on): the
 			// summary you were shown is out of date.
-			s.SignOff = nil
+			s.PastSignOff, s.SignOff = s.SignOff, nil
 		}
 		if s.Activity == domain.ActivityActive && a == domain.ActivityIdle {
 			s.Turns++
