@@ -84,7 +84,11 @@
       <div class="needs-head">
         <h2 id="needs-h">Needs you</h2>
         <span class="count" id="needs-count">0</span>
+        <span class="needs-new" id="needs-new" hidden></span>
         <span class="meta" id="needs-oldest"></span>
+        <button class="needs-toggle" id="needs-toggle" type="button" aria-expanded="true" aria-controls="needs-rows" aria-label="Show or minimize Needs you">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m6 15 6-6 6 6"/></svg>
+        </button>
       </div>
       <div id="needs-rows"></div>
     </section>
@@ -206,6 +210,7 @@
   <span class="sbar-i daemon"><span class="dot" id="daemon-dot"></span><span id="foot">Connecting…</span></span>
 </footer>
 
+<div class="crew-tip" id="crew-tip" role="tooltip" hidden></div>
 <div class="modal" id="modal" hidden>
   <form class="modal-in" id="modal-form" role="dialog" aria-modal="true" aria-labelledby="m-title">
     <h2 id="m-title"></h2>

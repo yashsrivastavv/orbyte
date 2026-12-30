@@ -279,6 +279,108 @@ function doing(s) {
   return { text: statusLabel(s) };
 }
 
+// crewState is an agent's state in a word and an icon, for the crew list:
+// long enough to act on, short enough never to be cut off. Hovering says
+// the rest (crewTip).
+const STATE_ICONS = {
+  merge: [["circle", { cx: 18, cy: 18, r: 3 }], ["circle", { cx: 6, cy: 6, r: 3 }], ["path", { d: "M6 21V9a9 9 0 0 0 9 9" }]],
+  ask: [["circle", { cx: 12, cy: 12, r: 10 }], ["path", { d: "M9.1 9a3 3 0 0 1 5.8 1c0 2-2.9 2.6-2.9 4M12 17.5h.01" }]],
+  sign: [["path", { d: "m9 11 3 3L22 4M21 12v7a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11" }]],
+  fix: [["path", { d: "M14.7 6.3a1 1 0 0 0 0 1.4l1.6 1.6a1 1 0 0 0 1.4 0l3.77-3.77a6 6 0 0 1-7.94 7.94l-6.91 6.91a2.12 2.12 0 0 1-3-3l6.91-6.91a6 6 0 0 1 7.94-7.94l-3.76 3.76z" }]],
+  conflict: [["path", { d: "M10.3 3.9 1.8 18a2 2 0 0 0 1.7 3h17a2 2 0 0 0 1.7-3L13.7 3.9a2 2 0 0 0-3.4 0zM12 9v4M12 17h.01" }]],
+  exited: [["path", { d: "M18.4 6.6a9 9 0 1 1-12.8 0M12 2v10" }]],
+  working: [["path", { d: "M22 12h-4l-3 9L9 3l-3 9H2" }]],
+  clock: [["circle", { cx: 12, cy: 12, r: 10 }], ["path", { d: "M12 6v6l4 2" }]],
+  starting: [["path", { d: "M12 2v4M12 18v4M4.9 4.9l2.9 2.9M16.2 16.2l2.9 2.9M2 12h4M18 12h4M4.9 19.1l2.9-2.9M16.2 7.8l2.9-2.9" }]],
+  done: [["path", { d: "M20 6 9 17l-5-5" }]],
+  idle: [["path", { d: "M9 5v14M15 5v14" }]],
+  pr: [["circle", { cx: 18, cy: 18, r: 3 }], ["circle", { cx: 6, cy: 6, r: 3 }], ["path", { d: "M13 6h3a2 2 0 0 1 2 2v7M6 9v12" }]],
+};
+function crewState(s) {
+  switch (s.status) {
+    case "needs_input": return { icon: "ask", label: "Answer", tone: "you" };
+    case "sign_off": return { icon: "sign", label: "Sign-off", tone: "you" };
+    case "pr_ready": return { icon: "merge", label: "Merge", tone: "you" };
+    case "ci_failed": return { icon: "fix", label: "CI", tone: "bad" };
+    case "merge_conflict": return { icon: "conflict", label: "Conflict", tone: "bad" };
+    case "exited": return { icon: "exited", label: "Exited", tone: "bad" };
+    case "working": return { icon: "working", label: "Working", tone: "ok" };
+    case "ci_pending": return { icon: "clock", label: "CI", tone: "ok" };
+    case "starting": return { icon: "starting", label: "Starting", tone: "" };
+    case "merged": return { icon: "merge", label: "Merged", tone: "ok" };
+    case "pr_open": return { icon: "pr", label: s.pr && s.pr.provider === "gitlab" ? "MR open" : "PR open", tone: "" };
+    case "idle": return s.turns ? { icon: "done", label: "Done", tone: "" } : { icon: "idle", label: "Idle", tone: "" };
+  }
+  return { icon: "idle", label: statusLabel(s), tone: "" };
+}
+function stateBadge(s) {
+  const st = crewState(s);
+  return h("span", { class: "state" + (st.tone ? " " + st.tone : "") }, strokeIcon(STATE_ICONS[st.icon], 13), h("span", {}, st.label));
+}
+// What an agent is doing, in full: "Ready to merge · NCS-13640 · !1739".
+function crewLine(s) {
+  const d = doing(s);
+  return [s.status === "needs_input" && s.attention ? s.attention : s.status === "sign_off" ? "Waiting for your sign-off" : d.text,
+    s.mission, s.pr ? prLabel(s.pr) : ""].filter(Boolean).join(" · ");
+}
+
+// The crew's hover card, beside the sidebar. It is one element outside the
+// list, so a live update of the list does not make it flicker.
+let tipFor = null;
+function crewTip(id) {
+  tipFor = id;
+  const tip = $("crew-tip");
+  const s = id && sessions.find((x) => x.id === id);
+  const row = s && [...$("crew").children].find((x) => x.dataset.key === id);
+  if (!row) { tip.hidden = true; tipFor = null; return; }
+  const st = crewState(s);
+  const at = s.activityAt ? ago(s.activityAt) : "";
+  tip.replaceChildren(
+    h("div", { class: "tip-state state " + st.tone }, strokeIcon(STATE_ICONS[st.icon], 14), h("b", {}, s.status === "needs_input" && s.attention ? s.attention : s.status === "sign_off" ? "Waiting for your sign-off" : doing(s).text)),
+    h("div", { class: "tip-ids" }, [s.mission, repoName(s.repoPath), s.pr ? prLabel(s.pr) : ""].filter(Boolean).join(" · ")),
+    h("div", { class: "tip-ttl" }, cardTitle(s)),
+    h("div", { class: "meta" }, s.name + " · " + s.roleLabel + shortAgent(s.agent) + (at ? " · " + at : "")));
+  tip.hidden = false;
+  const r = row.getBoundingClientRect();
+  tip.style.left = Math.min(r.right + 10, innerWidth - tip.offsetWidth - 8) + "px";
+  tip.style.top = Math.max(8, Math.min(r.top - 4, innerHeight - tip.offsetHeight - 8)) + "px";
+}
+{
+  const list = $("crew");
+  const over = (e) => { const li = e.target.closest("[data-key]"); if (li && li.dataset.key !== tipFor) crewTip(li.dataset.key); };
+  list.addEventListener("pointerover", (e) => { if (e.pointerType !== "touch") over(e); });
+  list.addEventListener("pointerleave", () => crewTip(null));
+  list.addEventListener("focusin", (e) => { if (e.target.matches(":focus-visible")) over(e); });
+  list.addEventListener("focusout", () => crewTip(null));
+  list.addEventListener("click", () => crewTip(null));
+  addEventListener("scroll", () => { if (tipFor) crewTip(null); }, true);
+}
+
+// Needs you can be minimized to its heading, which still says what waits
+// and points out what arrived since.
+const needKey = (n) => n.kind + ":" + (n.p ? n.p.key : n.s.id) + ":" + (n.kind === "merge" ? n.s.pr.url : n.at || "");
+function needsSeen() { try { return JSON.parse(store.get("orbyte.needsMin", "null")); } catch { return null; } }
+function toggleNeeds() {
+  store.set("orbyte.needsMin", needsSeen() ? "null" : JSON.stringify(needItems().map(needKey)));
+  render();
+}
+$("needs-toggle").addEventListener("click", toggleNeeds);
+function needsHead(needs) {
+  const seen = needsSeen();
+  $("needs").classList.toggle("min", !!seen);
+  $("needs-rows").hidden = !!seen;
+  $("needs-toggle").setAttribute("aria-expanded", String(!seen));
+  $("needs-toggle").title = seen ? "Show what needs you" : "Minimize";
+  const n = (k) => needs.filter((x) => x.kind === k).length;
+  const some = (c, one, many) => (c ? c + " " + (c === 1 ? one : many) : "");
+  const fresh = seen ? needs.filter((x) => !seen.includes(needKey(x))).length : 0;
+  $("needs-new").hidden = !fresh;
+  $("needs-new").textContent = fresh + " new";
+  const oldest = needs.length ? "Oldest waiting " + ago(needs[0].at) : "";
+  $("needs-oldest").textContent = seen ? [some(n("agent"), "question", "questions"), some(n("signoff"), "sign-off", "sign-offs"),
+    some(n("plan"), "plan to review", "plans to review"), some(n("merge"), "to merge", "to merge")].filter(Boolean).join(" · ") : oldest;
+}
+
 function needItems() {
   const items = [];
   for (const p of plans) if (p.status === "proposed") items.push({ kind: "plan", p, at: p.updatedAt || p.createdAt });
@@ -288,7 +390,17 @@ function needItems() {
     else if (s.status === "sign_off" && s.signOff) items.push({ kind: "signoff", s, at: s.signOff.at });
     else if (s.status === "pr_ready" && s.pr) items.push({ kind: "merge", s, at: s.activityAt });
   }
-  return items.sort((a, b) => new Date(a.at) - new Date(b.at));
+  items.sort((a, b) => new Date(a.at) - new Date(b.at));
+  // Two agents on one PR are one merge: the one who worked on it last,
+  // waiting since the first.
+  const merges = new Map();
+  return items.filter((n) => {
+    if (n.kind !== "merge") return true;
+    const first = merges.get(n.s.pr.url);
+    if (!first) { merges.set(n.s.pr.url, n); return true; }
+    first.s = n.s;
+    return false;
+  });
 }
 
 // Archived agents stay in sessions (their history is still readable) but
@@ -388,19 +500,13 @@ function render() {
   setCount($("nav-missions-n"), new Set(workers.map((x) => x.mission || x.id)).size || "");
 
   // Crew: the workers, each with what it is doing. Core has its own card above.
-  const crewRow = (x, line) => h("li", { "data-key": x.id }, h("button", { class: "crew-item" + (x.id === openId ? " on" : ""), type: "button", onclick: () => openDrawer(x.id) },
+  const crewRow = (x) => h("li", { "data-key": x.id }, h("button", { class: "crew-item" + (x.id === openId ? " on" : ""), type: "button", onclick: () => openDrawer(x.id),
+    "aria-label": x.name + ", " + x.roleLabel + ". " + crewLine(x) },
     av(x),
-    h("span", { class: "who" },
-      h("span", {}, h("span", { class: "name" }, x.name), h("span", { class: "role" }, x.roleLabel + shortAgent(x.agent))),
-      line)));
-  const rows = [];
-  for (const x of workers) {
-    const d = doing(x);
-    rows.push(crewRow(x, h("span", { class: "line" + (d.you ? " you" : "") },
-      h("span", { class: "dot", style: d.you ? "background: var(--acct)" : d.bad ? "background: var(--bad)" : d.ok ? "background: var(--ok)" : "" }),
-      h("span", {}, d.text + (x.mission ? " · " + x.mission : "")))));
-  }
-  $("crew").replaceChildren(...rows);
+    h("span", { class: "who" }, h("span", { class: "name" }, x.name), h("span", { class: "role" }, x.roleLabel + shortAgent(x.agent))),
+    stateBadge(x)));
+  $("crew").replaceChildren(...workers.map(crewRow));
+  if (tipFor) crewTip(tipFor);
   if (!workers.length) $("crew").append(h("li", { class: "crew-empty" }, "No agents yet. Plan with Core or start one."));
 
   renderIssues();
@@ -409,7 +515,7 @@ function render() {
   const needs = needItems();
   $("needs").hidden = !needs.length;
   setCount($("needs-count"), needs.length);
-  $("needs-oldest").textContent = needs.length ? "Oldest waiting " + ago(needs[0].at) : "";
+  needsHead(needs);
   $("needs-rows").replaceChildren(...needs.map((n) => {
     const row = needRow(n);
     row.dataset.key = n.kind + ":" + (n.p ? n.p.key : n.s ? n.s.id : "") + ":" + (n.at || "");
@@ -517,7 +623,7 @@ function needRow(n) {
       h("span", { class: "kind" }, av({ letter: "✓" }, "r-ok"), "Merge"),
       h("div", { class: "what" },
         h("span", {}, prLabel(s.pr) + " · " + (s.pr.title || title(s))),
-        h("span", { class: "meta" }, (s.mission ? h("span", { class: "mono" }, s.mission) : s.name), " · CI passed · waiting " + ago(n.at))),
+        h("span", { class: "meta" }, (s.mission ? h("span", { class: "mono" }, s.mission) : s.name), (s.pr.ci === "none" ? " · no CI" : " · CI passed") + " · waiting " + ago(n.at))),
       h("div", { class: "acts" },
         h("button", { class: "btn", type: "button", onclick: () => openDrawer(s.id) }, "Open mission"),
         h("a", { class: "btn", href: s.pr.url, target: "_blank", rel: "noopener" }, "Merge on " + (s.pr.provider === "gitlab" ? "GitLab" : "GitHub"))));
@@ -1574,11 +1680,10 @@ function fillDrawer() {
     const rank = (x) => (doing(x).you || x.status === "sign_off" ? 0 : x.status === "exited" ? 2 : 1);
     pipe.replaceChildren(...(workers.length ? workers.slice().sort((a, b) => rank(a) - rank(b)).map((x) => {
       const d = doing(x);
-      const text = x.status === "sign_off" ? "Sign-off" : d.text;
       return h("li", { class: "chip" + (rank(x) === 0 ? " you" : d.bad ? " bad" : "") + (x.status === "exited" ? " gone" : "") },
         h("button", { type: "button", onclick: () => openDrawer(x.id),
-          title: x.name + " · " + x.roleLabel + shortAgent(x.agent) + (x.mission ? " · " + x.mission : "") + "\n" + (x.status === "needs_input" && x.attention ? x.attention : statusLabel(x)) },
-          av(x), h("b", {}, x.name), h("span", {}, text)));
+          title: x.name + " · " + x.roleLabel + shortAgent(x.agent) + (x.mission ? " · " + x.mission : "") + "\n" + crewLine(x) },
+          av(x), h("b", {}, x.name), stateBadge(x)));
     }) : [h("li", { class: "step s-none" }, h("span", { class: "bar" }), h("span", { class: "lbl" }, "Crew"), h("span", { class: "sub" }, "No workers yet. Ask Core to plan a ticket."))]));
   } else {
     const was = stepStates.get(s.id) || {};

@@ -1106,10 +1106,7 @@ html.glass .side .foot-ico:hover, html.glass .side .foot-ico.on { background: va
 .chip button { display: flex; align-items: center; gap: 7px; height: 32px; box-sizing: border-box; padding: 0 11px 0 6px; border: 1px solid var(--line); border-radius: 999px; background: var(--surf); color: var(--tx); font: inherit; font-size: 12.5px; cursor: pointer; white-space: nowrap; }
 .chip button:hover { background: var(--hl); }
 .chip b { font-weight: 500; }
-.chip span:last-child { color: var(--mu); }
 .chip.you button { border-color: color-mix(in srgb, var(--accf) 45%, var(--line)); }
-.chip.you span:last-child { color: var(--acct); }
-.chip.bad span:last-child { color: var(--bad); }
 .chip.gone { opacity: .65; }
 
 /* What the crew needs from you, a line each over the message box. */
@@ -1126,3 +1123,29 @@ html.glass .side .foot-ico:hover, html.glass .side .foot-ico.on { background: va
 .so-moved { display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 9px 12px; border: 1px solid color-mix(in srgb, var(--accf) 40%, var(--line)); border-radius: 10px; font-size: 13px; }
 .so-moved[hidden] { display: none; }
 .stats[hidden] { display: none; }
+
+/* ----- The crew list: a name, and its state as an icon and a word ----- */
+.crew-item { align-items: center; padding: 6px 8px; }
+.crew-item .who { flex-direction: row; align-items: baseline; gap: 5px; }
+.crew-item .name { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.crew-item .role { margin-left: 0; white-space: nowrap; flex: 0 1000 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.state { flex: none; display: inline-flex; align-items: center; gap: 5px; font-size: 12px; white-space: nowrap; color: var(--mu); }
+.state svg { flex: none; }
+.state.you { color: var(--acct); }
+.state.bad { color: var(--bad); }
+.state.ok svg { color: var(--ok); }
+.crew-tip { position: fixed; z-index: 60; width: max-content; max-width: 320px; box-sizing: border-box; padding: 10px 12px; border: 1px solid var(--line2); border-radius: 10px; background: var(--surf); color: var(--tx); box-shadow: 0 8px 28px rgba(0, 0, 0, .18); font-size: 12.5px; line-height: 1.45; pointer-events: none; }
+.crew-tip[hidden] { display: none; }
+.crew-tip .tip-state { font-size: 13px; white-space: normal; align-items: flex-start; }
+.crew-tip .tip-state svg { margin-top: 2px; }
+.crew-tip .tip-state b { font-weight: 600; overflow-wrap: anywhere; }
+.crew-tip .tip-ids { margin-top: 4px; font-family: var(--mono, ui-monospace, monospace); font-size: 11.5px; color: var(--tx2); overflow-wrap: anywhere; }
+.crew-tip .tip-ttl { margin: 4px 0 2px; }
+
+/* Needs you, minimized to its heading */
+.needs-toggle { position: relative; margin-left: auto; width: 26px; height: 26px; display: inline-flex; align-items: center; justify-content: center; border: 0; border-radius: 7px; background: none; color: var(--mu); cursor: pointer; }
+.needs-toggle:hover { background: var(--raised); color: var(--tx); }
+.needs-box.min .needs-head { border-bottom: 0; }
+.needs-box.min .needs-toggle svg { transform: rotate(180deg); }
+.needs-new { padding: 2px 7px; border-radius: 99px; font-size: 11.5px; font-weight: 500; color: var(--acct); border: 1px solid color-mix(in srgb, var(--accf) 45%, var(--line)); }
+.needs-new[hidden], #needs-rows[hidden] { display: none; }
