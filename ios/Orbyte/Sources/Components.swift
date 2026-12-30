@@ -59,8 +59,9 @@ struct Avatar: View {
                     .frame(width: size, height: size)
                     .clipShape(RoundedRectangle(cornerRadius: size * 0.3, style: .continuous))
             } else if role == "core" {
-                // Core is the Orbyte mark on purple, as on the desktop.
-                RoundedRectangle(cornerRadius: size * 0.3, style: .continuous).fill(Color(red: 109.0 / 255.0, green: 91.0 / 255.0, blue: 239.0 / 255.0))
+                // Core is Orbyte's icon: the coloured mark on its dark tile, as on the desktop.
+                RoundedRectangle(cornerRadius: size * 0.3, style: .continuous).fill(Color(red: 11.0 / 255.0, green: 14.0 / 255.0, blue: 20.0 / 255.0))
+                RoundedRectangle(cornerRadius: size * 0.3, style: .continuous).strokeBorder(.white.opacity(0.14), lineWidth: 1)
                 Image("CoreMark").resizable().interpolation(.high).scaledToFit().padding(size * 0.1)
             } else {
                 RoundedRectangle(cornerRadius: size * 0.3, style: .continuous).fill(c.opacity(0.16))

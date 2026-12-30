@@ -191,7 +191,7 @@ function av(x, cls) {
   const face = !x.letter && !cls && x.name && ["dev", "qa", "review"].includes(x.role);
   // Core is shown by the Orbyte mark, as on its card.
   if (!x.letter && !cls && x.role === "core") {
-    return h("span", { class: "av av-core", "aria-hidden": "true" }, h("img", { src: "mark-light.svg", alt: "" }));
+    return h("span", { class: "av av-core", "aria-hidden": "true" }, h("img", { src: "core.svg", alt: "" }));
   }
   const el = h("span", { class: "av " + (cls || ROLE_CLASS[x.role] || "r-core") + (face ? " av-face" : ""), "aria-hidden": "true" });
   if (face) {
@@ -588,7 +588,7 @@ function renderCore(core, workers) {
     : [h("span", { class: "dot up" }), "Watching " + workers.length + (workers.length === 1 ? " agent" : " agents")];
   card.replaceChildren(
     h("button", { class: "core-head", type: "button", onclick: core ? () => openDrawer(core.id) : startCore, "aria-label": core ? "Open Core" : "Start Core" },
-      h("span", { class: "core-mark", "aria-hidden": "true" }, h("img", { src: "mark-light.svg", alt: "" })),
+      h("span", { class: "core-mark", "aria-hidden": "true" }, h("img", { src: "core.svg", alt: "" })),
       h("span", { class: "core-who" },
         h("span", { class: "name" }, "Core", h("span", { class: "badge" }, "Orchestrator")),
         h("span", { class: "line" }, ...line))),
@@ -1632,7 +1632,7 @@ function fillDrawer() {
 
   $("d-crumb").textContent = (s.resident ? "Core" : s.mission || s.name) + (s.archived ? " (archived)" : "");
   $("d-title").replaceChildren(...(s.resident
-    ? [h("span", { class: "core-mark", "aria-hidden": "true" }, h("img", { src: "mark-light.svg", alt: "" })), "Core, your orchestrator"]
+    ? [h("span", { class: "core-mark", "aria-hidden": "true" }, h("img", { src: "core.svg", alt: "" })), "Core, your orchestrator"]
     : [title(s)]));
   $("d-title").title = s.resident ? "" : (s.prompt || "").slice(0, 600);
   const meta = [];
