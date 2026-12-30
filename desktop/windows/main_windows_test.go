@@ -125,7 +125,21 @@ func TestOwnWindow(t *testing.T) {
 	}
 	runtime.LockOSThread()
 	defer runtime.UnlockOSThread()
-	t.Setenv("LOCALAPPDATA", t.TempDir())
+	// Not t.TempDir: WebView2's own processes hold their files for a moment
+	// after the window has closed, and failing to delete them is no failure.
+	dir, err := os.MkdirTemp("", "orbyte-window")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() {
+		for range 20 {
+			if os.RemoveAll(dir) == nil {
+				return
+			}
+			time.Sleep(250 * time.Millisecond)
+		}
+	})
+	t.Setenv("LOCALAPPDATA", dir)
 	asked := make(chan string, 4)
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.URL.Path == "/said" {
