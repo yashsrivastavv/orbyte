@@ -178,6 +178,7 @@ func (m Manager) Reply(ctx context.Context, ref string, r Reply) (domain.Session
 	if s.Terminated || s.Activity == domain.ActivityExited || m.Runtime == nil {
 		return s, fmt.Errorf("%s is no longer running", s.Name)
 	}
+	defer Typing(s.Runtime)()
 	screen, err := m.Runtime.Screen(ctx, s.Runtime)
 	if err != nil {
 		return s, err

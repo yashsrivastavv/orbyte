@@ -8,6 +8,7 @@ import (
 
 	"github.com/yashsrivastavv/orbyte/internal/domain"
 	"github.com/yashsrivastavv/orbyte/internal/runtime/tmux"
+	"github.com/yashsrivastavv/orbyte/internal/session"
 )
 
 // Terminal agents (Antigravity, Gemini CLI, OpenCode, Copilot, Grok) report
@@ -90,7 +91,10 @@ func (s *Server) termLook(ctx context.Context, x domain.Session, screen string, 
 		if strings.TrimSpace(screen) == "" || still < termReady {
 			return // still starting
 		}
-		if err := s.Sessions.Runtime.Send(ctx, x.Runtime, x.FirstMessage); err != nil {
+		done := session.Typing(x.Runtime)
+		err := s.Sessions.Runtime.Send(ctx, x.Runtime, x.FirstMessage)
+		done()
+		if err != nil {
 			s.Log.Warn("terminal agent: first message", "agent", x.Name, "err", err)
 			return
 		}

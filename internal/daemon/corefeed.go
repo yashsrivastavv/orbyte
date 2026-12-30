@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/yashsrivastavv/orbyte/internal/domain"
+	"github.com/yashsrivastavv/orbyte/internal/session"
 )
 
 // coreFeed watches every worker and plan and tells the resident Core what
@@ -171,6 +172,7 @@ func (s *Server) feedCore(ctx context.Context) {
 	if !ok || core.Activity.NeedsInput() || core.Activity == domain.ActivityStarting {
 		return // keep them until Core can read them
 	}
+	defer session.Typing(core.Runtime)()
 	if s.Sessions.HasDraft(ctx, core) {
 		return // you are typing to Core: never join an update onto your words
 	}

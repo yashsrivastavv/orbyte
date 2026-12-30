@@ -513,6 +513,18 @@ func (m Manager) Rename(ctx context.Context, ref, newName string) (domain.Sessio
 	})
 }
 
+var typing sync.Map // runtime name -> *sync.Mutex
+
+// Typing takes an agent's keyboard: a message is pasted and sent with Enter
+// a moment later, and a second one pasted in between would become part of
+// it. Call what it returns when done.
+func Typing(runtime string) func() {
+	l, _ := typing.LoadOrStore(runtime, &sync.Mutex{})
+	mu := l.(*sync.Mutex)
+	mu.Lock()
+	return mu.Unlock
+}
+
 // Send types a message from the user into the agent's terminal.
 func (m Manager) Send(ctx context.Context, ref, text string) (domain.Session, error) {
 	return m.SendFrom(ctx, ref, "You", text)
@@ -553,6 +565,7 @@ func (m Manager) SendLogged(ctx context.Context, ref, from, text, logged string)
 			look()
 		}
 	}
+	defer Typing(s.Runtime)()
 	if menu := m.menuInTheWay(ctx, s); menu != nil {
 		// Enter would pick the menu's highlighted option instead of sending.
 		_, _ = m.Lifecycle.SetMenu(ctx, s.ID, menu)
