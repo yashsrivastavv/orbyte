@@ -166,9 +166,7 @@ without opening.
 Orbyte.app is a native window around the board. If the daemon is not running, it starts it through
 a login shell, so your `~/.zshrc` settings (tokens, Jira, GitLab URL) apply; the daemon's log goes
 to `~/.orbyte/app-daemon.log`. Closing the window leaves the daemon and the agents running.
-The window is translucent, with macOS's sidebar material behind the sidebar, and follows the
-Light / Dark switch. With Reduce transparency on (System Settings › Accessibility › Display) it is
-solid. Drag the window by its top edge.
+The window follows the Light / Dark switch. Drag it by its top edge.
 
 ### Linux app
 

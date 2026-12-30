@@ -15,7 +15,7 @@ Open **Settings** at the bottom of the sidebar to change, without touching your 
 - **Repositories:** the base branch PRs are opened against, and whether Core's plans skip QA or review by default.
 - **Jira:** site, email, which tickets to import, and the status a ticket moves to when work starts.
 - **GitHub and GitLab:** whether each is connected and how, plus a GitHub Enterprise or self-hosted GitLab address.
-- **Appearance:** theme, and the translucent window in the Mac app.
+- **Appearance:** theme, animations and density (comfortable or compact).
 
 The daemon saves these in `~/.orbyte/settings.json` (readable only by you), so the board, the CLI, Core
 and the Mac app all use the same values. An environment variable from the table below always wins:

@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/yashsrivastavv/orbyte/internal/domain"
+	"github.com/yashsrivastavv/orbyte/internal/usage"
 )
 
 // UsageGroup is the spend of one agent, project, role, model, mission or day.
@@ -32,6 +33,7 @@ type UsageReport struct {
 	Messages  int          `json:"messages"`
 	Agents    int          `json:"agents"`
 	Unpriced  int          `json:"unpriced"`
+	Estimated bool         `json:"estimated,omitempty"` // some of the cost is (usage.Complete)
 	ByDay     []UsageGroup `json:"byDay"`
 	ByAgent   []UsageGroup `json:"byAgent"`
 	ByProject []UsageGroup `json:"byProject"`
@@ -42,7 +44,7 @@ type UsageReport struct {
 
 // usageReport adds up the usage of every agent over the last `days` days.
 // Usage recorded before Orbyte kept daily figures counts on the agent's last
-// active day, with no cost.
+// active day, with an estimated cost.
 func usageReport(sessions []domain.Session, days int, now time.Time) UsageReport {
 	to := now.Local()
 	from := to.AddDate(0, 0, -(days - 1))
@@ -72,7 +74,16 @@ func usageReport(sessions []domain.Session, days int, now time.Time) UsageReport
 		return g
 	}
 	for _, s := range sessions {
-		u := s.TotalUsage()
+		day := s.ActivityAt
+		if day.IsZero() {
+			day = s.CreatedAt
+		}
+		u, estimated := domain.Usage{}, false
+		for _, t := range s.Transcripts {
+			t, e := usage.Complete(t, day.Local().Format("2006-01-02"))
+			u = u.Add(t)
+			estimated = estimated || e
+		}
 		if u.Messages == 0 {
 			continue
 		}
@@ -104,19 +115,6 @@ func usageReport(sessions []domain.Session, days int, now time.Time) UsageReport
 					bump("model", m, m, domain.Spend{Tokens: int64(float64(sp.Tokens) * f), CostUSD: sp.CostUSD * f, Messages: int(float64(sp.Messages)*f + 0.5)}, nil)
 				}
 			}
-		} else {
-			day := s.ActivityAt.Local().Format("2006-01-02")
-			if s.ActivityAt.IsZero() {
-				day = s.CreatedAt.Local().Format("2006-01-02")
-			}
-			if day < fromKey || day > toKey {
-				continue
-			}
-			spent = domain.Spend{Tokens: u.Input + u.Output + u.CacheWrite + u.CacheRead, Messages: u.Messages}
-			if g := byDay[day]; g != nil {
-				g.Tokens += spent.Tokens
-				g.Messages += spent.Messages
-			}
 		}
 		if spent.Messages == 0 && spent.Tokens == 0 {
 			continue
@@ -126,6 +124,7 @@ func usageReport(sessions []domain.Session, days int, now time.Time) UsageReport
 		r.CostUSD += spent.CostUSD
 		r.Messages += spent.Messages
 		r.Unpriced += u.Unpriced
+		r.Estimated = r.Estimated || estimated
 		bump("agent", string(s.ID), s.Name, spent, func(g *UsageGroup) {
 			g.Role, g.Project, g.Mission = s.Role.Label(), project, s.Mission
 		})

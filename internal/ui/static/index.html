@@ -131,7 +131,8 @@
       </div>
     </header>
     <div class="strip" id="d-watch" hidden role="status"></div>
-    <ol class="pipeline" id="d-pipe" aria-label="Pipeline"></ol>
+    <div class="flow-head" id="d-head" role="status" hidden></div>
+    <ol class="pipeline" id="d-pipe" aria-label="Workflow"></ol>
     <div class="m-cols">
       <section class="panel term-panel" aria-labelledby="d-term-label">
         <div class="panel-bar">
@@ -210,6 +211,7 @@
   <span class="sbar-i daemon"><span class="dot" id="daemon-dot"></span><span id="foot">Connecting…</span></span>
 </footer>
 
+<div class="step-pop" id="step-pop" role="dialog" aria-label="Step" hidden></div>
 <div class="crew-tip" id="crew-tip" role="tooltip" hidden></div>
 <div class="modal" id="modal" hidden>
   <form class="modal-in" id="modal-form" role="dialog" aria-modal="true" aria-labelledby="m-title">

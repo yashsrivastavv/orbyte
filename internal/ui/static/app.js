@@ -1428,6 +1428,7 @@ function clock(iso) {
 function statusLabel(s) {
   if (s.status === "idle") return s.turns ? "Finished its turn" : "Idle, waiting for a task";
   if (s.status === "needs_input") return "Needs you";
+  if (s.status === "pr_ready" && s.pr && s.pr.ci !== "passing") return "Ready to merge, no CI";
   return (STATUS[s.status] || [s.status])[0];
 }
 
@@ -1447,7 +1448,7 @@ function needsOf(s) {
     return { why, permission };
   }
   if (s.status === "sign_off" && s.signOff) return { why: "Done: " + changeLine(s.signOff) + ". Approve before QA and Review.", signoff: true };
-  if (s.status === "pr_ready" && s.pr) return { why: "CI is green on " + prLabel(s.pr) + ". Review it and merge when you are happy.", pr: true };
+  if (s.status === "pr_ready" && s.pr) return { why: prLabel(s.pr) + (s.pr.ci === "passing" ? " passed CI" : " has no CI") + ". Review it and merge when you are happy.", pr: true };
   return null;
 }
 
@@ -1470,119 +1471,273 @@ function qaVerdict(qa, dev, group) {
   }
   if (!last) return null;
   const t = last.text || "";
-  if (/\b(fail(s|ed|ing|ures?)?|broken|regression|does not work|doesn't work)\b/i.test(t) && !/\b(no|0|zero) fail/i.test(t)) return ["Found failures, sent to " + dev.name, "bad"];
-  if (/\b(all|every)\b[^.]*\bpass|\btests? pass|\bpassed\b|\blooks good\b|\bverified\b/i.test(t)) return ["Tests pass", "ok"];
-  return ["Reported to " + dev.name, "ok"];
+  if (/\b(fail(s|ed|ing|ures?)?|broken|regression|does not work|doesn't work)\b/i.test(t) && !/\b(no|0|zero) fail/i.test(t)) return { at: last.at, bad: true, text: "Found failures" };
+  if (/\b(all|every)\b[^.]*\bpass|\btests? pass|\bpassed\b|\blooks good\b|\bverified\b/i.test(t)) return { at: last.at, text: "Tests passed" };
+  return { at: last.at, text: "Reported" };
 }
 
-// The mission's steps in the order work really moves: Plan, Dev (who opens
-// the PR), your sign-off, then QA and Review with CI side by side, then your
-// merge. One step is "now": where the work waits, yours first.
-function pipeline(s) {
-  const group = missionGroup(s);
+// ----- Workflow: where one Dev's work is, from the plan to the merge -----
+//
+// Every step is in one of six states, and each state has one look:
+//   done     finished, with who and when
+//   active   an agent or CI is on it now
+//   you      your move
+//   problem  it stopped or is out of date, and somebody has to decide
+//   failed   it ran and the answer is no
+//   next / skipped   not reached yet / left out
+// A step only says what is on record: an agent that quit without reporting
+// is "no result", never green and never "still running".
+const FLOW_ICONS = {
+  done: [["path", { d: "M20 6 9 17l-5-5" }]],
+  failed: [["path", { d: "M18 6 6 18M6 6l12 12" }]],
+  problem: [["path", { d: "M12 6v7M12 17.5h.01" }]],
+  skipped: [["path", { d: "M7 12h10" }]],
+};
+const plural = (n, one, many) => n + " " + (n === 1 ? one : many || one + "s");
+const andList = (a) => (a.length < 2 ? a.join("") : a.slice(0, -1).join(", ") + " and " + a[a.length - 1]);
+
+function lastEvent(x, test) {
+  let hit = null;
+  for (const e of (x && x.events) || []) if (test(e) && (!hit || e.at >= hit.at)) hit = e;
+  return hit;
+}
+
+// checkStep reads QA or Review: what it reported, or why there is nothing.
+function checkStep(role, x, dev, report, words) {
+  const at = report && report.at;
+  if (x.status === "needs_input") return { state: "you", text: "Needs your answer" };
+  if (x.activity === "active" || x.activity === "starting") return { state: "active", text: words.doing, at: x.activityAt };
+  if (report && report.bad) {
+    // The Dev has worked since: whether it is fixed, nobody has checked.
+    const since = lastEvent(dev, (e) => (e.kind === "turn" || e.kind === "signoff") && e.at > at);
+    return since && dev.activity !== "active" ? { state: "problem", text: "Fixes not rechecked", at } : { state: "failed", text: "Found failures", at };
+  }
+  if (report) {
+    const later = lastEvent(dev, (e) => e.kind === "approved" && e.at > at);
+    return { state: "done", text: report.text, at, note: later ? "before your last approval" : "" };
+  }
+  if (x.activity === "exited" || (x.terminated && !(x.turns > 0))) return { state: "problem", text: "Stopped, no result" };
+  if (x.turns > 0) return role === "review" ? { state: "done", text: "No comments", at: x.activityAt } : { state: "problem", text: "No result reported" };
+  return { state: "active", text: words.doing };
+}
+
+function workflow(s) {
+  const all = missionGroup(s);
   const plan = s.mission ? plans.find((p) => p.key === s.mission) : null;
   const skip = (plan && plan.skip) || [];
-  const last = (role) => group.filter((x) => x.role === role).slice(-1)[0];
-  const dev = last("dev"), qa = last("qa"), rv = last("review");
-  const pr = dev && dev.pr;
-  const merged = pr && pr.state === "merged";
-  const step = (label, holder, sub, state, mine) => ({ label, holder, sub, state, mine });
-  const agentState = (x) => x.status === "needs_input" ? "attn" : x.status === "ci_failed" || x.status === "exited" ? "bad" : finished(x) ? "ok" : "active";
-  const you = { name: "You", letter: "Y", cls: "r-you" };
+  const last = (role, ok) => all.filter((x) => x.role === role && (!ok || ok(x))).slice(-1)[0];
+  // This agent's own work: a ticket can have several Devs, each with a
+  // workflow of its own.
+  const dev = s.role === "dev" ? s : sessions.find((x) => x.id === s.reviewOf && x.role === "dev") || (s.reviewOf ? null : last("dev"));
+  const checks = (role) => (s.role === role ? s : last(role, (x) => !dev || !x.reviewOf || x.reviewOf === dev.id));
+  const qa = checks("qa"), rv = checks("review");
+  const pr = dev && dev.pr, prn = pr ? prLabel(pr) : "";
+  const merged = !!pr && pr.state === "merged", closed = !!pr && pr.state === "closed";
+  const busy = !!dev && (dev.activity === "active" || dev.activity === "starting");
+  const ready = !!dev && dev.status === "pr_ready";
+  const signedOff = lastEvent(dev, (e) => e.kind === "approved");
+  const approved = !!dev && (!!dev.approvedHead || !!signedOff);
   const steps = [];
+  const add = (key, label, who, st) => { steps.push(Object.assign({ key, label, who: who || null, note: "" }, st)); };
+  const you = { name: "You", letter: "Y", cls: "r-you" };
+
   if (plan) {
-    const ps = { drafting: ["Planning now", "active"], proposed: ["Needs your approval", "attn"], approved: ["Approved by you", "ok"], done: ["Done", "ok"], failed: ["Failed", "bad"], rejected: ["Cancelled", "bad"] }[plan.status] || [plan.status, "active"];
-    // Say why a plan stopped: the task that failed (or was stopped), in its own words.
-    if (plan.status === "failed" || plan.status === "rejected") {
-      const t = (plan.tasks || []).find((x) => x.status === (plan.status === "failed" ? "failed" : "cancelled") && x.note)
-        || (plan.tasks || []).find((x) => x.note);
-      if (t) ps[0] += ": " + t.note;
-      else if (plan.feedback) ps[0] += ": " + plan.feedback;
-    }
-    steps.push(step("Plan", { name: "Core", role: "core" }, ps[0], ps[1]));
-  } else {
-    steps.push(step("Plan", null, "Started directly", "skip"));
+    const st = { drafting: ["active", "Planning"], proposed: ["you", "Needs your approval"], approved: ["done", "Approved"], done: ["done", "Done"], failed: ["failed", "Failed"], rejected: ["failed", "Cancelled"] }[plan.status] || ["active", plan.status];
+    const t = (plan.tasks || []).find((x) => x.note && (x.status === "failed" || x.status === "cancelled"));
+    add("plan", "Plan", { name: "Core", role: "core" }, { state: st[0], text: st[1], at: plan.updatedAt || plan.createdAt, note: st[0] === "failed" ? (t && t.note) || plan.feedback || "" : "" });
   }
 
-  // Dev, and the pull request it opens when its work is done.
-  if (!dev && s.reviewOf) {
-    // The Dev whose work this checks was deleted from Orbyte.
+  // Dev.
+  let why = "";
+  if (!dev) {
     const by = ((s.events || []).find((e) => e.kind === "spawn") || {}).from;
-    steps.push(step("Dev", by ? { name: by, role: "dev" } : null, "Deleted from Orbyte", "none"));
-  } else if (!dev) {
-    steps.push(step("Dev", null, "Not started", "none"));
+    add("dev", "Dev", s.reviewOf && by ? { name: by, role: "dev" } : null, s.reviewOf ? { state: "skipped", text: "Deleted from Orbyte" } : { state: "next", text: "Not started" });
   } else {
-    const prText = pr ? prLabel(pr) + (merged ? " merged" : pr.draft ? " draft" : " open") : finished(dev) ? "No PR yet" : "";
-    let st = dev.status === "sign_off" || dev.status === "pr_ready" || dev.status === "merged" ? "ok" : agentState(dev);
-    let sub = [dev.status === "sign_off" || dev.status === "pr_ready" ? "Done" : statusLabel(dev), prText].filter(Boolean).join(" · ");
-    // A turn that ended with no PR and no changes to sign off: the Dev has
-    // answered or asked something, and the next move is yours.
-    if (st === "ok" && !pr && dev.status !== "sign_off" && dev.status !== "merged" && !dev.terminated) {
-      st = "attn";
-      sub = "Your move: reply to " + dev.name;
+    let st;
+    if (merged) st = { state: "done", text: "Done" };
+    else if (dev.status === "needs_input") st = { state: "you", text: "Needs your answer", at: dev.activityAt };
+    else if (busy) {
+      const turn = lastEvent(dev, (e) => e.kind === "turn");
+      const told = lastEvent(dev, (e) => isOrbyte(e.from) && /^(ci|review|conflict)$/.test(e.kind) && (!turn || e.at >= turn.at));
+      why = told ? { ci: "fixing the failing CI", review: "answering review comments", conflict: "resolving a merge conflict" }[told.kind] : "";
+      st = { state: "active", text: told ? { ci: "Fixing CI", review: "Answering review", conflict: "Resolving conflict" }[told.kind] : dev.activity === "starting" ? "Starting" : "Working", at: dev.activityAt };
+    } else if (dev.signOff || approved || pr) st = { state: "done", text: "Done", at: dev.signOff ? dev.signOff.at : dev.activityAt };
+    else if (dev.activity === "exited" || dev.terminated) st = { state: "problem", text: "Stopped, not finished", at: dev.activityAt };
+    else if (dev.turns > 0) st = { state: "you", text: "Waiting for your reply", at: dev.activityAt };
+    else st = { state: "next", text: "Waiting for a task" };
+    add("dev", "Dev", dev, st);
+  }
+
+  // Sign-off.
+  if (dev && dev.signOff && !busy) add("signoff", "Sign-off", you, { state: "you", text: "Your approval", at: dev.signOff.at });
+  else if (approved) add("signoff", "Sign-off", you, { state: "done", text: "Approved", at: signedOff && signedOff.at, note: pr && pr.headSha && dev.approvedHead && pr.headSha !== dev.approvedHead && !merged ? "newer commits since" : "" });
+  else if (merged || qa || rv || (pr && !busy)) add("signoff", "Sign-off", null, { state: "skipped", text: "Not asked" });
+  else add("signoff", "Sign-off", null, { state: "next", text: "After Dev" });
+
+  // QA and Review.
+  const waits = approved || pr ? "Not started" : "After sign-off";
+  const said = qa && dev ? qaVerdict(qa, dev, all) : null;
+  if (qa) add("qa", "QA", qa, checkStep("qa", qa, dev, said, { doing: "Testing" }));
+  else add("qa", "QA", null, skip.includes("qa") ? { state: "skipped", text: "Skipped" } : merged ? { state: "skipped", text: "Not run" } : { state: "next", text: waits });
+  if (rv) {
+    const notes = dev ? (dev.events || []).filter((e) => (e.kind === "review" || e.kind === "message") && e.from === rv.name) : [];
+    const n = notes.filter((e) => e.kind === "review" && !/^Review summary/.test(e.text)).length;
+    add("review", "Review", rv, checkStep("review", rv, dev, notes.length ? { at: notes[notes.length - 1].at, text: n ? plural(n, "comment") : "Reviewed" } : null, { doing: "Reviewing" }));
+  } else add("review", "Review", null, skip.includes("review") ? { state: "skipped", text: "Skipped" } : merged ? { state: "skipped", text: "Not run" } : { state: "next", text: waits });
+
+  // CI.
+  const failing = pr ? (pr.checks || []).filter((c) => c.failed).map((c) => c.name) : [];
+  const ciAt = (lastEvent(dev, (e) => e.kind === "ci" && !isOrbyte(e.from)) || {}).at;
+  add("ci", "CI", null, !pr ? { state: "next", text: "After the PR opens" }
+    : pr.ci === "passing" ? { state: "done", text: "Passed", at: ciAt, note: pr.checks && pr.checks.length ? plural(pr.checks.length, "check") : "" }
+    : pr.ci === "failing" ? { state: "failed", text: "Failed", at: ciAt, note: andList(failing.slice(0, 2)) + (failing.length > 2 ? " +" + (failing.length - 2) : "") }
+    : pr.ci === "pending" ? { state: "active", text: "Running" }
+    : { state: "skipped", text: "No CI here" });
+
+  // Merge.
+  const mergedAt = (lastEvent(dev, (e) => e.kind === "merged") || {}).at;
+  add("merge", "Merge", merged || ready ? you : null, merged ? { state: "done", text: "Merged", at: mergedAt }
+    : closed ? { state: "failed", text: "Closed, not merged" }
+    : pr && pr.conflict ? { state: "failed", text: "Conflict", note: pr.baseBranch ? "with " + pr.baseBranch : "" }
+    : ready ? { state: "you", text: "Ready to merge" }
+    : { state: "next", text: !pr ? "After the PR opens" : pr.draft ? "PR is a draft" : approved ? "After CI" : "After sign-off" });
+  if (merged) for (const x of steps) if (x.state === "problem" || x.state === "you" || x.state === "active") { x.state = "skipped"; if (x.key !== "dev") x.text = "No result"; }
+
+  const by = Object.fromEntries(steps.map((x) => [x.key, x]));
+  const F = { steps, now: null, text: "", tone: "", acts: [], dev };
+  const say = (key, tone, text, ...acts) => { F.now = by[key] || null; F.tone = tone; F.text = text; F.acts = acts.filter(Boolean); };
+  const open = (x) => (x && x.id !== s.id ? { label: "Open " + x.name, run: () => openDrawer(x.id) } : null);
+  const write = (x) => ({ label: "Message " + x.name, run: () => { openDrawer(x.id); setTimeout(() => $("d-msg").focus(), 50); } });
+  const link = pr ? { label: (ready ? "Merge " : "Open ") + prn, href: pr.url } : null;
+  const again = (role) => ({ label: "Start " + (role === "qa" ? "QA" : "Review") + " again", run: () => handOver(dev.id, role) });
+
+  const asks = [dev, qa, rv].find((x) => x && !x.terminated && x.status === "needs_input");
+  const running = [by.qa, by.review].filter((x) => x.state === "active");
+  const stuck = [by.qa, by.review].filter((x) => x.state === "problem");
+  if (merged) say("merge", "done", prn + " is merged" + (mergedAt ? " · " + ago(mergedAt) + " ago" : "") + ".", link && { label: "Open " + prn, href: pr.url });
+  else if (plan && plan.status === "proposed") say("plan", "you", "Core's plan is waiting for your approval.", { label: "Review plan", run: () => planDialog(plan.key), main: true });
+  else if (asks) say(asks === dev ? "dev" : asks === qa ? "qa" : "review", "you", asks.name + " is waiting for your answer.", open(asks));
+  else if (busy) say("dev", "active", dev.name + " is " + (why || (dev.activity === "starting" ? "starting" : "working on it")) + ".", open(dev));
+  else if (dev && dev.signOff) say("signoff", "you", dev.name + " is done: " + changeLine(dev.signOff) + ". Approve it to go on.", { label: "Review changes", run: () => signOffDialog(dev.id), main: true });
+  else if (closed) say("merge", "failed", prn + " was closed without merging.", { label: "Open " + prn, href: pr.url });
+  else if (pr && pr.conflict) say("merge", "failed", prn + " conflicts with " + (pr.baseBranch || "its base branch") + ", and " + dev.name + " has stopped working on it.", dev.terminated ? null : write(dev), link);
+  else if (by.ci.state === "failed") say("ci", "failed", "CI failed on " + prn + (failing.length ? " (" + andList(failing.slice(0, 2)) + ")" : "") + ", and " + dev.name + " finished its turn without fixing it.", dev.terminated ? null : write(dev), link);
+  else if (running.length) say(running[0].key, "active", andList(running.map((x) => x.who.name + " is " + x.text.toLowerCase())) + "." + (ready ? " You can wait, or merge " + prn + " now." : ""), open(running[0].who), ready ? link : null);
+  else if (by.ci.state === "active") say("ci", "active", "CI is running on " + prn + ".", link);
+  else if (by.qa.state === "failed") say("qa", "failed", qa.name + " found failures and sent them to " + dev.name + ".", open(qa));
+  else if (stuck.length) {
+    const recheck = stuck[0].text === "Fixes not rechecked", quiet = stuck[0].text === "No result reported";
+    const names = andList(stuck.map((x) => x.who.name));
+    say(stuck[0].key, "problem", recheck ? qa.name + " found failures. " + dev.name + " has worked on them, but nobody has tested again."
+      : quiet ? names + " finished without reporting a result to " + (dev ? dev.name : "the Dev") + "."
+      : names + " stopped before reporting, so " + (stuck.length > 1 ? "this is not tested or reviewed" : stuck[0].key === "qa" ? "this is not tested" : "this is not reviewed") + ".",
+      quiet ? open(stuck[0].who) : null, dev && !dev.terminated ? Object.assign(again(stuck[0].key), { main: true }) : null, ready ? link : null);
+  } else if (ready) {
+    const gaps = [by.ci.state === "skipped" ? "it has no CI" : "", by.qa.state !== "done" ? "QA was not run" : "", by.review.state !== "done" ? "nobody reviewed it" : ""].filter(Boolean);
+    say("merge", "you", prn + " is ready to merge" + (gaps.length ? ", but " + andList(gaps) : "") + ".", !rv && !dev.terminated ? { label: "Start a review", run: () => handOver(dev.id, "review") } : null, Object.assign({}, link, { main: true }));
+  } else if (by.dev.state === "problem") say("dev", "problem", dev.name + " stopped before finishing.", dev.terminated ? null : { label: "Restart " + dev.name, run: () => restartAgent(dev), main: true });
+  else if (by.dev.state === "you") say("dev", "you", dev.name + " ended its turn with nothing to approve. Reply to it, or give it the next step.", dev.id === s.id ? { label: "Reply", run: () => $("d-msg").focus() } : write(dev));
+  else if (plan && plan.status === "drafting") say("plan", "active", "Core is planning this.");
+  else { const n = steps.find((x) => x.state === "next"); if (n) say(n.key, "", approved && !pr ? "Approved. The PR has not been opened yet." : pr ? prn + " is open." : "Not started yet.", link); }
+  return F;
+}
+
+// stepEvents is what happened in one step, for its card.
+function stepEvents(key, F, s) {
+  const dev = F.dev, st = F.steps.find((x) => x.key === key), who = st && st.who;
+  return (e, x) => {
+    const mine = dev && x.id === dev.id;
+    switch (key) {
+      case "dev": return mine && !/^(approved|merged|ci|jira|archived)$/.test(e.kind) && !(e.from && !isOrbyte(e.from) && e.kind === "review") || (mine && e.kind === "ci" && isOrbyte(e.from));
+      case "signoff": return mine && (e.kind === "signoff" || e.kind === "approved" || /^Asked for changes/.test(e.text || ""));
+      case "qa": case "review": return !!who && (x.id === who.id || (mine && (e.from === who.name || (e.kind === "handoff" && (e.text || "").includes(who.name)))));
+      case "ci": return mine && e.kind === "ci";
+      case "merge": return mine && /^(pr|conflict|merged|wrapped)$/.test(e.kind);
+      case "plan": return x.role === "core";
     }
-    steps.push(step("Dev & PR", dev, sub, st, dev.id === s.id));
+    return false;
+  };
+}
+// Facts under a step's name in its card.
+function stepFacts(key, F) {
+  const dev = F.dev, out = [];
+  if (!dev) return out;
+  if (key === "dev") {
+    const n = (k) => (dev.events || []).filter((e) => isOrbyte(e.from) && e.kind === k).length;
+    const back = [["ci", "CI"], ["review", "review"], ["conflict", "conflicts"]].map(([k, l]) => [n(k), l]).filter(([c]) => c);
+    out.push("Started " + clock(dev.createdAt));
+    if (dev.turns) out.push(plural(dev.turns, "turn"));
+    if (back.length) out.push("Sent back " + back.reduce((a, [c]) => a + c, 0) + "× (" + back.map(([c, l]) => l + " " + c).join(", ") + ")");
   }
-
-  // Your sign-off on the Dev's changes, before QA and Review.
-  const approved = dev && (dev.approvedHead || qa || rv || merged);
-  if (dev && dev.status === "sign_off") steps.push(step("Sign-off", you, "Approve the changes", "attn"));
-  else if (approved) steps.push(step("Sign-off", you, "Approved", "ok"));
-  else steps.push(step("Sign-off", null, dev ? "When " + dev.name + " is done" : "After Dev", "none"));
-
-  // QA: its verdict once it has reported to the Dev.
-  if (skip.includes("qa") && !qa) steps.push(step("QA", null, "Skipped", "skip"));
-  else if (!qa) steps.push(step("QA", null, approved ? "Not started" : "After sign-off", "none"));
-  else {
-    const v = finished(qa) ? qaVerdict(qa, dev, group) : null;
-    steps.push(step("QA", qa, v ? v[0] : statusLabel(qa), v ? v[1] : agentState(qa), qa.id === s.id));
-  }
-
-  // Review and CI, which run on the PR at the same time as QA.
-  const ci = pr ? { passing: ["CI passing", "ok"], failing: ["CI failing, sent back", "bad"], pending: ["CI running", "active"], none: ["", "ok"] }[pr.ci || "none"] || [pr.ci, "active"] : null;
-  const rvState = rv ? agentState(rv) : skip.includes("review") ? "skip" : "none";
-  const rvText = rv ? (finished(rv) ? "Reviewed" : statusLabel(rv)) : skip.includes("review") ? "Review skipped" : approved ? "Not started" : "After sign-off";
-  const both = [ci ? ci[1] : "none", rvState];
-  const rvStep = both.includes("bad") ? "bad" : both.includes("attn") ? "attn" : both.includes("active") ? "active"
-    : both.every((x) => x === "ok" || x === "skip") ? "ok" : "none";
-  steps.push(step("Review & CI", rv || null, [rvText, ci && ci[0]].filter(Boolean).join(" · "), rvStep, rv && rv.id === s.id));
-
-  // Checks still running when CI is already green: you can merge, but say so.
-  const running = [qa, rv].filter((x) => x && !finished(x)).map((x) => x.roleLabel);
-  const ready = "Ready: merge " + (pr ? prLabel(pr) : "it") + (running.length ? " (" + running.join(" and ") + " still running)" : "");
-  steps.push(step("Merge", merged ? { name: "Merged", letter: "✓", cls: "r-ok" } : you, merged ? "Done" : dev && dev.status === "pr_ready" ? ready : "Your approval",
-    merged ? "ok" : dev && dev.status === "pr_ready" ? "attn" : "none"));
-
-  // "Now": a step waiting on you first, then a step at work, then the first
-  // one not yet done.
-  const now = steps.find((x) => x.state === "attn") || steps.find((x) => x.state === "active" || x.state === "bad")
-    || (merged ? null : steps.find((x) => x.state === "none"));
-  if (now) now.now = true;
-  return steps;
+  if (key === "ci" && dev.pr) for (const c of (dev.pr.checks || []).filter((c) => c.failed)) out.push("Failed: " + c.name);
+  if ((key === "ci" || key === "merge") && dev.pr) out.push(prLabel(dev.pr) + (dev.pr.baseBranch ? " into " + dev.pr.baseBranch : ""));
+  return out;
 }
 
-// Who the mission waits on, for the header: you, an agent, or nobody.
-function waitingOn(steps) {
-  const now = steps.find((x) => x.now);
-  if (!now) return null;
-  if (now.state === "attn" && now.holder && now.holder.name === "You") return { you: true, text: "Waiting on you: " + now.sub.replace(/^Ready: /, "").replace(/^./, (c) => c.toLowerCase()) };
-  if (now.state === "attn" && now.holder) return { you: true, text: "Waiting on you: " + (now.sub.startsWith("Your move: ") ? now.sub.slice(11) : now.holder.name + " needs your answer") };
-  if (now.holder && now.holder.name !== "You" && now.state !== "none") return { text: "With " + now.holder.name + " · " + now.label, who: now.holder.name };
-  return null;
+let stepOpen = null; // the step whose card is open: { id, key }
+function closeStep() { stepOpen = null; $("step-pop").hidden = true; for (const b of document.querySelectorAll(".flow-step[aria-expanded=true]")) b.setAttribute("aria-expanded", "false"); }
+function drawStep(s, F) {
+  const pop = $("step-pop");
+  if (!stepOpen || stepOpen.id !== s.id) { if (!pop.hidden) closeStep(); return; }
+  const st = F.steps.find((x) => x.key === stepOpen.key), b = $("d-pipe").querySelector('[data-step="' + stepOpen.key + '"]');
+  if (!st || !b) return closeStep();
+  const rows = timeline(s, stepEvents(st.key, F, s), 6);
+  const facts = stepFacts(st.key, F);
+  pop.replaceChildren(
+    h("div", { class: "sp-head" }, h("b", {}, st.label), h("span", { class: "fs-" + st.state }, st.text + (st.note ? ", " + st.note : "")), h("span", { class: "grow" }),
+      st.who && st.who.id && st.who.id !== s.id ? h("button", { class: "linkish", type: "button", onclick: () => { closeStep(); openDrawer(st.who.id); } }, "Open " + st.who.name) : null),
+    facts.length ? h("div", { class: "meta" }, facts.join(" · ")) : null,
+    rows.length ? h("ol", { class: "timeline sp-list" }, ...rows) : h("p", { class: "meta" }, st.state === "next" ? "Not reached yet." : "Nothing recorded for this step."));
+  pop.hidden = false;
+  const r = b.getBoundingClientRect();
+  pop.style.left = Math.max(12, Math.min(r.left - 6, innerWidth - pop.offsetWidth - 12)) + "px";
+  pop.style.top = Math.min(r.bottom + 8, innerHeight - pop.offsetHeight - 12) + "px";
+}
+document.addEventListener("pointerdown", (e) => { if (stepOpen && !e.target.closest("#step-pop, .flow-step")) closeStep(); });
+document.addEventListener("keydown", (e) => { if (e.key === "Escape" && stepOpen) { e.preventDefault(); e.stopImmediatePropagation(); closeStep(); } }, true);
+
+const stepStates = new Map(); // each agent's step states, to see one finish
+function drawFlow(s) {
+  const F = workflow(s), was = stepStates.get(s.id) || {}, now = {};
+  $("d-pipe").replaceChildren(...F.steps.map((st) => {
+    now[st.key] = st.state;
+    const fresh = rendered && was[st.key] && was[st.key] !== "done" && st.state === "done";
+    const when = st.at && (st.state === "done" || st.state === "active" || st.state === "failed" || st.state === "problem" || st.state === "you") ? ago(st.at) : "";
+    const under = [st.who && st.who.name, when && (st.state === "done" || st.state === "failed" ? when + " ago" : when)].filter(Boolean).join(" · ");
+    const cur = F.now === st;
+    return h("li", { class: "flow-li fs-" + st.state + (cur ? " current" : "") + (fresh ? " just-done" : ""), "aria-current": cur ? "step" : null },
+      h("button", { class: "flow-step", type: "button", "data-step": st.key, "aria-expanded": String(!!stepOpen && stepOpen.id === s.id && stepOpen.key === st.key),
+        title: st.note ? st.text + ", " + st.note : null,
+        onclick: () => { stepOpen = stepOpen && stepOpen.key === st.key && stepOpen.id === s.id ? null : { id: s.id, key: st.key }; if (stepOpen) drawFlow(s); else closeStep(); } },
+        h("span", { class: "node", "aria-hidden": "true" }, FLOW_ICONS[st.state] ? strokeIcon(FLOW_ICONS[st.state], 11) : null),
+        h("span", { class: "fl" }, st.label),
+        h("span", { class: "ft" }, st.text),
+        h("span", { class: "fw" }, st.note || under)));
+  }));
+  stepStates.set(s.id, now);
+  const head = $("d-head");
+  head.hidden = !F.text;
+  head.className = "flow-head fs-" + (F.tone || "next");
+  head.replaceChildren(h("span", { class: "fh-tag" }, { you: "Your move", active: "In progress", problem: "Needs a decision", failed: "Blocked", done: "Finished" }[F.tone] || "Next"),
+    h("span", { class: "fh-text" }, F.text),
+    ...F.acts.map((a) => a.href ? h("a", { class: "btn small" + (a.main ? " btn-p" : ""), href: a.href, target: "_blank", rel: "noopener" }, a.label)
+      : h("button", { class: "btn small" + (a.main ? " btn-p" : ""), type: "button", onclick: a.run }, a.label)));
+  drawStep(s, F);
 }
 
-function timeline(s) {
+
+function timeline(s, only, max = 40) {
   const group = s.resident ? [s] : missionGroup(s);
   const items = [];
   // What you type yourself lives in the live terminal; hand-offs are what
   // passes between agents, Core and Orbyte.
-  for (const x of group) for (const e of x.events || []) if (!(e.kind === "message" && e.from === "You")) items.push({ e, x });
+  for (const x of group) for (const e of x.events || []) if (only ? only(e, x) : !(e.kind === "message" && e.from === "You")) items.push({ e, x });
   items.sort((a, b) => new Date(a.e.at) - new Date(b.e.at));
   const lastNeed = {};
   for (const { e, x } of items) if (e.kind === "needs") lastNeed[x.id] = e;
   const orbyte = () => av({ letter: "O", role: "core" });
   const agentNamed = (name) => sessions.find((y) => y.name === name && !y.terminated);
-  return items.slice(-40).map(({ e, x }) => {
+  return items.slice(-max).map(({ e, x }) => {
     let dot = av(x), line, extra = e.text, meta = "";
     switch (e.kind) {
       case "spawn":
@@ -1614,6 +1769,7 @@ function timeline(s) {
         if (e.kind === "conflict" || /fail/i.test(e.text)) dot = av({ letter: "!" }, "r-bad");
         line = x.name + ": " + e.text; extra = "";
         break;
+      case "approved": dot = av({ letter: "Y" }, "r-you"); line = e.text; extra = ""; break;
       case "merged": dot = av({ letter: "✓" }, "r-ok"); line = e.text; extra = ""; break;
       default: line = x.name + ": " + e.text; extra = "";
     }
@@ -1623,7 +1779,6 @@ function timeline(s) {
   });
 }
 
-const stepStates = new Map(); // each mission's step states, to see one finish
 function fillDrawer() {
   const s = sessions.find((x) => x.id === openId);
   if (!s) return closeDrawer();
@@ -1634,17 +1789,16 @@ function fillDrawer() {
   $("d-title").replaceChildren(...(s.resident
     ? [h("span", { class: "core-mark", "aria-hidden": "true" }, h("img", { src: "core.svg", alt: "" })), "Core, your orchestrator"]
     : [title(s)]));
-  $("d-title").title = s.resident ? "" : (s.prompt || "").slice(0, 600);
+  $("d-title").title = s.resident ? "" : title(s);
   const meta = [];
   if (s.resident) meta.push(h("span", {}, "Tell Core what you want; it assigns the work and watches the crew"));
   else {
     meta.push(h("span", {}, av(s), s.name + " · " + s.roleLabel + (s.terminated ? " · stopped" : "")));
-    const w = s.terminated ? null : waitingOn(pipeline(s));
-    if (w && w.who !== s.name) meta.push(h("span", { class: w.you ? "wait-you" : "" }, w.text));
     if (s.mission) meta.push(h("span", { class: "mono" }, s.mission));
     if (s.branch) meta.push(h("span", { class: "mono" }, s.branch));
   }
-  meta.push(h("span", {}, statusLabel(s) + (s.activityAt ? " · " + ago(s.activityAt) : "")));
+  // What it is doing is said once: in the line over its workflow.
+  if (s.resident) meta.push(h("span", {}, statusLabel(s) + (s.activityAt ? " · " + ago(s.activityAt) : "")));
   if (s.createdAt) meta.push(h("span", {}, "Started " + clock(s.createdAt)));
   $("d-meta").replaceChildren(...meta);
   $("d-stop").hidden = s.terminated || s.activity !== "active";
@@ -1655,9 +1809,6 @@ function fillDrawer() {
   const asks = [];
   if (need && !need.pr) asks.push(questionCard(s, need));
   if (s.resident) asks.push(...crewAsks(s, asks.length > 0));
-  if (need && need.pr) asks.push(h("div", { class: "q-card" }, h("div", { class: "q-top" }, av({ letter: "✓" }, "r-ok"), h("span", {}, need.why), h("span", { class: "grow" }),
-    !missionGroup(s).some((x) => x.role === "review" && !x.terminated) ? h("button", { class: "btn", type: "button", onclick: () => handOver(s.id, "review") }, "Start a review") : null,
-    h("a", { class: "btn btn-p", href: s.pr.url, target: "_blank", rel: "noopener" }, "Open " + prLabel(s.pr)))));
   nb.hidden = !asks.length;
   // Leave cards that did not change where they are: focus and typing stay.
   if (asks.length !== nb.children.length || asks.some((c, i) => nb.children[i] !== c)) {
@@ -1674,6 +1825,8 @@ function fillDrawer() {
 
   const pipe = $("d-pipe");
   pipe.classList.toggle("crew-strip", !!s.resident && workers.length > 0);
+  pipe.classList.toggle("flow", !s.resident);
+  if (s.resident) { $("d-head").hidden = true; closeStep(); }
   if (s.resident) {
     // One line however many agents there are: who needs you first, those
     // that have stopped last.
@@ -1686,19 +1839,7 @@ function fillDrawer() {
           av(x), h("b", {}, x.name), stateBadge(x)));
     }) : [h("li", { class: "step s-none" }, h("span", { class: "bar" }), h("span", { class: "lbl" }, "Crew"), h("span", { class: "sub" }, "No workers yet. Ask Core to plan a ticket."))]));
   } else {
-    const was = stepStates.get(s.id) || {};
-    const now = {};
-    pipe.replaceChildren(...pipeline(s).map((st) => {
-      now[st.label] = st.state;
-      const done = rendered && was[st.label] && was[st.label] !== "ok" && st.state === "ok";
-      const li = h("li", { class: "step s-" + st.state + (st.now ? " current" : "") + (st.mine ? " mine" : "") + (done ? " just-done" : ""), "aria-current": st.now ? "step" : null },
-        h("span", { class: "bar" }),
-        h("span", { class: "lbl" }, st.label + (st.now ? " · now" : "")),
-        st.holder ? h("span", { class: "who" }, av(st.holder, st.holder.cls), h("span", {}, st.holder.name)) : null,
-        h("span", { class: "sub" }, st.sub));
-      return li;
-    }));
-    stepStates.set(s.id, now);
+    drawFlow(s);
   }
 
   const acts = [];
@@ -1754,7 +1895,7 @@ function fillDrawer() {
   $("d-tiles").hidden = !!s.resident;
   if (s.resident) $("d-meta").append(h("span", {}, fmtTok(tok) + " tokens"), h("span", {}, workers.filter((x) => x.status !== "exited").length + " agents running"));
   else {
-    tiles.push([s.pr ? (s.pr.provider === "gitlab" ? "MR " : "PR ") + prLabel(s.pr) : "Pull request", s.pr ? (s.pr.state === "open" ? "CI " + s.pr.ci : s.pr.state) : "Not open"]);
+    tiles.push([s.pr ? (s.pr.provider === "gitlab" ? "MR " : "PR ") + prLabel(s.pr) : "Pull request", s.pr ? (s.pr.state !== "open" ? s.pr.state : s.pr.ci === "none" ? "No CI" : "CI " + s.pr.ci) : "Not open"]);
     tiles.push(["Sent back", back + "×"]);
   }
   $("d-tiles").replaceChildren(...tiles.map(([k, v]) => h("div", { class: "stat" }, h("span", { class: "meta" }, k), h("b", {}, v))));
@@ -2681,18 +2822,19 @@ async function openUsage() {
     h("div", { class: "pr-top" }, h("h1", {}, "Usage"),
       h("div", { class: "seg-group", role: "group", "aria-label": "Period" }, seg(7), seg(30), seg(90))),
     h("p", { class: "meta u-note" }, "Cost is what the same tokens would cost at Anthropic's API prices. On a Claude subscription you pay your plan instead, so read it as how much work the crew did."
-      + (r.unpriced ? " " + r.unpriced + " messages came from models without a known price and count as $0." : "")),
+      + (r.unpriced ? " " + r.unpriced + " messages came from models without a known price and count as $0." : "") + (r.estimated ? " Some older work kept only its token counts, so its cost is an estimate." : "")),
     h("div", { class: "u-tiles" },
       tile("Cost at API prices", fmtUSD(r.costUsd), r.from + " to " + r.to),
       tile("Tokens", fmtTok(r.tokens)),
       tile("Messages", r.messages.toLocaleString()),
-      tile("Agents", String(r.agents), r.byMission.length ? r.byMission.length + " missions" : null)),
+      tile("Agents", String(r.agents), r.byMission.length ? plural(r.byMission.length, "mission") : null)),
     h("section", { class: "set-sec u-sec" }, h("header", {}, h("h2", {}, byCost ? "Cost per day" : "Tokens per day")), h("div", { class: "u-chart-wrap" }, chart, axis)),
+    h("div", { class: "u-tables" },
     table("By project", r.byProject, [{ label: "Project", get: (g) => g.label }, shareCol, tokCol, costCol]),
     table("By mission", r.byMission, [{ label: "Mission", get: (g) => h("span", { class: "mono" }, g.label) }, { label: "Project", get: (g) => g.project || "" }, shareCol, tokCol, costCol]),
     table("By agent", r.byAgent, [{ label: "Agent", get: (g) => g.label }, { label: "Role", get: (g) => g.role }, { label: "Mission", get: (g) => g.mission ? h("span", { class: "mono" }, g.mission) : "" }, tokCol, costCol]),
     table("By model", r.byModel, [{ label: "Model", get: (g) => h("span", { class: "mono" }, g.label) }, shareCol, tokCol, costCol]),
-    table("By role", r.byRole, [{ label: "Role", get: (g) => g.label }, shareCol, tokCol, costCol]),
+    table("By role", r.byRole, [{ label: "Role", get: (g) => g.label }, shareCol, tokCol, costCol])),
     r.messages ? null : h("p", { class: "meta" }, "No usage in this period yet. It appears here as agents finish their turns.")));
 }
 
@@ -3437,12 +3579,13 @@ function renderSettings(savedNote) {
         flash(say("desktop", "Desktop") + " · " + say("ntfy", "Instant phone alert"), r.desktop !== "sent" && r.ntfy !== "sent");
       }) }, "Send a test")));
 
-  const translucent = h("input", { id: "s-glass", type: "checkbox" });
-  translucent.checked = store.get("orbyte.translucent", "on") !== "off";
-  translucent.addEventListener("change", () => {
-    store.set("orbyte.translucent", translucent.checked ? "on" : "off");
-    document.documentElement.classList.toggle("glass", translucent.checked && desktopApp() && !window.orbyteTitleBar);
-  });
+  // How much fits on the screen, on every system.
+  const density = h("div", { class: "seg-group", role: "group", "aria-label": "Density", id: "s-density" }, ...[["", "Comfortable"], ["compact", "Compact"]].map(([v, label]) =>
+    h("button", { type: "button", class: "seg", "aria-pressed": String(store.get("orbyte.density", "") === v), onclick: (e) => {
+      store.set("orbyte.density", v);
+      document.documentElement.classList.toggle("compact", v === "compact");
+      for (const b of e.currentTarget.parentElement.children) b.setAttribute("aria-pressed", String(b === e.currentTarget));
+    } }, label)));
   const motionBox = h("input", { id: "s-motion", type: "checkbox" });
   motionBox.checked = store.get("orbyte.motion", "on") !== "off";
   motionBox.addEventListener("change", () => {
@@ -3469,7 +3612,7 @@ function renderSettings(savedNote) {
     h("header", {}, h("h2", { id: "s-look-h" }, "Appearance"), h("span", { class: "meta" }, "Saved in this window, applied at once.")),
     h("div", { class: "set-row theme-row" }, h("div", { class: "lbl" }, h("span", {}, "Theme"), h("span", { class: "meta" }, "Orbyte follows your system's light or dark until you pick one.")), themeSel),
     row("s-motion", "Animations", "Cards glide between columns, open into their mission, steps fill as they finish, and a merged PR gets a little confetti. Off when your system asks for less motion.", motionBox, null, true),
-    desktopApp() && !window.orbyteTitleBar ? row("s-glass", "Translucent window", "The sidebar shows the desktop through macOS's frosted material.", translucent, null, true) : null);
+    row("s-density", "Density", "Compact fits more agents, cards and conversation on the screen.", density, null, true));
 
   const status = h("span", { class: "meta" }, savedNote || "All changes saved");
   const saveBtn = h("button", { class: "btn btn-p", type: "button", disabled: true }, "Save changes");
@@ -3721,8 +3864,8 @@ async function restartDaemon() {
 // that each sit on a light or dark base (their colours are in app.css): the
 // base is what the rest of the page, and the desktop window, go by.
 const THEMES = [
-  { id: "dark", name: "Orbyte Dark", base: "dark", bg: "#0B0E14", surf: "#11151D", tx: "#E7EAF0", acc: "#6D5BEF", brand: "#A99EFF", ok: "#3DDC97" },
-  { id: "light", name: "Orbyte Light", base: "light", bg: "#F6F7F9", surf: "#FFFFFF", tx: "#10131A", acc: "#6D5BEF", brand: "#5B49E0", ok: "#0B7A50" },
+  { id: "dark", name: "Orbyte Dark", base: "dark", bg: "#121213", surf: "#242427", tx: "#F1F0EC", acc: "#ECEAE4", brand: "#ECEAE4", ok: "#7CC79A" },
+  { id: "light", name: "Orbyte Light", base: "light", bg: "#F5F5F3", surf: "#FFFFFF", tx: "#18181A", acc: "#1D1D20", brand: "#1D1D20", ok: "#1E7145" },
   ...[{"id": "graphite", "name": "Graphite", "base": "dark", "bg": "#0E0F11", "surf": "#16181B", "tx": "#E8E9EB", "acc": "#2563EB", "brand": "#8AB4F8", "ok": "#3DDC97"}, {"id": "midnight", "name": "Midnight", "base": "dark", "bg": "#0A1020", "surf": "#0F172E", "tx": "#E6EDF7", "acc": "#0F766E", "brand": "#5EEAD4", "ok": "#34D399"}, {"id": "nord", "name": "Nord", "base": "dark", "bg": "#2E3440", "surf": "#3B4252", "tx": "#ECEFF4", "acc": "#4C6A92", "brand": "#88C0D0", "ok": "#A3BE8C"}, {"id": "dracula", "name": "Dracula", "base": "dark", "bg": "#282A36", "surf": "#2F3241", "tx": "#F8F8F2", "acc": "#7A4FD0", "brand": "#BD93F9", "ok": "#50FA7B"}, {"id": "mocha", "name": "Catppuccin Mocha", "base": "dark", "bg": "#1E1E2E", "surf": "#24243A", "tx": "#CDD6F4", "acc": "#7646D6", "brand": "#CBA6F7", "ok": "#A6E3A1"}, {"id": "solarized-dark", "name": "Solarized Dark", "base": "dark", "bg": "#002B36", "surf": "#073642", "tx": "#EEE8D5", "acc": "#1F6FA8", "brand": "#8F93DC", "ok": "#A4BA1C"}, {"id": "paper", "name": "Paper", "base": "light", "bg": "#F7F4EE", "surf": "#FFFDF9", "tx": "#1F1B16", "acc": "#A94E17", "brand": "#A94E17", "ok": "#0B7A50"}, {"id": "solarized-light", "name": "Solarized Light", "base": "light", "bg": "#FDF6E3", "surf": "#FFFBEF", "tx": "#073642", "acc": "#1F6FA8", "brand": "#5458B0", "ok": "#5E6E00"}, {"id": "latte", "name": "Catppuccin Latte", "base": "light", "bg": "#EFF1F5", "surf": "#FFFFFF", "tx": "#4C4F69", "acc": "#7A2FE0", "brand": "#7A2FE0", "ok": "#2F7A1F"}],
 ];
 function themeOf(id) { return THEMES.find((x) => x.id === id) || THEMES[0]; }

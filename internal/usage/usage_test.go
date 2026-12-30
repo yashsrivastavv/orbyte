@@ -5,6 +5,8 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/yashsrivastavv/orbyte/internal/domain"
 )
 
 const transcript = `{"type":"user","message":{"role":"user","content":"fix it"}}
@@ -110,5 +112,26 @@ func TestParseCodexRollout(t *testing.T) {
 	}
 	if len(u.Models) != 1 || u.Models[0] != "gpt-6.2-sol" || u.ByModel["gpt-6.2-sol"].Tokens != 3120 {
 		t.Fatalf("models %+v %+v", u.Models, u.ByModel)
+	}
+}
+
+func TestComplete(t *testing.T) {
+	near := func(a, b float64) bool { return a-b < 1e-3 && b-a < 1e-3 }
+	// Read before daily figures were kept: one day, the model's price.
+	old := domain.Usage{Input: 1000, Output: 10_000, CacheRead: 6_000_000, Messages: 10, Models: []string{"claude-sonnet-5-5"}}
+	want, _ := Cost("claude-sonnet-5-5", 1000, 10_000, 0, 6_000_000)
+	u, est := Complete(old, "2026-12-14")
+	if !est || !near(u.CostUSD, want) || !near(u.Days["2026-12-14"].CostUSD, want) || u.Days["2026-12-14"].Tokens != 6_011_000 {
+		t.Errorf("%v %+v, want %v", est, u, want)
+	}
+	// Recorded while the model had no price.
+	was := domain.Usage{Output: 1_000_000, Messages: 2, Unpriced: 2, Models: []string{"claude-opus-5-6"},
+		Days: map[string]domain.Spend{"a": {Tokens: 250_000, Messages: 1}, "b": {Tokens: 750_000, Messages: 1}}, ByModel: map[string]domain.Spend{"claude-opus-5-6": {Tokens: 1_000_000, Messages: 2}}}
+	u, est = Complete(was, "x")
+	if !est || !near(u.CostUSD, 20) || !near(u.Days["b"].CostUSD, 15) || u.Unpriced != 0 || was.Days["b"].CostUSD != 0 {
+		t.Errorf("%v %+v (input %+v)", est, u, was)
+	}
+	if u, est = Complete(domain.Usage{Output: 5, Messages: 1, Unpriced: 1, Models: []string{"gpt-9"}}, "d"); est || u.CostUSD != 0 || u.Unpriced != 1 {
+		t.Errorf("%v %+v", est, u)
 	}
 }
