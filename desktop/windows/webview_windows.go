@@ -202,7 +202,7 @@ func (a *app) createBoard() error {
 	if a.boardReady == 0 {
 		big, _, _ := pLoadImage.Call(inst, 1, 1, 0, 0, 0x40) // the default size for a window's big icon
 		cursor, _, _ := pLoadCursor.Call(0, 32512)
-		brush, _, _ := pCreateBrush.Call(0x00201E1E) // the board's dark background, until the page is drawn
+		brush, _, _ := pCreateBrush.Call(0x00171213) // the board's dark background, until the page is drawn
 		wc := wndClass{WndProc: syscall.NewCallback(boardProc), Instance: syscall.Handle(inst), ClassName: u16(boardClass),
 			Icon: syscall.Handle(big), IconSm: a.icon, Cursor: syscall.Handle(cursor), Background: syscall.Handle(brush)}
 		wc.Size = uint32(unsafe.Sizeof(wc))
@@ -387,8 +387,8 @@ func (a *app) loadBoard() {
 }
 
 const waitingPage = `<!doctype html><meta charset="utf-8"><title>Orbyte</title><style>
-body{margin:0;height:100vh;display:grid;place-items:center;background:#1E1E20;color:#F1F0EC;font:15px/1.6 "Segoe UI Variable Text","Segoe UI",sans-serif;text-align:center}
-h1{font-size:22px;font-weight:600;margin:0 0 8px}p{margin:0;color:#A3A19B;max-width:420px}</style>
+body{margin:0;height:100vh;display:grid;place-items:center;background:#131217;color:#F1F0EC;font:15px/1.6 "Segoe UI Variable Text","Segoe UI",sans-serif;text-align:center}
+h1{font-size:22px;font-weight:600;margin:0 0 8px}p{margin:0;color:#94919C;max-width:420px}</style>
 <div><h1>Connecting to Orbyte…</h1><p>Orbyte is not answering yet. This page opens by itself as soon as it does. If it does not, choose Quit Orbyte from its icon next to the clock, then open Orbyte again.</p></div>`
 
 // notAnswering shows our own page where a browser would show its error, and
