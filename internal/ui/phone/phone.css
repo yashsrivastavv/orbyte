@@ -4,17 +4,17 @@
 @font-face { font-family: "Geist Mono"; font-weight: 400; font-display: swap; src: url(/fonts/geist-mono-latin-400-normal.woff2) format("woff2"); }
 
 :root, [data-theme="dark"] {
-  --bg: #121213; --side: #0D0D0E; --surf: #19191B; --raised: #242427; --line: #29292C; --line2: #3B3B40;
-  --tx: #F1F0EC; --tx2: #C0BEB8; --mu: #918F89;
+  --bg: #1E1E20; --side: #19191B; --surf: #27272A; --raised: #323236; --line: #37373B; --line2: #4C4C52;
+  --tx: #F1F0EC; --tx2: #C9C7C1; --mu: #A3A19B;
   --acct: #F5B95C; --accf: #ECEAE4; --accf-h: #FFFFFF; --onacc: #161617; --link: #92BDF5; --accs: rgba(245, 185, 92, .11); --accb: rgba(245, 185, 92, .32);
-  --brand: #F5B95C; --hl: rgba(255, 255, 255, .035);
-  --core: #C0BEB8; --cores: rgba(255, 255, 255, .09);
+  --brand: #F5B95C; --hl: rgba(255, 255, 255, .045);
+  --core: #C9C7C1; --cores: rgba(255, 255, 255, .09);
   --dev: #7DB2F2; --devs: rgba(125, 178, 242, .13);
   --qa: #F5B95C; --qas: rgba(245, 185, 92, .12);
   --rev: #7CC8BC; --revs: rgba(124, 200, 188, .12);
   --ok: #7CC79A; --oks: rgba(124, 199, 154, .12);
   --bad: #F2837A; --bads: rgba(242, 131, 122, .12);
-  --term: #0D0D0E; --sh: none; --focus: #F1F0EC; --scrim: rgba(0, 0, 0, .62); --glass: rgba(18, 18, 19, .88);
+  --term: #19191B; --sh: none; --focus: #F1F0EC; --scrim: rgba(0, 0, 0, .62); --glass: rgba(30, 30, 32, .88);
   color-scheme: dark;
 }
 [data-theme="light"] {
