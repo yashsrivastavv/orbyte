@@ -193,7 +193,7 @@ function showFile(R, path) {
   if (!e) return;
   setFold(R, e, false);
   e.card.scrollIntoView({ block: "start" });
-  const first = e.card.querySelector(".ln[tabindex='0']") || e.card.querySelector(".rv-fold");
+  const first = e.card.querySelector(".rv-ln[tabindex='0']") || e.card.querySelector(".rv-fold");
   if (first) first.focus({ preventScroll: true });
 }
 
@@ -286,11 +286,11 @@ function drawLines(R, e) {
     }
     for (const l of ls) {
       const side = l.k === "-" ? "old" : "new", no = l.k === "-" ? l.o : l.n;
-      const btn = h("button", { class: "ln", type: "button", tabindex: firstBtn ? "0" : "-1", "data-side": side, "data-no": String(no), "aria-label": "Comment on " + (side === "old" ? "removed " : "") + "line " + no }, String(no));
+      const btn = h("button", { class: "rv-ln", type: "button", tabindex: firstBtn ? "0" : "-1", "data-side": side, "data-no": String(no), "aria-label": "Comment on " + (side === "old" ? "removed " : "") + "line " + no }, String(no));
       firstBtn = false;
       const w = marks.get(l);
       const text = w ? [l.t.slice(0, w[0]), h("mark", {}, l.t.slice(w[0], l.t.length - w[1])), l.t.slice(l.t.length - w[1])] : l.t || " ";
-      const row = h("div", { class: "rv-l" + (l.k === "+" ? " add" : l.k === "-" ? " del" : "") }, btn, h("span", { class: "sg", "aria-hidden": "true" }, l.k === "-" ? "−" : l.k), h("span", { class: "tx" }, text));
+      const row = h("div", { class: "rv-l" + (l.k === "+" ? " add" : l.k === "-" ? " del" : "") }, btn, h("span", { class: "rv-sg", "aria-hidden": "true" }, l.k === "-" ? "−" : l.k), h("span", { class: "rv-tx" }, text));
       row.line = l;
       e.rows.set((side === "old" ? "o" : "n") + no, row);
       code.append(row);
@@ -349,7 +349,7 @@ function editComment(R, e, c, card) {
   const marked = [];
   if (c.line && e.rows) for (let n = c.from || c.line; n <= c.line; n++) { const r = e.rows.get((c.side === "old" ? "o" : "n") + n); if (r) { r.classList.add("on"); marked.push(r); } }
   const done = () => { for (const r of marked) r.classList.remove("on"); box.remove(); R.edit = null; };
-  const close = () => { done(); if (!isNew && card) card.hidden = false; const b = marked.length && marked[marked.length - 1].querySelector(".ln"); if (b) b.focus({ preventScroll: true }); };
+  const close = () => { done(); if (!isNew && card) card.hidden = false; const b = marked.length && marked[marked.length - 1].querySelector(".rv-ln"); if (b) b.focus({ preventScroll: true }); };
   const save = () => {
     const text = ta.value.trim();
     if (!text) { ta.focus(); return; }
@@ -360,7 +360,7 @@ function editComment(R, e, c, card) {
     box.after(made);
     if (card) card.remove();
     done(); rvSave(R); rvTally(R);
-    if (at) { const b = at.querySelector && at.querySelector(".ln"); if (b) b.focus({ preventScroll: true }); }
+    if (at) { const b = at.querySelector && at.querySelector(".rv-ln"); if (b) b.focus({ preventScroll: true }); }
   };
   const box = h("div", { class: "rv-c rv-edit" }, ta, h("div", { class: "rv-cacts" },
     h("span", { class: "meta" }, c.line ? (c.from && c.from < c.line ? "Lines " + c.from + " to " + c.line : (c.side === "old" ? "Removed line " : "Line ") + c.line + " · Shift-click another line for a range") : "The whole file"), h("span", { class: "grow" }),
@@ -380,7 +380,7 @@ function editComment(R, e, c, card) {
 // Clicking a line (its number, or the + beside it) comments on it. Shift
 // and click takes the lines in between too.
 $("modal").addEventListener("click", (ev) => {
-  const btn = ev.target.closest && ev.target.closest(".rv-l .ln");
+  const btn = ev.target.closest && ev.target.closest(".rv-l .rv-ln");
   const R = review;
   if (!btn || !R) return;
   const card = btn.closest(".rv-card"), e = [...R.files.values()].find((x) => x.card === card);
@@ -397,12 +397,12 @@ $("modal").addEventListener("click", (ev) => {
 });
 // Up and down move along a file's lines; Tab leaves them.
 $("modal").addEventListener("keydown", (ev) => {
-  const btn = ev.target.closest && ev.target.closest(".rv-l .ln");
+  const btn = ev.target.closest && ev.target.closest(".rv-l .rv-ln");
   if (!btn || (ev.key !== "ArrowDown" && ev.key !== "ArrowUp")) return;
   let row = btn.closest(".rv-l");
   do { row = ev.key === "ArrowDown" ? row.nextElementSibling : row.previousElementSibling; } while (row && !row.classList.contains("rv-l"));
   if (!row) return;
   ev.preventDefault();
-  const to = row.querySelector(".ln");
+  const to = row.querySelector(".rv-ln");
   btn.tabIndex = -1; to.tabIndex = 0; to.focus();
 });
