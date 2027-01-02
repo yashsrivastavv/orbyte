@@ -73,6 +73,10 @@ const (
 	ActivityWaiting  Activity = "waiting_input"
 	ActivityBlocked  Activity = "blocked"
 	ActivityExited   Activity = "exited"
+	// ActivityPaused: a usage limit (or the service) stopped the agent in the
+	// middle of its task; Paused says until when. Nothing is typed into it
+	// until then, and it counts as neither idle nor finished.
+	ActivityPaused Activity = "paused"
 )
 
 // NeedsInput reports whether a human has to act before the agent can continue.
@@ -176,8 +180,22 @@ type Session struct {
 	SignOff *SignOff `json:"signOff,omitempty"`
 	// PastSignOff is the sign-off an agent went back to work on before you
 	// answered: a review you have open can still be finished.
-	PastSignOff  *SignOff `json:"pastSignOff,omitempty"`
-	ApprovedHead string   `json:"approvedHead,omitempty"`
+	PastSignOff *SignOff `json:"pastSignOff,omitempty"`
+	// Asked is what you last asked to change, kept until you approve, so the
+	// next review can show it and what changed since.
+	Asked *AskedChanges `json:"asked,omitempty"`
+	// Paused: why the agent stopped in the middle of its task and when it
+	// carries on (with ActivityPaused).
+	Paused *Pause `json:"paused,omitempty"`
+	// CutOff: the agent was in the middle of a step when its terminal closed.
+	CutOff bool `json:"cutOff,omitempty"`
+	// Resuming: Orbyte reopened the agent to carry on with its task and it
+	// has not started yet.
+	Resuming bool `json:"resuming,omitempty"`
+	// Carried counts how many times in a row Orbyte carried the agent on
+	// without it finishing a turn since.
+	Carried      int    `json:"carried,omitempty"`
+	ApprovedHead string `json:"approvedHead,omitempty"`
 	// PR is the pull/merge request opened from this session's branch.
 	PR *PullRequest `json:"pr,omitempty"`
 	// LastNudge is the signature of the last CI failure sent to the agent.
@@ -221,6 +239,61 @@ type Session struct {
 	UpdatedAt time.Time `json:"updatedAt"`
 }
 
+// LineComment is your comment on a line (or lines From to Line) of an
+// agent's changes. Side is "old" for a line the change removes.
+type LineComment struct {
+	Path string `json:"path"`
+	Side string `json:"side,omitempty"`
+	From int    `json:"from,omitempty"`
+	Line int    `json:"line,omitempty"` // 0: the file as a whole
+	Code string `json:"code,omitempty"`
+	Text string `json:"text"`
+}
+
+// Where is the comment's place, as an editor writes it: path:12 or path:8-12.
+func (c LineComment) Where() string {
+	switch {
+	case c.Line <= 0:
+		return c.Path
+	case c.From > 0 && c.From < c.Line:
+		return fmt.Sprintf("%s:%d-%d", c.Path, c.From, c.Line)
+	}
+	return fmt.Sprintf("%s:%d", c.Path, c.Line)
+}
+
+// AskedChanges is one "ask for changes": the commit you looked at, your note
+// and your comments on lines.
+type AskedChanges struct {
+	Head     string        `json:"head"`
+	Note     string        `json:"note,omitempty"`
+	Comments []LineComment `json:"comments,omitempty"`
+	At       time.Time     `json:"at"`
+}
+
+// Kinds of pause.
+const (
+	PauseLimit   = "limit"   // the plan's usage limit
+	PauseService = "service" // the service was overloaded or had an error
+)
+
+// Pause is why an agent stopped in the middle of its task.
+type Pause struct {
+	Kind string `json:"kind"`
+	// Text is what the agent's CLI said.
+	Text string    `json:"text,omitempty"`
+	At   time.Time `json:"at"`
+	// Until is when it can carry on. Guess: the CLI did not say, so Orbyte
+	// tries then.
+	Until time.Time `json:"until"`
+	Guess bool      `json:"guess,omitempty"`
+	// Itself: Claude Code waits and carries on by itself.
+	Itself bool `json:"itself,omitempty"`
+	// Held: it stays stopped until you carry it on.
+	Held bool `json:"held,omitempty"`
+	// GaveUp: it stopped again each time Orbyte carried it on.
+	GaveUp bool `json:"gaveUp,omitempty"`
+}
+
 // Status is the display status. It is computed on read and never stored.
 type Status string
 
@@ -240,6 +313,8 @@ const (
 	// StatusSignOff: the Dev is done; its changes wait for your approval
 	// before QA or Review.
 	StatusSignOff Status = "sign_off"
+	// StatusPaused: stopped by a usage limit, carries on when it resets.
+	StatusPaused Status = "paused"
 )
 
 // Status derives the display status from durable facts.
@@ -294,6 +369,8 @@ func (s Session) Status() Status {
 		return StatusNeedsInput
 	case s.Activity == ActivityActive:
 		return StatusWorking
+	case s.Activity == ActivityPaused, s.Activity == ActivityExited && s.CutOff && s.Paused != nil:
+		return StatusPaused // (a restart closed it: it is opened again when the limit resets)
 	case s.SignOff != nil:
 		return StatusSignOff
 	case s.PR != nil && s.PR.State == PROpen && s.PR.Conflict:
@@ -492,4 +569,12 @@ func (so SignOff) Line(files int) string {
 	}
 	fmt.Fprintf(&b, ", +%d −%d", so.Added, so.Deleted)
 	return b.String()
+}
+
+// Clip shortens s to at most n characters.
+func Clip(s string, n int) string {
+	if r := []rune(s); len(r) > n {
+		return string(r[:n]) + "…"
+	}
+	return s
 }

@@ -39,6 +39,20 @@ func (m Manager) ApplyHook(ctx context.Context, id domain.SessionID, a domain.Ac
 			return nil
 		}
 		now := m.now()
+		if s.Activity == domain.ActivityPaused && a != domain.ActivityActive && a != domain.ActivityExited && !(a == domain.ActivityBlocked) {
+			// "Idle" and "waiting" notices also come while it waits for its
+			// usage limit: it is still paused.
+			return nil
+		}
+		if a == domain.ActivityExited && (s.Activity == domain.ActivityActive || s.Activity == domain.ActivityPaused || s.Activity == domain.ActivityBlocked) {
+			s.CutOff = true // it had not finished
+		}
+		if a == domain.ActivityActive {
+			s.CutOff, s.Resuming, s.Paused = false, false, nil
+		}
+		if a.NeedsInput() {
+			s.Paused = nil // it got far enough to ask for something
+		}
 		if s.Asking != nil {
 			// Claude's hooks report: the startup menu is behind us.
 			if s.Attention == askingText(s.Asking) {
@@ -53,6 +67,7 @@ func (m Manager) ApplyHook(ctx context.Context, id domain.SessionID, a domain.Ac
 		}
 		if s.Activity == domain.ActivityActive && a == domain.ActivityIdle {
 			s.Turns++
+			s.Carried = 0
 			s.AddEvent("turn", "", "Finished its turn")
 		}
 		if s.Activity == domain.ActivityBlocked && a == domain.ActivityWaiting && s.Attention != "" {
@@ -130,6 +145,7 @@ func (m Manager) ApplyProbe(ctx context.Context, id domain.SessionID, r ProbeRes
 				if s.Turns == 0 {
 					s.Activity = domain.ActivityStarting
 				}
+				s.CutOff = false
 				s.ActivityAt, s.UpdatedAt = now, now
 			}
 		case ProbeFailed:
@@ -138,6 +154,7 @@ func (m Manager) ApplyProbe(ctx context.Context, id domain.SessionID, r ProbeRes
 			s.ProbeFailures = 0
 			if s.Activity != domain.ActivityExited {
 				now := m.now()
+				s.CutOff = s.CutOff || s.Resuming || s.Activity == domain.ActivityActive || s.Activity == domain.ActivityPaused || s.Activity == domain.ActivityBlocked
 				s.Activity, s.ActivityAt, s.UpdatedAt = domain.ActivityExited, now, now
 			}
 		}
@@ -399,4 +416,52 @@ func askingText(a *domain.Asking) string {
 		return ""
 	}
 	return "Claude Code asks: " + a.Question
+}
+
+// Pause records that a usage limit (or an error of the service) stopped the
+// agent in the middle of its task. Learning more about the same pause (its
+// reset time, that Claude Code carries on by itself) updates it.
+func (m Manager) Pause(ctx context.Context, id domain.SessionID, p domain.Pause) (domain.Session, error) {
+	return m.Store.Update(ctx, id, func(s *domain.Session) error {
+		if s.Terminated || s.Activity == domain.ActivityExited {
+			return nil
+		}
+		now := m.now()
+		if p.At.IsZero() {
+			p.At = now
+		}
+		if old := s.Paused; old != nil && s.Activity == domain.ActivityPaused {
+			p.At, p.Held, p.GaveUp = old.At, old.Held, old.GaveUp
+			if p.Guess && !old.Guess {
+				p.Until, p.Guess = old.Until, false
+			}
+			if p.Text == "" {
+				p.Text = old.Text
+			}
+			s.Paused, s.UpdatedAt = &p, now
+			return nil
+		}
+		s.Paused, s.Resuming = &p, false
+		s.Activity, s.ActivityAt, s.UpdatedAt, s.Attention = domain.ActivityPaused, now, now, ""
+		why := "Stopped at its usage limit"
+		if p.Kind == domain.PauseService {
+			why = "Stopped: the service had an error"
+		}
+		if p.Text != "" {
+			why += " (" + p.Text + ")"
+		}
+		s.AddEvent("paused", "", why)
+		return nil
+	})
+}
+
+// Quit records that someone closed the agent in its own terminal: nothing
+// carries it on by itself.
+func (m Manager) Quit(ctx context.Context, id domain.SessionID) {
+	_, _ = m.Store.Update(ctx, id, func(s *domain.Session) error {
+		if s.Activity == domain.ActivityExited {
+			s.CutOff, s.Paused = false, nil
+		}
+		return nil
+	})
 }

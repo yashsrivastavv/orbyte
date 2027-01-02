@@ -36,6 +36,16 @@ To save tokens, turn off Settings › Agents › Core follows the crew (`ORBYTE_
 then go to Core along with your next message, shown as one collapsed line above your words. Core does not count
 toward `ORBYTE_MAX_AGENTS`; `ORBYTE_CORE=1` starts it with the daemon.
 
+**Agents carry on by themselves.** When a usage limit stops an agent in the middle of its task, it
+shows as paused until the limit resets, and then goes on. Claude Code mostly does this itself; Orbyte
+steps in for weekly limits, for Codex, when Claude Code's own setting is off, and when it did not go
+on. Errors of the service are tried again after one, three, ten and thirty minutes. An agent that
+stops again and again is left for you. After a restart of the computer (or of Orbyte with its
+agents), those cut off in the middle of a step are opened again with their conversation and told to
+carry on; those that were done stay closed until you write to them. An agent you stopped, or quit in
+its own terminal, is never started again. Each paused agent has **Carry on now** and **Don't carry on
+by itself**; Settings › Workflow › Carry on by themselves (`ORBYTE_AUTO_RESUME=0`) turns it off for all.
+
 **Core remembers.** When Core restarts it resumes its last conversation, so it still knows what you
 asked and decided (`orbyte core start --fresh` starts it with none). Before starting work it checks
 whether an agent already has that ticket, branch or PR: a running one gets your request with

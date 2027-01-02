@@ -71,6 +71,8 @@ type Server struct {
 	stats  statsCache
 	terms  termWatch
 	signed signedOut
+	// resumed is what the pause checks did (see resume.go).
+	resumed resumes
 	// CodeHosts lists enabled code hosts for the UI ("github", "gitlab").
 	CodeHosts []string
 	// Shutdown, when set, stops the daemon (POST /api/v1/shutdown).
@@ -652,6 +654,7 @@ func (s *Server) Handler() http.Handler {
 	s.tokenRoutes(mux)
 	s.chatRoutes(mux)
 	s.signOffRoutes(mux)
+	s.resumeRoutes(mux)
 	s.focusRoutes(mux)
 	s.updateRoutes(mux)
 	s.usageRoutes(mux)
@@ -748,6 +751,11 @@ func (s *Server) Handler() http.Handler {
 				_ = s.Sessions.Lifecycle.SetTranscript(r.Context(), domain.SessionID(req.SessionID), abs)
 			}
 		}
+		if req.Event == "stop-failure" {
+			s.turnFailed(r.Context(), domain.SessionID(req.SessionID), req.Detail)
+			w.WriteHeader(http.StatusNoContent)
+			return
+		}
 		a, attention, ok := claudecode.Interpret(req.Event, req.Detail)
 		if !ok {
 			w.WriteHeader(http.StatusNoContent)
@@ -757,6 +765,9 @@ func (s *Server) Handler() http.Handler {
 		if _, err := s.Sessions.Lifecycle.ApplyHook(r.Context(), id, a, attention); err != nil {
 			writeErr(w, err)
 			return
+		}
+		if req.Event == "session-end" && (req.Detail.Reason == "prompt_input_exit" || req.Detail.Reason == "logout") {
+			s.Sessions.Lifecycle.Quit(r.Context(), id)
 		}
 		if a == domain.ActivityBlocked {
 			// Read the menu once Claude has drawn it, so the buttons match it.
@@ -791,13 +802,23 @@ func (s *Server) Reap(ctx context.Context) {
 		s.Log.Warn("reaper: list", "err", err)
 		return
 	}
+	now := time.Now()
+	s.resumed.mu.Lock()
+	first := !s.resumed.began
+	s.resumed.began = true
+	s.resumed.mu.Unlock()
 	for _, x := range all {
 		s.Sessions.Probe(ctx, x)
 	}
+	if first {
+		s.reopenCutOff(ctx, now, s.lastAlive())
+	}
+	s.markAlive(time.Now())
 	if s.Plans != nil {
 		s.Plans.Advance(ctx)
 	}
 	if all, err := s.Sessions.Store.List(ctx); err == nil {
+		s.checkPaused(ctx, all, time.Now())
 		s.checkSignedOut(ctx, all)
 		s.signOffs(ctx, all)
 		s.reReview(ctx, all)
@@ -822,6 +843,12 @@ func (s *Server) Run(ctx context.Context, addr string) error {
 		return err
 	}
 	srv := &http.Server{Handler: guard(s.Handler()), ReadHeaderTimeout: 5 * time.Second}
+	go func() {
+		if u := s.agentUpdater("claude"); u != nil {
+			v, _ := u.installed(ctx)
+			claudecode.NoStopFailure.Store(newerVersion(claudecode.StopFailureSince, v))
+		}
+	}()
 	go s.updateLoop(ctx)
 	go s.wrapUpLoop(ctx)
 	go s.termLoop(ctx)

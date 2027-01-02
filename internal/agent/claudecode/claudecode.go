@@ -12,6 +12,7 @@ import (
 	"runtime"
 	"slices"
 	"strings"
+	"sync/atomic"
 
 	"github.com/yashsrivastavv/orbyte/internal/domain"
 )
@@ -30,6 +31,9 @@ type LaunchConfig struct {
 	// Continue resumes the worktree's last conversation instead of starting
 	// a new one (used to switch a running agent's model).
 	Continue bool
+	// Say, with Continue, is sent into the conversation once it is open (to
+	// carry on with a task that was cut off).
+	Say string
 	// Resume reopens one earlier conversation by its Claude Code session id
 	// and, with Prompt, sends Prompt into it (used to bring Core back with
 	// what it knew).
@@ -103,7 +107,11 @@ func (a Adapter) LaunchCommand(cfg LaunchConfig) []string {
 		argv = append(argv, "--permission-mode", cfg.Mode)
 	}
 	if cfg.Continue {
-		return append(argv, "--continue")
+		argv = append(argv, "--continue")
+		if strings.TrimSpace(cfg.Say) != "" {
+			argv = append(argv, cfg.Say)
+		}
+		return argv
 	}
 	if cfg.Resume != "" && resumeID.MatchString(cfg.Resume) {
 		argv = append(argv, "--resume", cfg.Resume)
@@ -141,6 +149,9 @@ var hookEvents = []struct {
 	{"PermissionRequest", "permission-request", true},
 	{"Notification", "notification", false},
 	{"Stop", "stop", false},
+	// The turn ended in an error (a usage limit, a sign-in that expired):
+	// Stop does not fire for it.
+	{"StopFailure", "stop-failure", false},
 	{"SessionEnd", "session-end", false},
 }
 
@@ -165,6 +176,14 @@ func hookFor(goos, orbyteBin, event string) hookCmd {
 	return hookCmd{Type: "command", Command: quoted + HookCommandMarker + event}
 }
 
+// NoStopFailure is set when the installed Claude Code is older than its
+// StopFailure hook: a hook name it does not know could make it refuse the
+// settings file. Limits are then found on the agent's screen only.
+var NoStopFailure atomic.Bool
+
+// StopFailureSince is the Claude Code version that has the StopFailure hook.
+const StopFailureSince = "2.1.78"
+
 // InstallHooks merges Orbyte's hooks into <worktree>/.claude/settings.local.json.
 // orbyteBin is the absolute path of the orbyte binary the hooks call.
 func InstallHooks(worktree, orbyteBin string) error {
@@ -185,6 +204,9 @@ func InstallHooks(worktree, orbyteBin string) error {
 		hooks = map[string]any{}
 	}
 	for _, h := range hookEvents {
+		if h.Event == "StopFailure" && NoStopFailure.Load() {
+			continue
+		}
 		var kept []any
 		if list, ok := hooks[h.Event].([]any); ok {
 			for _, entry := range list {
@@ -252,6 +274,12 @@ type HookDetail struct {
 	Message          string `json:"message,omitempty"`
 	ToolName         string `json:"toolName,omitempty"`
 	ToolSummary      string `json:"toolSummary,omitempty"`
+	// Error and Message say why a turn failed (stop-failure): rate_limit,
+	// server_error, authentication_failed, …
+	Error string `json:"error,omitempty"`
+	// Reason says why a session ended (session-end), e.g. prompt_input_exit
+	// when someone quit it in its terminal.
+	Reason string `json:"reason,omitempty"`
 }
 
 // Interpret turns a hook event into an activity fact and, when the agent
@@ -265,6 +293,8 @@ func Interpret(event string, d HookDetail) (domain.Activity, string, bool) {
 		switch d.NotificationType {
 		case "permission_prompt", "elicitation_dialog", "agent_needs_input":
 			return domain.ActivityWaiting, firstNonEmpty(d.Message, "Claude needs your input"), true
+		case "quota_auto_resume_fired":
+			return domain.ActivityActive, "", true // the limit reset and it carries on
 		case "idle_prompt", "auth_success", "agent_completed":
 			return domain.ActivityIdle, "", true
 		case "":

@@ -45,6 +45,9 @@ type File struct {
 	// WrapUp stops a Dev agent and its QA and Review agents once its pull
 	// request is merged, and removes a clean worktree (on unless false).
 	WrapUp *bool `json:"wrapUp,omitempty"`
+	// AutoResume lets agents carry on by themselves after a usage limit
+	// resets, and after a restart of the computer cut them off.
+	AutoResume *bool `json:"autoResume,omitempty"`
 	// UpdateCheck looks for new Orbyte releases (on unless false).
 	UpdateCheck  *bool           `json:"updateCheck,omitempty"`
 	Jira         Jira            `json:"jira,omitempty"`
@@ -118,6 +121,7 @@ var Env = map[string]string{
 	"coreLive":          "ORBYTE_CORE_LIVE",
 	"signOff":           "ORBYTE_SIGN_OFF",
 	"wrapUp":            "ORBYTE_WRAP_UP",
+	"autoResume":        "ORBYTE_AUTO_RESUME",
 	"updateCheck":       "ORBYTE_UPDATE_CHECK",
 	"jira.url":          "ORBYTE_JIRA_URL",
 	"jira.email":        "ORBYTE_JIRA_EMAIL",
@@ -500,6 +504,16 @@ func (st *Store) WrapUp() bool {
 	}
 	f := st.File()
 	return f.WrapUp == nil || *f.WrapUp
+}
+
+// AutoResume reports whether agents carry on by themselves after a usage
+// limit resets or a restart cut them off (on by default).
+func (st *Store) AutoResume() bool {
+	if v, ok := st.env("autoResume"); ok {
+		return !(v == "0" || strings.EqualFold(v, "false"))
+	}
+	f := st.File()
+	return f.AutoResume == nil || *f.AutoResume
 }
 
 // SignOff reports whether a finished Dev's changes wait for your approval

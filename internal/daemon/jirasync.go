@@ -315,7 +315,7 @@ func (s *Server) deliverJira(ctx context.Context, key string, t *ticketSync, cre
 	}
 	sort.Slice(crew, func(i, j int) bool { return crew[i].CreatedAt.After(crew[j].CreatedAt) })
 	x := crew[0]
-	if x.Activity == domain.ActivityExited || x.Activity.NeedsInput() || x.Asking != nil || x.SignOff != nil {
+	if x.Activity == domain.ActivityExited || x.Activity == domain.ActivityPaused || x.Activity.NeedsInput() || x.Asking != nil || x.SignOff != nil {
 		return
 	}
 	text := strings.Join(t.Pending, "\n\n---\n\n")

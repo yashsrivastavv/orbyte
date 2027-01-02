@@ -1003,11 +1003,20 @@ func runHook(cfg config.Config, args []string) error {
 			Message          string         `json:"message"`
 			ToolName         string         `json:"tool_name"`
 			ToolInput        map[string]any `json:"tool_input"`
+			Error            string         `json:"error"`
+			Reason           string         `json:"reason"`
+			LastMessage      string         `json:"last_assistant_message"`
 		}
 		if json.Unmarshal(raw, &payload) == nil {
 			transcript = payload.TranscriptPath
 			detail = claudecode.HookDetail{NotificationType: payload.NotificationType, Message: payload.Message,
 				ToolName: payload.ToolName, ToolSummary: claudecode.SummarizeToolInput(payload.ToolInput)}
+			if args[1] == "stop-failure" {
+				detail.Error, detail.Message = payload.Error, domain.Clip(payload.LastMessage, 600)
+			}
+			if args[1] == "session-end" {
+				detail.Reason = payload.Reason
+			}
 		}
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)

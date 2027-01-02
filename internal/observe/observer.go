@@ -313,7 +313,7 @@ func gitHead(ctx context.Context, dir string) (string, []string, error) {
 
 // free reports whether automation may type into the agent right now.
 func free(s domain.Session) bool {
-	return !s.Terminated && s.Activity != domain.ActivityExited && !s.Activity.NeedsInput()
+	return !s.Terminated && s.Activity != domain.ActivityExited && s.Activity != domain.ActivityPaused && !s.Resuming && !s.Activity.NeedsInput()
 }
 
 // reactConflict tells the agent to rebase, once per head commit.

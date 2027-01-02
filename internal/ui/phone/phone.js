@@ -344,7 +344,7 @@ const STATUS = {
   working: ["Working", "ok"], starting: ["Starting", ""], idle: ["Idle", ""], needs_input: ["Waiting on you", "you"],
   pr_ready: ["Ready to merge", "you"], ci_failed: ["Fixing CI", "bad"], ci_pending: ["CI running", ""],
   merge_conflict: ["Resolving a conflict", "bad"], pr_open: ["PR open", ""], exited: ["Stopped", "bad"], merged: ["Merged", "ok"],
-  sign_off: ["Done, waiting for your sign-off", "you"],
+  sign_off: ["Done, waiting for your sign-off", "you"], paused: ["Paused at its usage limit", ""],
 };
 
 function crewList(crew) {

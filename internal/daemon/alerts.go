@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"net/http"
+	"strings"
 	"sync"
 	"time"
 
@@ -34,6 +35,7 @@ func (f *alertFeed) notes(sessions []domain.Session, plans []domain.Plan, link f
 		f.plans = map[string]domain.PlanStatus{}
 	}
 	var out []notify.Note
+	var paused []domain.Session
 	for _, s := range sessions {
 		st := s.Status()
 		was, known := f.status[s.ID]
@@ -64,10 +66,29 @@ func (f *alertFeed) notes(sessions []domain.Session, plans []domain.Plan, link f
 				Body: fmt.Sprintf("#%d by %s: %s", s.PR.Number, who, why), Tag: "white_check_mark", Link: link("/m/" + string(s.ID))})
 		case st == domain.StatusMerged && was != st && s.PR != nil:
 			out = append(out, notify.Note{Title: "Merged: " + s.PR.Title, Body: fmt.Sprintf("#%d by %s", s.PR.Number, who), Tag: "tada"})
+		case st == domain.StatusPaused && was != st && s.Paused != nil && s.Paused.Kind == domain.PauseLimit:
+			paused = append(paused, s)
 		case st == domain.StatusExited && known && was != st && !s.Terminated:
 			out = append(out, notify.Note{Title: s.Name + " stopped", Body: "Its Claude Code session exited (" + who + "). Open it to restart or take over.",
 				Urgent: true, Tag: "warning", Link: link("/m/" + string(s.ID))})
 		}
+	}
+	// One limit stops the whole crew: one notification for all of them.
+	if len(paused) > 0 {
+		names := make([]string, len(paused))
+		until := paused[0].Paused.Until
+		for i, s := range paused {
+			names[i] = s.Name
+			if s.Paused.Until.Before(until) {
+				until = s.Paused.Until
+			}
+		}
+		n := notify.Note{Title: "Usage limit reached", Tag: "hourglass",
+			Body: fmt.Sprintf("%s paused until %s.", strings.Join(names, ", "), until.Local().Format("Mon 15:04"))}
+		if len(paused) == 1 {
+			n.Link = link("/m/" + string(paused[0].ID))
+		}
+		out = append(out, n)
 	}
 	for _, p := range plans {
 		was, known := f.plans[p.Key]

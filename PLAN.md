@@ -222,7 +222,8 @@ Phase 5 · Launch
 - [ ] Mac app in the release (today releases ship the `orbyte` binary only)
 
 Next (positioning: the SDLC pipeline for Jira + GitLab teams)
-- [ ] Diff viewer in the sign-off with line notes sent back as "ask for changes"
+- [x] Diff viewer in the sign-off with line notes sent back as "ask for changes"
+- [x] Agents carry on after a usage limit resets, or after a restart cut them off
 - [ ] Audit trail of approvals, permissions and hand-offs, exportable
 - [ ] Per-repo pipeline rules (`.orbyte.yml`): required QA/Review, skips
 - [ ] Delivery metrics: ticket-to-merge time, cost per ticket, send-back rate

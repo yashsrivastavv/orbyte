@@ -29,6 +29,18 @@ thread included; start a new comment for new feedback). Agents need `gh` and, fo
 installed and logged in (`glab auth login --hostname gitlab.yourco.com` for self-hosted GitLab).
 If the PR or MR has merge conflicts, the agent is asked to rebase.
 
+## Reviewing changes
+
+**Review changes** on a finished Dev opens its summary and the whole diff: committed or not, new
+files included, and without what a merge brought onto the branch. Click a line's number to comment
+on it; Shift-click another line for a range. **Ask for changes** sends your note and every comment,
+each with its file, line and code, to the Dev. Comments you have not sent are kept on this computer,
+and follow their line if the Dev changes the file meanwhile.
+
+When the Dev is done again, the review shows what you asked for, and **Since you asked** shows only
+what changed after it. A file you ticked as viewed comes back if it changes. **Changes** on a Dev's
+page shows the same diff while it is still working, and lets you comment then too.
+
 ## When a pull request merges
 
 Two minutes after a Dev's PR or MR merges, once the Dev is quiet, Orbyte wraps it up: it stops the

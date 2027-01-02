@@ -87,7 +87,7 @@ func mergedAndQuiet(x domain.Session, now time.Time) bool {
 	if x.Role != domain.RoleDev || x.ReviewOf != "" || x.Resident || x.Terminated || x.Archived || x.PR == nil || x.PR.State != domain.PRMerged {
 		return false
 	}
-	if x.Activity == domain.ActivityActive || x.Activity.NeedsInput() {
+	if x.Activity == domain.ActivityActive || x.Activity == domain.ActivityPaused || x.Activity.NeedsInput() {
 		return false
 	}
 	at := x.UpdatedAt

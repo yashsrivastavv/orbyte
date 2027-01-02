@@ -522,6 +522,10 @@ func (m Manager) advance(ctx context.Context, key string) error {
 	return err
 }
 
+// cutOffGrace is how long a cut-off agent's task is not called failed: after
+// a restart Orbyte opens the agent again and it carries on.
+const cutOffGrace = 2 * time.Minute
+
 // taskState decides whether a running task has finished, from its session.
 // Dev work is done when its PR/MR is green or merged (or, with no code host,
 // when the agent finished a turn). QA and Review are done after their first
@@ -538,6 +542,8 @@ func taskState(t domain.PlanTask, s domain.Session, signOff bool) (domain.TaskSt
 		return domain.TaskRunning, ""
 	case st == domain.StatusPRReady:
 		return domain.TaskDone, ""
+	case s.Resuming:
+		return domain.TaskRunning, ""
 	case t.Role != domain.RoleDev && s.Turns > 0 && s.Activity == domain.ActivityIdle:
 		return domain.TaskDone, ""
 	case t.Role == domain.RoleDev && s.RemoteURL == "" && s.Turns > 0 && s.Activity == domain.ActivityIdle:
@@ -548,6 +554,8 @@ func taskState(t domain.PlanTask, s domain.Session, signOff bool) (domain.TaskSt
 		// You approved its work; the agent closing afterwards loses nothing
 		// (its commits are on the branch, and the PR can still be opened).
 		return domain.TaskDone, s.Name + " closed after you approved its work"
+	case s.Activity == domain.ActivityExited && s.CutOff && (s.Paused != nil || time.Since(s.ActivityAt) < cutOffGrace):
+		return domain.TaskRunning, "" // it is opened again to carry on
 	case s.Activity == domain.ActivityExited:
 		return domain.TaskFailed, s.Name + " exited before finishing (Claude Code closed: it was quit, crashed, or the computer restarted)"
 	}

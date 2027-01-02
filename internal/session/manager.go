@@ -542,11 +542,18 @@ func (m Manager) SendLogged(ctx context.Context, ref, from, text, logged string)
 	if err != nil {
 		return domain.Session{}, err
 	}
-	if s.Terminated || s.Activity == domain.ActivityExited {
+	if s.Terminated {
 		return s, fmt.Errorf("%s is no longer running", s.Name)
 	}
 	if strings.TrimSpace(text) == "" {
 		return s, errors.New("message is empty")
+	}
+	if s.Activity == domain.ActivityExited {
+		// Its terminal closed (it quit, or the computer restarted): open it
+		// again with its conversation, then send.
+		if s, err = m.relaunch(ctx, s, s.Model, true, "", "Opened again for a message (conversation kept)"); err != nil {
+			return s, err
+		}
 	}
 	// It may be at a question Claude Code asks before it runs.
 	look := func() {
@@ -1340,7 +1347,10 @@ func (m Manager) Restart(ctx context.Context, ref string, force bool) (domain.Se
 	if err != nil {
 		return domain.Session{}, err
 	}
-	return m.relaunch(ctx, s, s.Model, force, "Restarted (conversation kept)")
+	if s.Activity == domain.ActivityExited && s.CutOff {
+		return m.Reopen(ctx, s, CarryOnAfterRestart, "Opened again to carry on (conversation kept)")
+	}
+	return m.relaunch(ctx, s, s.Model, force, "", "Restarted (conversation kept)")
 }
 
 func (m Manager) SetModel(ctx context.Context, ref, model string, force bool) (domain.Session, error) {
@@ -1352,10 +1362,10 @@ func (m Manager) SetModel(ctx context.Context, ref, model string, force bool) (d
 	if label == "" || label == "default" {
 		label = "the default model"
 	}
-	return m.relaunch(ctx, s, model, force, "Switched to "+label+" (restarted with its conversation kept)")
+	return m.relaunch(ctx, s, model, force, "", "Switched to "+label+" (restarted with its conversation kept)")
 }
 
-func (m Manager) relaunch(ctx context.Context, s domain.Session, model string, force bool, note string) (domain.Session, error) {
+func (m Manager) relaunch(ctx context.Context, s domain.Session, model string, force bool, say, note string) (domain.Session, error) {
 	model = strings.TrimSpace(model)
 	if model == "default" {
 		model = ""
@@ -1363,11 +1373,14 @@ func (m Manager) relaunch(ctx context.Context, s domain.Session, model string, f
 	if err := claudecode.ValidModel(model); err != nil {
 		return s, err
 	}
-	if s.Terminated || s.Activity == domain.ActivityExited {
-		return s, fmt.Errorf("%s is no longer running", s.Name)
+	if s.Terminated {
+		return s, fmt.Errorf("%s was stopped. Start a new agent instead", s.Name)
 	}
 	if s.Worktree == "" {
 		return s, fmt.Errorf("%s has no working folder", s.Name)
+	}
+	if _, err := os.Stat(s.Worktree); err != nil {
+		return s, fmt.Errorf("%s's working folder is gone (%s), so it cannot be opened again", s.Name, s.Worktree)
 	}
 	if s.Activity == domain.ActivityActive && !force {
 		return s, fmt.Errorf("%w: %s is in the middle of a step; restarting stops that step", ErrBusy, s.Name)
@@ -1382,12 +1395,18 @@ func (m Manager) relaunch(ctx context.Context, s domain.Session, model string, f
 	} else if s.IsCodex() {
 		argv = m.codexLaunch(ctx, s, codex.LaunchConfig{Name: s.Name, Role: s.Role, Model: model, Continue: true})
 	} else {
-		argv = m.Agent.LaunchCommand(claudecode.LaunchConfig{Name: s.Name, Role: s.Role, Model: model, Continue: true, Mode: m.mode(s.Role)})
+		// The hooks of this version of Orbyte, for an agent an older one started.
+		if err := claudecode.InstallHooks(s.Worktree, m.OrbyteBin); err != nil {
+			m.Lifecycle.AddEvent(ctx, s.ID, "warning", "", "Could not refresh its hooks: "+err.Error())
+		}
+		argv = m.Agent.LaunchCommand(claudecode.LaunchConfig{Name: s.Name, Role: s.Role, Model: model, Continue: true, Say: say, Mode: m.mode(s.Role)})
 		m.trust(ctx, s.ID, s.Worktree)
 	}
 	remote := workspace.RemoteURL(ctx, s.RepoPath)
 	if err := m.Runtime.Create(ctx, s.Runtime, s.Worktree, env, argv); err != nil {
-		_, _ = m.Lifecycle.MarkTerminated(ctx, s.ID)
+		if s.Activity != domain.ActivityExited { // (one that had exited can be opened later)
+			_, _ = m.Lifecycle.MarkTerminated(ctx, s.ID)
+		}
 		return s, fmt.Errorf("restart %s: %w", s.Name, err)
 	}
 	if s.RepoPath != "" {
@@ -1399,7 +1418,12 @@ func (m Manager) relaunch(ctx context.Context, s domain.Session, model string, f
 	return m.Store.Update(ctx, s.ID, func(x *domain.Session) error {
 		now := time.Now()
 		x.Model, x.Activity, x.ActivityAt, x.UpdatedAt, x.Attention, x.Menu = model, domain.ActivityStarting, now, now, "", nil
-		x.AddEvent("model", "You", note)
+		x.CutOff, x.Paused, x.Asking, x.Resuming = false, nil, nil, say != ""
+		from := "You"
+		if say != "" {
+			from = "Orbyte"
+		}
+		x.AddEvent("model", from, note)
 		return nil
 	})
 }

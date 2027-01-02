@@ -21,10 +21,15 @@ func TestServesAppWithCSP(t *testing.T) {
 }
 
 func TestNoHTMLInjectionSinks(t *testing.T) {
-	raw, _ := files.ReadFile("static/app.js")
-	for _, sink := range []string{"innerHTML", "outerHTML", "insertAdjacentHTML", "document.write", "eval("} {
-		if strings.Contains(string(raw), sink) {
-			t.Errorf("app.js uses %s; insert daemon data as text only", sink)
+	for _, name := range []string{"app.js", "review.js"} {
+		raw, err := files.ReadFile("static/" + name)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, sink := range []string{"innerHTML", "outerHTML", "insertAdjacentHTML", "document.write", "eval("} {
+			if strings.Contains(string(raw), sink) {
+				t.Errorf("%s uses %s; insert daemon data as text only", name, sink)
+			}
 		}
 	}
 }

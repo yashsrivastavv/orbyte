@@ -78,6 +78,10 @@ func (f *coreFeed) events(sessions []domain.Session, plans []domain.Plan) []stri
 				out = append(out, who+": "+pr+" is green and ready for review or merge.")
 			case domain.StatusMerged:
 				out = append(out, who+": "+pr+" was merged.")
+			case domain.StatusPaused:
+				if s.Paused != nil {
+					out = append(out, who+" stopped at a usage limit or an error of the service; Orbyte carries it on around "+s.Paused.Until.Local().Format("Mon 15:04")+". Do not message it or start another agent for its work.")
+				}
 			case domain.StatusExited:
 				out = append(out, who+" exited.")
 			case domain.StatusPROpen, domain.StatusCIPending:
@@ -169,7 +173,7 @@ func (s *Server) feedCore(ctx context.Context) {
 		return // held for the batch, or for your next message to Core (withCrewUpdates)
 	}
 	core, ok := s.Sessions.ResidentCore(ctx)
-	if !ok || core.Activity.NeedsInput() || core.Activity == domain.ActivityStarting {
+	if !ok || core.Activity.NeedsInput() || core.Activity == domain.ActivityPaused || core.Activity == domain.ActivityStarting {
 		return // keep them until Core can read them
 	}
 	defer session.Typing(core.Runtime)()

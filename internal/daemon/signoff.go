@@ -5,6 +5,8 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
+	"os"
+	"strconv"
 	"strings"
 	"time"
 
@@ -22,7 +24,7 @@ func (s *Server) signOffs(ctx context.Context, all []domain.Session) {
 	}
 	for _, x := range all {
 		if x.Role != domain.RoleDev || x.Terminated || x.Archived || x.Worktree == "" || x.Turns == 0 ||
-			x.Activity != domain.ActivityIdle || x.Asking != nil {
+			x.Activity != domain.ActivityIdle || x.Asking != nil || x.Resuming {
 			continue
 		}
 		if x.PR != nil && x.PR.State != domain.PROpen {
@@ -92,7 +94,9 @@ type SignOffRequest struct {
 	Action string   `json:"action"` // approve | changes
 	Send   []string `json:"send"`   // with approve: qa, review (none: no checks)
 	Head   string   `json:"head"`   // the commit you looked at ("": the one that waits now)
-	Note   string   `json:"note"`   // with changes: what to change; with approve: extra for QA/Review
+	// Comments are your comments on lines of the diff, with changes.
+	Comments []domain.LineComment `json:"comments"`
+	Note     string               `json:"note"` // with changes: what to change; with approve: extra for QA/Review
 }
 
 // SignOffResult says what happened.
@@ -118,6 +122,9 @@ func waitingSignOff(x domain.Session) *domain.SignOff {
 // no longer the ones you looked at.
 func (s *Server) signOffOpen(ctx context.Context, x domain.Session, req SignOffRequest) error {
 	so := waitingSignOff(x)
+	if req.Action == "changes" && len(req.Comments) > 0 {
+		return nil // comments on a diff can be sent at any time
+	}
 	switch {
 	case req.Head == "" && x.SignOff == nil, so == nil:
 		return fmt.Errorf("%w: %s's changes were already answered", errNoSignOff, x.Name)
@@ -149,15 +156,24 @@ func (s *Server) answerSignOff(ctx context.Context, ref string, req SignOffReque
 	switch req.Action {
 	case "changes":
 		note := strings.TrimSpace(req.Note)
-		if note == "" {
-			return SignOffResult{}, errors.New("say what to change")
+		comments, err := cleanComments(req.Comments)
+		if err != nil {
+			return SignOffResult{}, err
 		}
-		msg := "Before this goes to QA or Review, please change the following, then finish your turn as before:\n\n" + note
-		if _, err := s.Sessions.SendLogged(ctx, string(x.ID), "You", msg, "Asked for changes: "+note); err != nil {
+		if note == "" && len(comments) == 0 {
+			return SignOffResult{}, errors.New("say what to change, in a note or on the lines")
+		}
+		head := req.Head
+		if so := waitingSignOff(x); head == "" && so != nil {
+			head = so.Head
+		}
+		msg, logged := askMessage(note, comments, waitingSignOff(x) != nil)
+		if _, err := s.Sessions.SendLogged(ctx, string(x.ID), "You", msg, logged); err != nil {
 			return SignOffResult{}, err
 		}
 		x, _ = s.Sessions.Store.Update(ctx, x.ID, func(cur *domain.Session) error {
 			cur.SignOff, cur.PastSignOff = nil, nil
+			cur.Asked = &domain.AskedChanges{Head: head, Note: note, Comments: comments, At: time.Now()}
 			return nil
 		})
 		return SignOffResult{Session: s.dto(x)}, nil
@@ -181,6 +197,7 @@ func (s *Server) answerSignOff(ctx context.Context, ref string, req SignOffReque
 			// A second click that arrived with the first: one answer counts.
 			return fmt.Errorf("%w (%s)", errNoSignOff, cur.Name)
 		}
+		cur.Asked = nil
 		cur.SignOff, cur.PastSignOff, cur.ApprovedHead, cur.ReviewedHead = nil, nil, head, head
 		what := "Approved by you"
 		if len(roles) > 0 {
@@ -271,7 +288,106 @@ func (s *Server) testNote(from string) notify.Note {
 		Tag: "white_check_mark", Link: s.phoneLink("/")}
 }
 
+const maxComments = 200
+
+// cleanComments checks the comments you wrote on lines.
+func cleanComments(in []domain.LineComment) ([]domain.LineComment, error) {
+	if len(in) > maxComments {
+		return nil, fmt.Errorf("that is %d comments; send at most %d at once", len(in), maxComments)
+	}
+	var out []domain.LineComment
+	for _, c := range in {
+		c.Path, c.Text = strings.TrimSpace(c.Path), strings.TrimSpace(c.Text)
+		if c.Path == "" || c.Text == "" || strings.ContainsAny(c.Path, "\n\r") {
+			return nil, errors.New("a comment needs its file and some words")
+		}
+		c.Text, c.Code = domain.Clip(c.Text, 4000), domain.Clip(strings.TrimRight(c.Code, " \t\r\n"), 1200)
+		out = append(out, c)
+	}
+	return out, nil
+}
+
+// askMessage is what the Dev gets when you ask for changes, and the line its
+// history keeps.
+func askMessage(note string, cs []domain.LineComment, signOff bool) (msg, logged string) {
+	var b strings.Builder
+	if signOff {
+		b.WriteString("Before this goes to QA or Review, please change the following, then finish your turn as before:\n")
+	} else {
+		b.WriteString("I looked at your changes so far. Please take care of the following:\n")
+	}
+	if note != "" {
+		b.WriteString("\n" + note + "\n")
+	}
+	for i, c := range cs {
+		fmt.Fprintf(&b, "\n%d. %s", i+1, c.Where())
+		if c.Side == "old" {
+			b.WriteString(" (in the version before your change: a line you removed)")
+		}
+		b.WriteString("\n")
+		if c.Code != "" {
+			for _, l := range strings.Split(c.Code, "\n") {
+				b.WriteString("   > " + l + "\n")
+			}
+		}
+		b.WriteString("   " + strings.ReplaceAll(c.Text, "\n", "\n   ") + "\n")
+	}
+	if len(cs) > 0 {
+		b.WriteString("\nIn your summary, say for each numbered comment what you changed, or why you left it.")
+	}
+	logged = "Asked for changes"
+	if n := len(cs); n > 0 {
+		files := map[string]bool{}
+		for _, c := range cs {
+			files[c.Path] = true
+		}
+		logged += fmt.Sprintf(" with %d comment%s on %d file%s", n, plural(n), len(files), plural(len(files)))
+	}
+	if note != "" {
+		logged += ": " + note
+	}
+	return strings.TrimRight(b.String(), "\n"), logged
+}
+
+// diffOf is an agent's changes as a diff, in the same scope as its sign-off.
+func (s *Server) diffOf(ctx context.Context, x domain.Session, q map[string][]string) (workspace.Diff, error) {
+	get := func(k string) string {
+		if v := q[k]; len(v) > 0 {
+			return v[0]
+		}
+		return ""
+	}
+	if x.Worktree == "" || x.Resident {
+		return workspace.Diff{}, fmt.Errorf("%s has no changes of its own", x.Name)
+	}
+	if _, err := os.Stat(x.Worktree); err != nil {
+		return workspace.Diff{}, fmt.Errorf("%s's working folder is gone, so its changes can only be seen on its branch or PR", x.Name)
+	}
+	o := workspace.DiffOptions{Target: s.Sessions.TargetBranch(ctx, x), Path: get("path")}
+	if x.PushTo != "" {
+		o.Since = x.BaseCommit
+	}
+	if get("since") == "asked" && x.Asked != nil {
+		o.Since = x.Asked.Head
+	}
+	o.Context, _ = strconv.Atoi(get("context"))
+	return workspace.DiffTo(ctx, x.Worktree, o)
+}
+
 func (s *Server) signOffRoutes(mux *http.ServeMux) {
+	mux.HandleFunc("GET /api/v1/sessions/{ref}/diff", func(w http.ResponseWriter, r *http.Request) {
+		x, err := s.Sessions.Resolve(r.Context(), r.PathValue("ref"))
+		if err != nil {
+			writeErr(w, err)
+			return
+		}
+		d, err := s.diffOf(r.Context(), x, r.URL.Query())
+		if err != nil {
+			writeErr(w, err)
+			return
+		}
+		writeJSON(w, 200, d)
+	})
 	mux.HandleFunc("POST /api/v1/notify/test", func(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, 200, s.Notifier.Test(r.Context(), s.testNote("Orbyte")))
 	})

@@ -88,6 +88,7 @@ const STATUS = {
   pr_open: ["PR open", ""], ci_pending: ["CI running", ""], ci_failed: ["CI failed, sent back to the agent", "bad"],
   pr_ready: ["CI green, ready for review or merge", "good"], merged: ["Merged", "good"],
   merge_conflict: ["Merge conflict, rebase requested", "bad"],
+  paused: ["Paused", ""],
   sign_off: ["Done, waiting for your sign-off", "attn"],
 };
 
@@ -272,11 +273,47 @@ function doing(s) {
   if (s.status === "pr_ready") return { text: "Ready to merge", you: true };
   if (s.status === "ci_failed") return { text: "Fixing CI", bad: true };
   if (s.status === "merge_conflict") return { text: "Resolving a conflict", bad: true };
-  if (s.status === "exited") return { text: "Exited", bad: true };
+  if (s.status === "paused") return { text: pauseText(s) };
+  if (s.status === "exited") return s.cutOff ? { text: "Cut off", bad: true } : { text: "Exited", bad: true };
   if (s.status === "working") return { text: "Working", ok: true };
   if (s.status === "ci_pending") return { text: "CI running", ok: true };
   if (s.status === "starting") return { text: "Starting" };
   return { text: statusLabel(s) };
+}
+
+// A paused agent: stopped by its usage limit (or an error of the service)
+// until a time, then it carries on.
+function pauseClock(at) {
+  const d = new Date(at), days = Math.round((new Date(d).setHours(0, 0, 0, 0) - new Date().setHours(0, 0, 0, 0)) / 864e5);
+  const t = d.toLocaleTimeString([], { hour: "numeric", minute: "2-digit" });
+  return days < 1 ? t : days < 7 ? d.toLocaleDateString([], { weekday: "short" }) + " " + t : d.toLocaleDateString([], { day: "numeric", month: "short" }) + " " + t;
+}
+// "at 3:45 PM" today, "Mon 3:45 PM" another day.
+function pauseAt(at) { const c = pauseClock(at); return /^\d{1,2}[:.]/.test(c) ? "at " + c : c; }
+function pauseText(s) {
+  const p = s.paused;
+  if (!p) return "Paused";
+  const due = new Date(p.until) <= Date.now(), when = pauseAt(p.until);
+  const limit = p.kind === "limit";
+  if (p.held) return limit ? (due ? "Paused: its limit has reset" : "Paused, limit resets " + when) : "Paused after an error";
+  if (p.gaveUp) return limit ? "Hit its limit again and again" : "The service keeps failing";
+  return due ? "Carrying on shortly" : limit ? (p.guess ? "Usage limit reached, tries again " + when : "Usage limit, carries on " + when) : "Service error, tries again " + when;
+}
+// The strip above a paused agent's message box: why, until when, and what
+// you can do about it.
+const pauseKept = { sig: "", el: null };
+function pauseCard(s) {
+  const p = s.paused;
+  const sig = JSON.stringify([s.id, p, pauseText(s)]);
+  if (pauseKept.sig === sig) return pauseKept.el; // unchanged: keep the buttons (and focus) as they are
+  const go = (action, done) => act(async () => { upsertSession(await api("POST", `/api/v1/sessions/${s.id}/resume`, { action })); render(); fillDrawer(); }, done);
+  const waits = p.held || p.gaveUp;
+  pauseKept.sig = sig;
+  return pauseKept.el = h("div", { class: "pause-row", "data-for": s.id }, strokeIcon(STATE_ICONS.clock, 15),
+    h("div", { class: "pause-why" }, h("b", {}, pauseText(s)), p.text ? h("span", { class: "meta", title: p.text }, p.text) : null),
+    waits ? h("button", { class: "btn small", type: "button", onclick: () => go("auto", s.name + " carries on by itself again") }, "Carry on by itself")
+      : h("button", { class: "btn small", type: "button", title: s.name + " stays paused until you carry it on", onclick: () => go("hold", s.name + " waits for you") }, "Don't carry on by itself"),
+    h("button", { class: "btn small" + (waits ? " btn-p" : ""), type: "button", title: "Tell " + s.name + " to go on with its task now", onclick: () => go("now", "Told " + s.name + " to carry on") }, "Carry on now"));
 }
 
 // crewState is an agent's state in a word and an icon, for the crew list:
@@ -303,7 +340,8 @@ function crewState(s) {
     case "pr_ready": return { icon: "merge", label: "Merge", tone: "you" };
     case "ci_failed": return { icon: "fix", label: "CI", tone: "bad" };
     case "merge_conflict": return { icon: "conflict", label: "Conflict", tone: "bad" };
-    case "exited": return { icon: "exited", label: "Exited", tone: "bad" };
+    case "paused": return { icon: "clock", label: s.paused && !s.paused.held && !s.paused.gaveUp ? pauseClock(s.paused.until) : "Paused", tone: "" };
+    case "exited": return { icon: "exited", label: s.cutOff ? "Cut off" : "Exited", tone: "bad" };
     case "working": return { icon: "working", label: "Working", tone: "ok" };
     case "ci_pending": return { icon: "clock", label: "CI", tone: "ok" };
     case "starting": return { icon: "starting", label: "Starting", tone: "" };
@@ -386,7 +424,7 @@ function needItems() {
   for (const p of plans) if (p.status === "proposed") items.push({ kind: "plan", p, at: p.updatedAt || p.createdAt });
   for (const s of visible()) {
     if (s.terminated) continue;
-    if (s.status === "needs_input") items.push({ kind: "agent", s, at: s.activityAt });
+    if (s.status === "needs_input" || (s.status === "paused" && s.paused && s.paused.gaveUp)) items.push({ kind: "agent", s, at: s.activityAt });
     else if (s.status === "sign_off" && s.signOff) items.push({ kind: "signoff", s, at: s.signOff.at });
     else if (s.status === "pr_ready" && s.pr) items.push({ kind: "merge", s, at: s.activityAt });
   }
@@ -926,63 +964,7 @@ function signOffMoved() {
   $("m-ok").disabled = !open;
 }
 
-function signOffDialog(id) {
-  const s = sessions.find((x) => x.id === id);
-  if (!s) return;
-  if (!s.signOff) { flash(s.name + " is working again. You'll be asked when it is done."); return; }
-  const so = s.signOff;
-  const checks = new Set(s.checks || ["qa", "review"]);
-  const box = (role, label) => {
-    const c = h("input", { type: "checkbox", id: "so-" + role });
-    c.checked = checks.has(role);
-    c.addEventListener("change", () => { c.checked ? checks.add(role) : checks.delete(role); ok(); });
-    return h("label", { class: "check", for: "so-" + role }, c, " " + label);
-  };
-  const note = h("textarea", { id: "so-note", placeholder: "Optional for approving: anything QA or Review should look at. Needed for asking for changes: what " + s.name + " should change." });
-  // The file name first, its folder after in grey: long paths stay readable.
-  const files = (so.files || []).map((f) => {
-    const cut = f.path.lastIndexOf("/");
-    return h("li", { title: f.path },
-      h("span", { class: "so-path" }, h("span", { class: "mono so-file" }, f.path.slice(cut + 1)), cut > 0 ? h("span", { class: "mono so-dir" }, f.path.slice(0, cut)) : null),
-      h("span", { class: "so-num" }, f.binary ? "binary" : [h("span", { class: "add" }, "+" + f.added), " ", h("span", { class: "del" }, "−" + f.deleted)]));
-  });
-  const moved = h("div", { class: "so-moved", role: "status", hidden: true });
-  const body = [
-    moved,
-    h("p", { class: "meta" }, (s.mission ? s.mission + " · " : "") + changeLine(so) + (s.pr ? " · " : ""),
-      s.pr ? h("a", { href: s.pr.url, target: "_blank", rel: "noopener" }, prLabel(s.pr) + " on " + (s.pr.provider === "gitlab" ? "GitLab" : "GitHub")) : null),
-    so.dirty ? h("p", { class: "meta bad-tx" }, "Some of these changes are not committed yet.") : null,
-    h("h3", { class: "so-h" }, s.name + "'s summary"),
-    so.summary ? h("div", { class: "so-summary" }, md(so.summary)) : h("p", { class: "meta" }, s.name + " did not write a summary. The commits and files are below."),
-    // Commits and files fold away: the summary is what you read first.
-    h("details", { class: "so-fold" }, h("summary", {}, h("h3", { class: "so-h" }, "Commits · " + ((so.commits || []).length + (so.more || 0)))),
-      h("ul", { class: "so-list" }, (so.commits || []).map((c) => h("li", { class: "mono" }, c)), so.more ? h("li", { class: "meta" }, "and " + so.more + " more") : null,
-        ...(so.merges || []).map((c) => h("li", { class: "mono meta", title: "A merge: what it brought in is not counted as this agent's work" }, c + "  (merge, not counted)")))),
-    h("details", { class: "so-fold", open: files.length <= 6 }, h("summary", {}, h("h3", { class: "so-h" }, "Files · " + files.length)),
-      h("ul", { class: "so-list" }, files)),
-    s.inPlan
-      ? h("p", { class: "meta" }, "Approving lets plan " + s.inPlan + " carry on: its QA and Review tasks start next. Checkers already on this work are asked to look again.")
-      : h("div", { class: "so-checks" }, h("span", { class: "meta" }, "Then send it to"), box("qa", "QA"), box("review", "Review")),
-    field("so-note", "Note", note),
-    h("div", { class: "actions" }, h("button", { class: "btn", type: "button", onclick: () => act(async () => {
-      if (!note.value.trim()) throw new Error("Write what " + s.name + " should change.");
-      await api("POST", `/api/v1/sessions/${s.id}/signoff`, { action: "changes", head: so.head, note: note.value.trim() });
-      closeModal();
-    }, "Sent back to " + s.name) }, "Ask for changes")),
-  ];
-  const ok = () => {
-    const both = checks.has("qa") && checks.has("review");
-    $("m-ok").textContent = s.inPlan ? "Approve" : both ? "Approve, send to QA & Review" : checks.has("qa") ? "Approve, send to QA" : checks.has("review") ? "Approve, send to Review" : "Approve, no checks";
-  };
-  $("modal").classList.add("wide");
-  modal(s.name + " is done: approve its changes?", body, "Approve", async () => {
-    const res = await api("POST", `/api/v1/sessions/${s.id}/signoff`, { action: "approve", head: so.head, send: [...checks], note: note.value.trim() });
-    closeModal();
-    flash(res.plan ? "Approved. Plan " + res.plan + " carries on." : res.started && res.started.length ? "Approved. " + res.started.join(", ") + "." : "Approved.");
-  });
-  ok();
-  signOffShown = { id, head: so.head, el: moved };
-}
+// signOffDialog and the review itself: review.js.
 
 function planDialog(key) {
   const p = plans.find((x) => x.key === key);
@@ -1447,6 +1429,7 @@ function needsOf(s) {
     const permission = s.activity === "blocked" || /permission|wants to use/i.test(why);
     return { why, permission };
   }
+  if (s.status === "paused" && s.paused && s.paused.gaveUp) return { why: pauseText(s) + ". Orbyte stopped carrying it on.", paused: true };
   if (s.status === "sign_off" && s.signOff) return { why: "Done: " + changeLine(s.signOff) + ". Approve before QA and Review.", signoff: true };
   if (s.status === "pr_ready" && s.pr) return { why: prLabel(s.pr) + (s.pr.ci === "passing" ? " passed CI" : " has no CI") + ". Review it and merge when you are happy.", pr: true };
   return null;
@@ -1488,6 +1471,7 @@ function qaVerdict(qa, dev, group) {
 // A step only says what is on record: an agent that quit without reporting
 // is "no result", never green and never "still running".
 const FLOW_ICONS = {
+  paused: [["path", { d: "M9 6v12M15 6v12" }]],
   done: [["path", { d: "M20 6 9 17l-5-5" }]],
   failed: [["path", { d: "M18 6 6 18M6 6l12 12" }]],
   problem: [["path", { d: "M12 6v7M12 17.5h.01" }]],
@@ -1502,10 +1486,14 @@ function lastEvent(x, test) {
   return hit;
 }
 
+// A paused agent in its step: until when.
+function pauseStep(x) { return x.paused && !x.paused.held && !x.paused.gaveUp ? "Paused until " + pauseClock(x.paused.until) : "Paused"; }
+
 // checkStep reads QA or Review: what it reported, or why there is nothing.
 function checkStep(role, x, dev, report, words) {
   const at = report && report.at;
   if (x.status === "needs_input") return { state: "you", text: "Needs your answer" };
+  if (x.status === "paused") return { state: "paused", text: pauseStep(x) };
   if (x.activity === "active" || x.activity === "starting") return { state: "active", text: words.doing, at: x.activityAt };
   if (report && report.bad) {
     // The Dev has worked since: whether it is fixed, nobody has checked.
@@ -1556,13 +1544,14 @@ function workflow(s) {
     let st;
     if (merged) st = { state: "done", text: "Done" };
     else if (dev.status === "needs_input") st = { state: "you", text: "Needs your answer", at: dev.activityAt };
+    else if (dev.status === "paused") st = { state: "paused", text: pauseStep(dev) };
     else if (busy) {
       const turn = lastEvent(dev, (e) => e.kind === "turn");
       const told = lastEvent(dev, (e) => isOrbyte(e.from) && /^(ci|review|conflict)$/.test(e.kind) && (!turn || e.at >= turn.at));
       why = told ? { ci: "fixing the failing CI", review: "answering review comments", conflict: "resolving a merge conflict" }[told.kind] : "";
       st = { state: "active", text: told ? { ci: "Fixing CI", review: "Answering review", conflict: "Resolving conflict" }[told.kind] : dev.activity === "starting" ? "Starting" : "Working", at: dev.activityAt };
     } else if (dev.signOff || approved || pr) st = { state: "done", text: "Done", at: dev.signOff ? dev.signOff.at : dev.activityAt };
-    else if (dev.activity === "exited" || dev.terminated) st = { state: "problem", text: "Stopped, not finished", at: dev.activityAt };
+    else if (dev.activity === "exited" || dev.terminated) st = { state: "problem", text: dev.cutOff ? "Cut off, not finished" : "Stopped, not finished", at: dev.activityAt };
     else if (dev.turns > 0) st = { state: "you", text: "Waiting for your reply", at: dev.activityAt };
     else st = { state: "next", text: "Waiting for a task" };
     add("dev", "Dev", dev, st);
@@ -1612,11 +1601,14 @@ function workflow(s) {
   const again = (role) => ({ label: "Start " + (role === "qa" ? "QA" : "Review") + " again", run: () => handOver(dev.id, role) });
 
   const asks = [dev, qa, rv].find((x) => x && !x.terminated && x.status === "needs_input");
+  const slept = [dev, qa, rv].find((x) => x && !x.terminated && x.status === "paused" && x.paused);
   const running = [by.qa, by.review].filter((x) => x.state === "active");
   const stuck = [by.qa, by.review].filter((x) => x.state === "problem");
   if (merged) say("merge", "done", prn + " is merged" + (mergedAt ? " · " + ago(mergedAt) + " ago" : "") + ".", link && { label: "Open " + prn, href: pr.url });
   else if (plan && plan.status === "proposed") say("plan", "you", "Core's plan is waiting for your approval.", { label: "Review plan", run: () => planDialog(plan.key), main: true });
   else if (asks) say(asks === dev ? "dev" : asks === qa ? "qa" : "review", "you", asks.name + " is waiting for your answer.", open(asks));
+  else if (slept) say(slept === dev ? "dev" : slept === qa ? "qa" : "review", "paused", slept.name + (slept.paused && slept.paused.kind === "service" ? " was stopped by an error of the service" : " reached its usage limit")
+    + (slept.paused && (slept.paused.held || slept.paused.gaveUp) ? " and waits for you." : " and carries on " + (new Date(slept.paused.until) > Date.now() ? pauseAt(slept.paused.until) : "shortly") + "."), open(slept));
   else if (busy) say("dev", "active", dev.name + " is " + (why || (dev.activity === "starting" ? "starting" : "working on it")) + ".", open(dev));
   else if (dev && dev.signOff) say("signoff", "you", dev.name + " is done: " + changeLine(dev.signOff) + ". Approve it to go on.", { label: "Review changes", run: () => signOffDialog(dev.id), main: true });
   else if (closed) say("merge", "failed", prn + " was closed without merging.", { label: "Open " + prn, href: pr.url });
@@ -1635,7 +1627,7 @@ function workflow(s) {
   } else if (ready) {
     const gaps = [by.ci.state === "skipped" ? "it has no CI" : "", by.qa.state !== "done" ? "QA was not run" : "", by.review.state !== "done" ? "nobody reviewed it" : ""].filter(Boolean);
     say("merge", "you", prn + " is ready to merge" + (gaps.length ? ", but " + andList(gaps) : "") + ".", !rv && !dev.terminated ? { label: "Start a review", run: () => handOver(dev.id, "review") } : null, Object.assign({}, link, { main: true }));
-  } else if (by.dev.state === "problem") say("dev", "problem", dev.name + " stopped before finishing.", dev.terminated ? null : { label: "Restart " + dev.name, run: () => restartAgent(dev), main: true });
+  } else if (by.dev.state === "problem") say("dev", "problem", dev.name + (dev.cutOff ? " was cut off in the middle of its task." : " stopped before finishing."), dev.terminated ? null : { label: dev.cutOff ? "Carry on" : "Open " + dev.name + " again", run: () => restartAgent(dev), main: true });
   else if (by.dev.state === "you") say("dev", "you", dev.name + " ended its turn with nothing to approve. Reply to it, or give it the next step.", dev.id === s.id ? { label: "Reply", run: () => $("d-msg").focus() } : write(dev));
   else if (plan && plan.status === "drafting") say("plan", "active", "Core is planning this.");
   else { const n = steps.find((x) => x.state === "next"); if (n) say(n.key, "", approved && !pr ? "Approved. The PR has not been opened yet." : pr ? prn + " is open." : "Not started yet.", link); }
@@ -1718,7 +1710,7 @@ function drawFlow(s) {
   const head = $("d-head");
   head.hidden = !F.text;
   head.className = "flow-head fs-" + (F.tone || "next");
-  head.replaceChildren(h("span", { class: "fh-tag" }, { you: "Your move", active: "In progress", problem: "Needs a decision", failed: "Blocked", done: "Finished" }[F.tone] || "Next"),
+  head.replaceChildren(h("span", { class: "fh-tag" }, { you: "Your move", active: "In progress", paused: "Paused", problem: "Needs a decision", failed: "Blocked", done: "Finished" }[F.tone] || "Next"),
     h("span", { class: "fh-text" }, F.text),
     ...F.acts.map((a) => a.href ? h("a", { class: "btn small" + (a.main ? " btn-p" : ""), href: a.href, target: "_blank", rel: "noopener" }, a.label)
       : h("button", { class: "btn small" + (a.main ? " btn-p" : ""), type: "button", onclick: a.run }, a.label)));
@@ -1807,7 +1799,8 @@ function fillDrawer() {
   // In Core's chat the whole crew's questions are here too: you answer them
   // where you talk, not in each agent's terminal.
   const asks = [];
-  if (need && !need.pr) asks.push(questionCard(s, need));
+  if (s.status === "paused" && s.paused) asks.push(pauseCard(s));
+  else if (need && !need.pr) asks.push(questionCard(s, need));
   if (s.resident) asks.push(...crewAsks(s, asks.length > 0));
   nb.hidden = !asks.length;
   // Leave cards that did not change where they are: focus and typing stay.
@@ -1883,9 +1876,11 @@ function fillDrawer() {
       : s.branch ? " · on " : "", s.role !== "core" && s.branch ? h("span", { class: "mono" }, s.branch) : "");
   $("d-term-meta").title = s.role === "core" ? "Core runs in its own folder (" + (s.worktree || "") + "), not in a repository"
     : s.worktree ? "Works in its own copy of the repository: " + s.worktree : "";
-  $("d-attach").hidden = s.terminated;
+  $("d-attach").hidden = s.terminated || s.activity === "exited";
+  $("d-changes").hidden = s.role !== "dev" || s.terminated || !s.worktree || !(s.turns || s.signOff || s.pr || s.activity === "active");
   $("d-msg").placeholder = s.terminated ? s.name + " has stopped" : view === "chat" ? "Message " + s.name + "…" : "Type to " + s.name + ", or a / command like in Claude Code";
-  $("d-msg").disabled = s.terminated || s.activity === "exited";
+  $("d-msg").disabled = s.terminated;
+  if (s.activity === "exited" && !s.terminated) $("d-msg").placeholder = s.name + " is closed. A message opens it again, with its conversation";
 
   const u = s.usage || {};
   const tok = (u.input || 0) + (u.cacheWrite || 0) + (u.cacheRead || 0) + (u.output || 0);
@@ -2547,7 +2542,7 @@ function modal(titleText, body, okText, onSubmit) {
 // (Close, Esc, a click outside): a command menu presses Esc in the agent.
 let modalOnClose = null;
 function closeModal() {
-  $("modal").hidden = true; $("modal").classList.remove("wide", "cmd-menu"); modalSubmit = null;
+  $("modal").hidden = true; $("modal").classList.remove("wide", "cmd-menu", "review"); modalSubmit = null;
   $("m-cancel").textContent = "Close";
   const f = modalOnClose; modalOnClose = null;
   if (f) f();
@@ -3504,6 +3499,7 @@ function renderSettings(savedNote) {
       return row("s-perm", "Permission mode", "How Dev, QA and Review agents start (--permission-mode); agents already running keep their mode. Auto lets Claude approve safe steps itself. It still asks before reading files outside the agent's folder, for risky actions, and after it blocks 3 steps in a row. If your Claude account or gateway doesn't offer auto, Claude Code starts in Manual. Switch a running agent with the Mode button or Shift+Tab in its message box.", sel, "permissionMode");
     })(),
     row("s-wrapup", "Wrap up agents when their PR merges", "Two minutes after a merge, once the Dev is quiet, Orbyte stops it and its QA and Review agents and removes their worktrees if nothing is uncommitted. Branches stay. A Dev you or Core gave more to do after the merge keeps running.", toggle("s-wrapup", f.wrapUp ?? v.effective.wrapUp, (x) => { f.wrapUp = x; }), "wrapUp", true),
+    row("s-resume", "Carry on by themselves", "When a usage limit stops agents in the middle of their work, they carry on once it resets. Agents cut off by a restart of this computer are opened again and go on where they were. Off: they wait for you.", toggle("s-resume", f.autoResume ?? v.effective.autoResume, (x) => { f.autoResume = x; }), "autoResume", true),
     row("s-signoff", "Approve Dev work before QA and Review", "When a Dev agent finishes, you see its summary, commits and files and approve them before QA or Review starts, or send it back with notes.", toggle("s-signoff", f.signOff ?? v.effective.signOff, (x) => { f.signOff = x; }), "signOff", true),
     row("s-review", "Review every new PR", "Start a Review agent when a Dev agent opens a pull request.", toggle("s-review", f.autoReview ?? v.effective.autoReview, (x) => { f.autoReview = x; }), "autoReview", true),
     row("s-core", "Start Core with Orbyte", "Core starts when the daemon starts. Takes effect on restart.", toggle("s-core", f.coreAutostart ?? v.effective.coreAutostart, (x) => { f.coreAutostart = x; }), "coreAutostart", true),
@@ -3659,7 +3655,7 @@ function renderSettings(savedNote) {
         group("Coding agent", "Dev, QA and Review can run on Claude Code or Codex.", pick(ag.rows, ["s-agent-dev", "s-agent-qa", "s-agent-review", "s-codex-model"]))] },
     { id: "workflow", title: "Workflow", icon: "M5 6h4v4H5zM15 14h4v4h-4zM9 8h6v8",
       desc: "What happens between a Dev agent finishing and a merge, and after it.",
-      groups: [group("Checks", null, pick(ag.rows, ["s-signoff", "s-review", "s-wrapup"])), group("Repositories", rp.desc, rp.rows)] },
+      groups: [group("Checks", null, pick(ag.rows, ["s-signoff", "s-review", "s-wrapup", "s-resume"])), group("Repositories", rp.desc, rp.rows)] },
     { id: "connections", title: "Connections", icon: "M10 14a4 4 0 0 0 5.7 0l3-3a4 4 0 0 0-5.7-5.7l-1 1M14 10a4 4 0 0 0-5.7 0l-3 3a4 4 0 0 0 5.7 5.7l1-1",
       desc: hs.desc, groups: [group("GitHub", "Pull requests, CI checks and reviews. A token saved here, or your gh login.", hs.rows.slice(0, 2)),
         group("GitLab", "Merge requests, pipelines and reviews, with a personal access token.", hs.rows.slice(2, 4)),
@@ -4403,6 +4399,7 @@ function modeOf(screen, id) {
 }
 $("d-mode").addEventListener("click", () => pressKey("BTab"));
 
+$("d-changes").addEventListener("click", () => { if (openId) changesDialog(openId); });
 $("d-attach").addEventListener("click", async () => {
   const s = sessions.find((x) => x.id === openId);
   if (!s) return;

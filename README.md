@@ -58,8 +58,9 @@ flowchart LR
   until you approve the plan.
 - **Every agent has a name and its own git worktree and branch** (Forge and Anvil write code,
   Sentry tests, Lens reviews), so the board says "In Sentry's hands", not "worker 3".
-- **You sign off** on each Dev agent's work (its summary, commits and changed files) before QA or
-  Review sees it.
+- **You sign off** on each Dev agent's work before QA or Review sees it: read its summary and the
+  diff, comment on lines, and send it back or approve it.
+- **Agents carry on by themselves** after a usage limit resets, or after a restart cut them off.
 - **Failures go back to whoever wrote the code**: a red CI run with its log, a review comment, a QA
   finding or a merge conflict. The agent fixes it, pushes, and answers in the PR thread.
 - **One "Needs you" list**, on the desktop and on your phone: permission requests, plans, sign-offs

@@ -54,6 +54,7 @@ addresses and Start Core apply when Orbyte restarts (Settings has a Restart butt
 | `ORBYTE_SIGN_OFF` | on | `0`: finished Dev work goes on to QA and Review without your approval |
 | `ORBYTE_WINDOWS_MODE` | your choice | Windows app: `native` or `wsl`, where agents run |
 | `ORBYTE_WRAP_UP` | on | `0`: agents keep running after their PR merges (no automatic wrap-up) |
+| `ORBYTE_AUTO_RESUME` | on | `0`: agents stopped by a usage limit or a restart wait for you instead of carrying on |
 | `ORBYTE_PERMISSION_MODE` | Claude's default | permission mode for Dev, QA and Review (`default`, `acceptEdits`, `plan`, `auto`) |
 | `ORBYTE_UPDATE_CHECK` | on | `0`: never look for new releases |
 | `ORBYTE_CLAUDE_LATEST_URL` | npm | Where the newest Claude Code version is read (a JSON `{"version": …}`), for a company mirror |

@@ -35,7 +35,7 @@ func (s *Server) reReview(ctx context.Context, all []domain.Session) {
 			s.setReviewedHead(ctx, dev.ID, dev.PR.HeadSHA)
 			continue
 		}
-		if dev.Activity != domain.ActivityIdle || reviewer.Activity == domain.ActivityActive ||
+		if dev.Activity != domain.ActivityIdle || reviewer.Activity == domain.ActivityActive || reviewer.Activity == domain.ActivityPaused ||
 			reviewer.Activity.NeedsInput() || reviewer.Asking != nil {
 			continue // wait until both have finished their turns
 		}
